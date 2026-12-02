@@ -627,3 +627,28 @@ th{letter-spacing:.06em}
   .mc-track b{display:block;font-size:20px;font-weight:800;line-height:22px;font-variant-numeric:tabular-nums}
   .mc-track em{display:block;margin-top:1px;font-style:normal;font-size:8.5px;font-weight:700;color:var(--mute);letter-spacing:.02em;line-height:11px}
 }
+
+/* Bare «I rute» er grønn; Planlagt og Rutegraf vises nøytralt */
+.train-row .status-cell strong.neutral-status{color:#17202a}
+:root[data-theme="dark"] .train-row .status-cell strong.neutral-status{color:#eef5fb}
+@media(max-width:720px){
+  .mcard .mc-st.neutral{color:var(--ink)}
+}
+
+/* Tynt banner når listen inneholder tog hentet fra rutegraf */
+.graph-source-notice{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 10px;border:1px solid #dfe5ea;border-radius:9px;background:#f6f8fa;color:#4b5865;font-size:11.5px;line-height:1.35}
+.graph-source-icon{display:grid;place-items:center;flex:0 0 16px;width:16px;height:16px;border-radius:50%;background:#6b7782;color:#fff;font-size:10px;font-weight:800;font-style:normal;font-family:Georgia,serif}
+:root[data-theme="dark"] .graph-source-notice{background:#0e2234;border-color:#223a50;color:#b4c4d2}
+:root[data-theme="dark"] .graph-source-icon{background:#94a7b8;color:#0e2234}
+.graph-source-notice .nowrap{white-space:nowrap}
+@media(max-width:359px){
+  #rows .train-row>td.mcard{grid-template-columns:44px minmax(0,1fr) auto 34px;column-gap:8px;padding:8px 10px}
+  .mc-time b{font-size:15px}
+  .mc-time small{font-size:10.5px}
+  .mc-route{font-size:13px;line-height:17px}
+  .mc-meta{font-size:11px}
+  .mc-status strong{font-size:12px}
+  .mc-status small{font-size:10px}
+  .mc-track{padding-left:7px}
+  .mc-track b{font-size:17px}
+}

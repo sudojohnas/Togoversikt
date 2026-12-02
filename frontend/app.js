@@ -7,6 +7,7 @@ const osloDateFmt = new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo',year
 const osloTimeFmt = new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const osloShortDateFmt = new Intl.DateTimeFormat('nb-NO',{timeZone:'Europe/Oslo',day:'numeric',month:'short',year:'numeric'});
 const localDate = d => osloDateFmt.format(d);
+const osloDayMonthFmt = new Intl.DateTimeFormat('nb-NO',{timeZone:'Europe/Oslo',day:'numeric',month:'short'});
 const localTime = d => osloTimeFmt.format(d);
 let searchTimer = null;
 let suggestions = [];
@@ -187,7 +188,7 @@ function statusCell(x) {
     return `<strong>Innstilt</strong><small>Funnet innstilt i rutegraf${fetchedLabel ? ` · ${esc(fetchedLabel)}` : ''}</small>`;
   }
   if (x.graph_only) {
-    return `${passing}<strong>Hentet fra rutegraf</strong><small>${fetchedLabel ? `${esc(fetchedLabel)} · ` : ''}Ingen sanntidsdata</small>`;
+    return `${passing}<strong class="neutral-status">Hentet fra rutegraf</strong><small>${fetchedLabel ? `${esc(fetchedLabel)} · ` : ''}Ingen sanntidsdata</small>`;
   }
   const graph = x.graph_fallback ? '<small>Hentet fra rutegraf</small>' : '';
   if (s.includes('Innstilt')) return `${passing}<strong>Innstilt</strong>`;
@@ -198,7 +199,8 @@ function statusCell(x) {
   }
   if (s.includes('Passert')) return `${passing}<strong>Passert</strong>`;
   if (s.includes('Ankommet')) return `${passing}<strong>Ankommet</strong>`;
-  return `${passing}<strong>${esc(s || 'I rute')}</strong>${graph}`;
+  const label = s || 'I rute';
+  return `${passing}<strong${label !== 'I rute' ? ' class="neutral-status"' : ''}>${esc(label)}</strong>${graph}`;
 }
 
 function mobileOperator(x) {
@@ -207,11 +209,37 @@ function mobileOperator(x) {
   return operator;
 }
 
+function graphLineNumber(x) {
+  try { return new URL(x.graph_url || x.source_url || '').searchParams.get('selectLine') || ''; } catch { return ''; }
+}
+
+function isGraphSourced(x) {
+  return Boolean(x.graph_only || (String(x.status || '').includes('Innstilt') && shouldApplyGraphCancellationDetail(x)));
+}
+
+function renderGraphSourceNotice(items) {
+  const notice = $('graph-source-notice');
+  if (!notice) return;
+  const graphItems = items.filter(isGraphSourced);
+  notice.hidden = !graphItems.length;
+  if (!graphItems.length) return;
+  const times = graphItems.map(x => new Date(x.graph_checked_at || '')).filter(d => !Number.isNaN(d.getTime()));
+  const latest = times.length ? new Date(Math.max(...times)) : null;
+  const when = latest ? `${localDate(latest) === localDate(new Date()) ? '' : `${osloDayMonthFmt.format(latest)} `}kl. ${localTime(latest)}` : '';
+  notice.innerHTML = `<span class="graph-source-icon" aria-hidden="true">i</span><span>Rutegraf-tog er hentet${when ? ` <span class="nowrap">${esc(when)}</span>` : ' fra Bane NOR'} · <span class="nowrap">ingen sanntidsdata</span></span>`;
+}
+
 function mobileStatus(x) {
   const s = String(x.status || '');
-  const status = (label, detail='') => `<strong class="mc-st">${esc(label)}</strong>${detail ? `<small>${esc(detail)}</small>` : ''}`;
-  if (s.includes('Innstilt') && shouldApplyGraphCancellationDetail(x)) return status('Innstilt', 'Fra rutegraf');
-  if (x.graph_only) return status('Rutegraf', 'Ingen sanntid');
+  const status = (label, detail='', neutral=false) => `<strong class="mc-st${neutral ? ' neutral' : ''}">${esc(label)}</strong>${detail ? `<small>${esc(detail)}</small>` : ''}`;
+  if (s.includes('Innstilt') && shouldApplyGraphCancellationDetail(x)) {
+    const line = graphLineNumber(x);
+    return status('Innstilt', line ? `Rutegraf ${line}` : 'Rutegraf');
+  }
+  if (x.graph_only) {
+    const line = graphLineNumber(x);
+    return status(line ? `Rutegraf ${line}` : 'Rutegraf', '', true);
+  }
   if (s.includes('Innstilt')) return status('Innstilt');
   if (s.includes('Forsinket')) {
     const match = s.match(/\+(\d+) min/);
@@ -219,14 +247,15 @@ function mobileStatus(x) {
   }
   if (s.includes('Passert')) return status('Passert');
   if (s.includes('Ankommet')) return status('Ankommet');
-  return status(s || 'I rute', x.graph_fallback ? 'Fra rutegraf' : '');
+  const label = s || 'I rute';
+  return status(label, x.graph_fallback ? 'Fra rutegraf' : '', label !== 'I rute');
 }
 
 function mobileCard(x) {
   const cancelled = String(x.status || '').includes('Innstilt');
   const time = cancelled ? (x.planned_time || x.time) : x.time;
   const event = boardMode === 'both' ? `<small>${x.event_type === 'arrival' ? 'Ankomst' : 'Avgang'}</small>` : '';
-  const line = x.line && x.line !== '-' ? ` · ${esc(x.line)}` : '';
+  const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const platform = String(x.platform || '').trim();
   return `<td class="mcard">
       <div class="mc-time"><b>${esc(time)}</b>${event}</div>
@@ -271,12 +300,14 @@ function bindTrainRows() {
 function renderTrainRows() {
   const items = filteredTrainItems();
   if (!items.length) {
+    renderGraphSourceNotice([]);
     const noTrains = boardMode === 'arrival' ? 'Ingen ankomster funnet i valgt tidsrom.'
       : boardMode === 'departure' ? 'Ingen avganger funnet i valgt tidsrom.' : 'Ingen ankomster eller avganger funnet i valgt tidsrom.';
     $('rows').innerHTML = `<tr><td colspan="7" class="empty">${lastTrainItems.length ? 'Ingen tog samsvarer med filteret.' : noTrains}</td></tr>`;
     updateFilterSummary();
     return;
   }
+  renderGraphSourceNotice(items);
   $('rows').innerHTML = items.map(x => {
     const operator=String(x.operator || '').trim();
     const platform=String(x.platform || '').trim();

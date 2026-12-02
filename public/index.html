@@ -100,12 +100,6 @@
         <div id="source-card" class="summary-update-card" role="button" tabindex="0" aria-label="Oppdater togdata"><strong id="source" class="summary-refresh">Oppdater</strong><span id="updated">Sist oppdatert –</span></div>
       </section>
 
-      <div class="board-mode" role="group" aria-label="Velg tidstype">
-        <button id="show-both" class="active" type="button" aria-pressed="true">Begge</button>
-        <button id="show-arrivals" type="button" aria-pressed="false">Ankomst</button>
-        <button id="show-departures" type="button" aria-pressed="false">Avgang</button>
-      </div>
-
       <section id="operational-notices" class="operational-notices" aria-label="Viktige driftsmeldinger" aria-live="polite" hidden></section>
 
       <section id="route-graphs" class="route-graphs panel" hidden aria-labelledby="route-graphs-title">
@@ -115,6 +109,13 @@
         </div>
         <div id="route-graph-links" class="route-graph-links"></div>
       </section>
+
+      <div class="board-mode" role="group" aria-label="Velg tidstype">
+        <button id="show-both" class="active" type="button" aria-pressed="true">Begge</button>
+        <button id="show-arrivals" type="button" aria-pressed="false">Ankomst</button>
+        <button id="show-departures" type="button" aria-pressed="false">Avgang</button>
+      </div>
+      <p id="graph-source-notice" class="graph-source-notice" role="note" hidden></p>
 
       <div id="update-notice" class="update-notice" hidden><span>Nye togdata er tilgjengelige.</span><button id="apply-update" type="button">Oppdater</button></div>
 
