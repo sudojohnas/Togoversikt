@@ -660,3 +660,20 @@ th{letter-spacing:.06em}
 .train-loading .train-loading-hint{display:block;margin-top:8px;color:#4b5865;font-size:12.5px;line-height:1.45;min-height:1.45em;transition:opacity .2s}
 .train-loading .train-loading-hint:empty{display:none}
 :root[data-theme="dark"] .train-loading .train-loading-hint{color:#b4c4d2}
+
+/* Rutegraf-rullegardin: mørk bakgrunn som i dialogene */
+.graph-picker-backdrop{position:fixed;inset:0;z-index:40;background:rgba(12,20,28,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);animation:fade-in .16s ease}
+:root[data-theme="dark"] .graph-picker-backdrop{background:rgba(2,8,14,.65)}
+.route-graph-picker[open]{z-index:41}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+
+/* Neste døgn-knapp nederst i toglisten */
+.next-day{display:flex;justify-content:center;margin:12px 0 4px}
+.next-day-btn{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;height:auto;min-height:48px;min-width:220px;padding:8px 22px;border-radius:12px;background:#17202a;border-color:#17202a;color:#fff;font-size:14px;font-weight:800}
+.next-day-btn span::after{content:" →"}
+.next-day-btn small{font-size:11.5px;font-weight:600;opacity:.75}
+.next-day-btn small::first-letter{text-transform:uppercase}
+.next-day-btn:hover{background:#2b3540}
+:root[data-theme="dark"] .next-day-btn{background:#dce8f2;border-color:#dce8f2;color:#091725}
+:root[data-theme="dark"] .next-day-btn:hover{background:#c6d8e6}
+@media(max-width:720px){.next-day-btn{width:100%}}

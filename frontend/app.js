@@ -200,7 +200,14 @@ function statusCell(x) {
   if (s.includes('Passert')) return `${passing}<strong>Passert</strong>`;
   if (s.includes('Ankommet')) return `${passing}<strong>Ankommet</strong>`;
   const label = s || 'I rute';
-  return `${passing}<strong${label !== 'I rute' ? ' class="neutral-status"' : ''}>${esc(label)}</strong>${graph}`;
+  const forecast = forecastNote(x);
+  return `${passing}<strong${label !== 'I rute' ? ' class="neutral-status"' : ''}>${esc(label)}</strong>${forecast ? `<small>${esc(forecast)}</small>` : graph}`;
+}
+
+// Bane NORs prognose for tog som ikke har startet ennå (ikke en faktisk forsinkelse).
+function forecastNote(x) {
+  const delay = Number(x.forecast_delay_minutes);
+  return String(x.status || '') === 'Planlagt' && Number.isFinite(delay) && delay >= 1 ? `Prognose +${delay} min` : '';
 }
 
 function mobileOperator(x) {
@@ -248,7 +255,7 @@ function mobileStatus(x) {
   if (s.includes('Passert')) return status('Passert');
   if (s.includes('Ankommet')) return status('Ankommet');
   const label = s || 'I rute';
-  return status(label, x.graph_fallback ? 'Fra rutegraf' : '', label !== 'I rute');
+  return status(label, forecastNote(x) || (x.graph_fallback ? 'Fra rutegraf' : ''), label !== 'I rute');
 }
 
 function mobileCard(x) {
@@ -271,7 +278,7 @@ function unconfirmedNote(x) {
   return `<small class="unconfirmed-note">Ingen ny info mottatt · fjernes om ${remaining} min</small>`;
 }
 
-// I filteret slås «Bane NOR-bestilt» sammen med «Ukjente».
+// «Bane NOR-bestilt» og tog uten type vises som «Ukjent» (filter, typekolonne og detaljer).
 function filterCategory(x) {
   const category = x.category || 'Ukjent';
   return category === 'Bane NOR-bestilt' ? 'Ukjent' : category;
@@ -321,7 +328,7 @@ function renderTrainRows() {
     <td class="time time-cell">${timeCell(x)}</td>
     <td class="trainno train-cell">${esc(x.train_no)}${x.line && x.line !== '-' ? `<small>${esc(x.line)}</small>` : ''}</td>
     <td class="track-cell">${platform ? `<span class="track-value"><span class="track-label">Spor </span>${esc(platform)}</span>` : ''}${x.passing ? '<span class="passing-label">Passerende</span>' : ''}</td>
-    <td class="type-text type-cell">${esc(x.category)}${operator ? `<span class="mobile-operator"> · ${esc(operator)}</span>` : ''}</td>
+    <td class="type-text type-cell">${esc(filterCategory(x))}${operator ? `<span class="mobile-operator"> · ${esc(operator)}</span>` : ''}</td>
     <td class="operator-cell">${esc(operator)}</td>
     <td class="direction route-cell">${esc(x.origin)} <span>→</span> ${esc(x.destination)}${unconfirmedNote(x)}</td>
     <td class="status-text status-cell">${statusCell(x)}</td>
@@ -382,6 +389,7 @@ function applyTrainData(d) {
   $('train-loading').hidden = true;
   $('table-panel').hidden = false;
   renderTrainRows();
+  updateNextDayButton();
 }
 
 async function loadRouteGraphs(requestId) {
@@ -428,6 +436,7 @@ async function loadTrains(allowModeFallback=true) {
   $('train-loading-location').textContent = locationName ? `Valgt sted: ${locationName}` : 'Valgt sted';
   $('train-loading').hidden = false;
   $('table-panel').hidden = true;
+  $('next-day').hidden = true;
   $('update-notice').hidden = true;
   loadRouteGraphs(requestId);
   try {
@@ -523,7 +532,7 @@ async function openDetail(itemKey, force=false) {
       `<a class="detail-source-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.name)} <span aria-hidden="true">↗</span></a>`
     ).join('')}</div>` : '';
     $('detail-content').innerHTML = `
-      <div class="detail-head"><div><div class="kicker">${esc(x.category)}</div><h2>Tog ${esc(x.train_no)}</h2><p>${esc(x.origin)} → ${esc(x.destination)}</p></div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
+      <div class="detail-head"><div><div class="kicker">${esc(filterCategory(x))}</div><h2>Tog ${esc(x.train_no)}</h2><p>${esc(x.origin)} → ${esc(x.destination)}</p></div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
       <div class="detail-grid">
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
         <div><span>Status ved valgt punkt</span><strong>${x.passing ? 'Passerende · ' : ''}${esc(x.status)}</strong></div>
@@ -571,6 +580,30 @@ function formatDateButton(value) {
   const dayName = dayNames[new Date(y,m-1,d).getDay()];
   return `${dayName} ${d}. ${monthNames[m-1]} ${y}`;
 }
+// «Neste døgn»: samme sted, neste dato, hele døgnet (00:00–23:59).
+const nextDayLabelFmt = new Intl.DateTimeFormat('nb-NO',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'});
+function nextDateString(value) {
+  const [y,m,d] = String(value).split('-').map(Number);
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  return next.toISOString().slice(0,10);
+}
+function updateNextDayButton() {
+  const date = $('date').value;
+  if (!date || !$('location').dataset.code) { $('next-day').hidden = true; return; }
+  const [y,m,d] = nextDateString(date).split('-').map(Number);
+  $('next-day-label').textContent = nextDayLabelFmt.format(new Date(Date.UTC(y, m - 1, d)));
+  $('next-day').hidden = false;
+}
+$('next-day-btn').addEventListener('click', () => {
+  $('date').value = nextDateString($('date').value);
+  $('from').value = '00:00';
+  $('to').value = '23:59';
+  autoFromNow = false;
+  syncPickerButtons();
+  $('results').scrollIntoView({behavior:'smooth', block:'start'});
+  loadTrains();
+});
+
 function syncPickerButtons() {
   $('date-display').textContent = formatDateButton($('date').value);
   $('from-display').textContent = $('from').value;
@@ -720,6 +753,24 @@ siteMenuPanel.addEventListener('keydown',e=>{
 document.addEventListener('click', e => {
   if (!e.target.closest('.site-menu')) setMenuOpen(false);
 });
+// Rutegraf-rullegardin: mørk bakgrunn som i dialogene, og lukk ved klikk utenfor.
+function openGraphPicker() { return document.querySelector('.route-graph-picker[open]'); }
+function closeGraphPicker() { openGraphPicker()?.removeAttribute('open'); }
+document.addEventListener('toggle', e => {
+  if (!e.target.classList?.contains('route-graph-picker')) return;
+  $('graph-picker-backdrop').hidden = !openGraphPicker();
+}, true);
+$('graph-picker-backdrop').addEventListener('click', closeGraphPicker);
+document.addEventListener('click', e => {
+  const picker = openGraphPicker();
+  if (!picker) return;
+  if (!picker.contains(e.target)) closeGraphPicker();
+  else if (e.target.closest('.route-graph-menu a')) setTimeout(closeGraphPicker, 0);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { const picker = openGraphPicker(); if (picker) { picker.removeAttribute('open'); picker.querySelector('summary')?.focus(); } }
+});
+
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !siteMenuPanel.hidden) {
     setMenuOpen(false);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyGraphCancellations, buildGraphOperationalNotices, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
+import { applyGraphCancellations, buildGraphOperationalNotices, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -926,4 +926,15 @@ test('uses the route-matched graph for a train at a station with many graphs', a
   } finally {
     globalThis.fetch=originalFetch;
   }
+});
+
+test('treats an expected delay before the journey has started as a forecast, not a delay', () => {
+  const origin={code:'STB',aimed_departure_iso:'2026-12-02T23:36:00+01:00',expected_departure_iso:'2026-12-02T23:40:14+01:00',status_raw:'delayed',state:'estimated'};
+  const next={code:'LYS',aimed_arrival_iso:'2026-12-02T23:38:00+01:00',expected_arrival_iso:'2026-12-02T23:42:08+01:00',status_raw:'delayed',state:'estimated'};
+  const journey={route:[origin,next]};
+  assert.equal(journeyCallStatus(journey,origin,'departure'),'Planlagt');
+  assert.equal(forecastDelayMinutes(journey,origin,'departure'),4);
+  const started={route:[{...origin,state:'recorded',actual_departure_iso:'2026-12-02T23:40:14+01:00'},next]};
+  assert.equal(journeyCallStatus(started,started.route[1],'arrival'),'Forsinket +4 min');
+  assert.equal(forecastDelayMinutes(started,started.route[1],'arrival'),null);
 });

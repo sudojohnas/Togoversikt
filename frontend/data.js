@@ -190,6 +190,12 @@ function journeyStarted(journey) {
   return Boolean(journey?.route?.some(call => call.state==='recorded' &&
     (call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso)));
 }
+// Expected delay (whole minutes) for a journey that has not started yet, or null.
+export function forecastDelayMinutes(journey, call, eventType='auto') {
+  if(journeyStarted(journey)) return null;
+  const delay=delayMinutes(call,eventType);
+  return delay!=null && delay>=1 ? delay : null;
+}
 function journeyHasPassedCall(journey, call) {
   if(callHasPassed(call)) return true;
   const index=journey?.route?.indexOf(call) ?? -1;
@@ -206,8 +212,10 @@ export function journeyCallStatus(journey, call, eventType='auto') {
   const delayed=delayStatus(call,eventType);
   if(delayed==='Innstilt') return delayed;
   if(journeyHasPassedCall(journey,call)) return passedStatus(journey,call);
-  // Before the first recorded movement, the train is still only planned.
-  if(!journeyStarted(journey)) return delayed || 'Planlagt';
+  // Before the first recorded movement, the train is still only planned. Bane NOR
+  // may already publish an expected delay (a forecast); that is not a real delay yet,
+  // so it is exposed separately via forecastDelayMinutes() instead of as the status.
+  if(!journeyStarted(journey)) return 'Planlagt';
   if(delayed) return delayed;
   return 'I rute';
 }
@@ -383,6 +391,7 @@ function queryDataset(dataset, locationCode, selectedDate, fromTime, toTime, inc
     const current=currentPosition(journey);
     const baseStatus=journeyCallStatus(journey,call,eventType);
     const display=callDisplayTimes(call,eventType);
+    const forecast=baseStatus==='Planlagt' && !window.overdue ? forecastDelayMinutes(journey,call,eventType) : null;
     const activeUntil=activeUntilIso(call,eventType);
     const now=new Date(zonedIso(selectedDate,fromTime)).getTime();
     const activeUntilTime=new Date(activeUntil).getTime();
@@ -392,8 +401,8 @@ function queryDataset(dataset, locationCode, selectedDate, fromTime, toTime, inc
       UNCONFIRMED_OVERDUE_MINUTES-unconfirmedAge:null;
     items.push({journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,
       operator:journey.operator,operator_code:journey.operator_code,origin:journey.origin,destination:journey.destination,
-      direction_ref:journey.direction_ref,time:clock,planned_time:display.planned,expected_time:display.expected,actual_time:display.actual,
-      active_until_time:isoClock(activeUntil),
+      direction_ref:journey.direction_ref,time:forecast && display.planned?display.planned:clock,planned_time:display.planned,expected_time:display.expected,actual_time:display.actual,
+      active_until_time:isoClock(activeUntil),forecast_delay_minutes:forecast,
       platform:call.platform,passing:Boolean(call.passing),status:window.overdue && !String(baseStatus).includes('Forsinket')?'Forsinket':baseStatus,
       ...(String(baseStatus).includes('Innstilt') && String(journey.source || '').includes('SIRI')?{siri_cancelled:true}:{}),
       unconfirmed_remaining_minutes:unconfirmedRemaining,
@@ -899,7 +908,12 @@ export function enrichJourneyRouteNames(journey, metadataJourney) {
 async function enrichSmItems(items, locationCode, eventType) {
   if(!items.length) return items;
   let dataset;
-  try { dataset=await getLocationEt(locationCode); } catch { return items; }
+  try { dataset=await getLocationEt(locationCode); }
+  catch {
+    // Fall back to the network-wide ET feed so trains that have not started are not
+    // shown as delayed from Stop Monitoring forecasts alone.
+    try { dataset=await getLiveEt(); } catch { return items; }
+  }
   const journeys=new Map(dataset.journeys.map(journey=>[journey.journey_id,journey]));
   return items.map(item => {
     const journey=journeys.get(item.journey_id);
@@ -908,12 +922,14 @@ async function enrichSmItems(items, locationCode, eventType) {
     if(!call) return item;
     const current=currentPosition(journey);
     const display=callDisplayTimes(call,eventType);
+    const status=journeyCallStatus(journey,call,eventType);
+    const forecast=status==='Planlagt' ? forecastDelayMinutes(journey,call,eventType) : null;
     return {...item,
-      time:isoClock(callIso(call,eventType)) || item.time,
+      time:(forecast && display.planned) || isoClock(callIso(call,eventType)) || item.time,forecast_delay_minutes:forecast,
       planned_time:display.planned || item.planned_time, expected_time:display.expected || item.expected_time,
       actual_time:display.actual || item.actual_time, active_until_time:isoClock(activeUntilIso(call,eventType)) || item.active_until_time,
       platform:call.platform || item.platform, passing:Boolean(call.passing || item.passing),
-      status:journeyCallStatus(journey,call,eventType), current_location:current?.name || null, source:'Bane NOR SIRI ET'};
+      status, current_location:current?.name || null, source:'Bane NOR SIRI ET'};
   });
 }
 export function combineEventItems(arrivalItems=[],departureItems=[]) {
