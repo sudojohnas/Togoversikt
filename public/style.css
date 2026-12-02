@@ -652,3 +652,11 @@ th{letter-spacing:.06em}
   .mc-track{padding-left:7px}
   .mc-track b{font-size:17px}
 }
+
+/* Statusmelding mens tog lastes */
+.train-loading{flex-wrap:nowrap}
+.train-loading>div{flex:0 1 340px;min-width:0}
+.train-loading{min-height:170px}
+.train-loading .train-loading-hint{display:block;margin-top:8px;color:#4b5865;font-size:12.5px;line-height:1.45;min-height:1.45em;transition:opacity .2s}
+.train-loading .train-loading-hint:empty{display:none}
+:root[data-theme="dark"] .train-loading .train-loading-hint{color:#b4c4d2}

@@ -271,6 +271,12 @@ function unconfirmedNote(x) {
   return `<small class="unconfirmed-note">Ingen ny info mottatt · fjernes om ${remaining} min</small>`;
 }
 
+// I filteret slås «Bane NOR-bestilt» sammen med «Ukjente».
+function filterCategory(x) {
+  const category = x.category || 'Ukjent';
+  return category === 'Bane NOR-bestilt' ? 'Ukjent' : category;
+}
+
 function categoryLabel(value) {
   if (value === 'Persontog') return 'Passasjertog';
   if (!value || value === 'Ukjent') return 'Ukjente';
@@ -286,7 +292,7 @@ function trainItemKey(x) {
 }
 
 function filteredTrainItems() {
-  return lastTrainItems.filter(x => !hiddenCategories.has(x.category) && !hiddenTracks.has(trackKey(x)));
+  return lastTrainItems.filter(x => !hiddenCategories.has(filterCategory(x)) && !hiddenTracks.has(trackKey(x)));
 }
 
 function bindTrainRows() {
@@ -332,8 +338,8 @@ function updateFilterSummary() {
 }
 
 function renderFilterOptions() {
-  const alwaysCategories = ['Persontog', 'Godstog', 'Bane NOR-bestilt', 'Ukjent'];
-  const cats = [...new Set([...alwaysCategories, ...lastTrainItems.map(x => x.category || 'Ukjent')])]
+  const alwaysCategories = ['Persontog', 'Godstog', 'Ukjent'];
+  const cats = [...new Set([...alwaysCategories, ...lastTrainItems.map(filterCategory)])]
     .sort((a,b) => categoryLabel(a).localeCompare(categoryLabel(b), 'no'));
   const tracks = [...new Set(lastTrainItems.map(trackKey))].sort((a,b) => a.localeCompare(b, 'no', {numeric:true}));
   $('filter-categories').innerHTML = cats.map(x => `<label class="filter-option"><input type="checkbox" data-filter-category="${esc(x)}" ${hiddenCategories.has(x) ? '' : 'checked'}><span>${esc(categoryLabel(x))}</span></label>`).join('') || '<p class="muted">Ingen togtyper tilgjengelig.</p>';
