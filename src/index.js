@@ -2,7 +2,7 @@ import { DAILY_GRAPH_COUNT, extractDailyGraphData, graphResponseVersion, graphUr
 import STATION_GRAPH_LINES from './station-graph-map.json' with { type: 'json' };
 import LOCATIONS from '../public/locations.json' with { type: 'json' };
 import { nearestFeatures } from './nearest-locations.js';
-import { filterEstimatedTimetableXml, filterProductionTimetableXml } from './pt-filter.js';
+import { filterEstimatedTimetableByTrains, filterEstimatedTimetableXml, filterProductionTimetableXml } from './pt-filter.js';
 
 const SIRI = 'https://siri.banenor.no/jbv';
 const ENTUR = 'https://api.entur.io/geocoder/v1/reverse';
@@ -187,6 +187,11 @@ async function proxyProductionTimetable(request, ctx) {
 async function proxyEstimatedTimetable(request, ctx) {
   const incoming=new URL(request.url), locationCode=String(incoming.searchParams.get('StopPointRef') || '').toUpperCase();
   if(locationCode && !validLocationCode(locationCode)) return Response.json({detail:'Ugyldig stedskode'},{status:400});
+  const rawTrainNumbers=(incoming.searchParams.get('TrainNumbers') || '').split(',').map(value=>value.trim()).filter(Boolean);
+  if(rawTrainNumbers.length>300 || rawTrainNumbers.some(value=>!/^\d{1,6}$/.test(value))) {
+    return Response.json({detail:'Ugyldige tognumre'},{status:400});
+  }
+  const trainNumbers=[...new Set(rawTrainNumbers)];
   const cache=typeof caches!=='undefined' ? caches.default : null;
   const cached=cache ? await cache.match(request) : null;
   if(cached) return cached;
@@ -199,7 +204,9 @@ async function proxyEstimatedTimetable(request, ctx) {
     cf:{cacheEverything:true,cacheTtlByStatus:{'200-299':30,'300-599':0}},headers:{'User-Agent':'Togoversikt.no/1.0'}
   });
   const xml=await response.text();
-  const result=new Response(response.ok && locationCode?filterEstimatedTimetableXml(xml,locationCode):xml,{
+  const filteredXml=!response.ok ? xml : trainNumbers.length ? filterEstimatedTimetableByTrains(xml,trainNumbers) :
+    locationCode ? filterEstimatedTimetableXml(xml,locationCode) : xml;
+  const result=new Response(filteredXml,{
     status:response.status,headers:upstreamHeaders(response,'public, max-age=30','Bane NOR SIRI ET','application/xml; charset=utf-8')
   });
   if(cache && response.ok) {
@@ -421,13 +428,7 @@ async function dailyGraphNumbers(date, locationCode, ctx, store, requestedLine=n
     }
   });
   await Promise.all(workers);
-  const loaded=results.filter(Boolean);
-  return {date,numbers:[...new Set(loaded.flatMap(result=>result.numbers))],
-    possible_work_trains:loaded.flatMap(result=>result.possible_work_trains || []),graphs_loaded:loaded.length,
-    operational_markers:loaded.flatMap(result=>result.operational_markers || []),
-    operational_sections:loaded.flatMap(result=>result.operational_sections || []),
-    graphs_expected:lines.length,source_time:loaded.map(result=>result.source_time).sort().at(-1) || null,
-    checked_at:loaded.map(result=>result.checked_at).filter(Boolean).sort().at(-1) || null};
+  return combineGraphResults(date,results.filter(Boolean),lines.length);
 }
 
 async function warmDailyGraphCache(date, ctx, store) {
@@ -453,6 +454,66 @@ async function warmDailyGraphCache(date, ctx, store) {
   return {attempted:tasks.length,completed,errors};
 }
 
+function summarizeGraphData(data, locationCode, candidates=[]) {
+  const possibleAtLocation=data.possible_work_trains.filter(train=>train.route.some(stop=>stop.code===locationCode));
+  const possibleWorkTrains=[...possibleAtLocation.reduce((deduped,train)=>{
+    const stop=train.route.find(item=>item.code===locationCode);
+    const key=`${train.train_no}:${stop?.time || ''}`;
+    const previous=deduped.get(key);
+    if(!previous || train.route.length>previous.route.length) deduped.set(key,train);
+    return deduped;
+  },new Map()).values()];
+  const operationalSections=data.operational_sections.filter(section=>(section.section_codes || []).includes(locationCode));
+  const operationalTrainKeys=new Set(operationalSections.map(section=>`${section.line_number}:${section.train_no}`));
+  const operationalMarkers=data.operational_markers.filter(marker=>operationalTrainKeys.has(`${marker.line_number}:${marker.train_no}`));
+  return {date:data.date,trains:matchCandidateTrainNumbers(candidates,data.numbers),graphs_loaded:data.graphs_loaded,
+    graphs_expected:data.graphs_expected,source_time:data.source_time,possible_work_trains:possibleWorkTrains,
+    checked_at:data.checked_at,operational_markers:operationalMarkers,operational_sections:operationalSections};
+}
+
+function combineGraphResults(date, loaded, expected) {
+  return {date,numbers:[...new Set(loaded.flatMap(result=>result.numbers || []))],
+    possible_work_trains:loaded.flatMap(result=>result.possible_work_trains || []),graphs_loaded:loaded.length,
+    operational_markers:loaded.flatMap(result=>result.operational_markers || []),
+    operational_sections:loaded.flatMap(result=>result.operational_sections || []),
+    graphs_expected:expected,source_time:loaded.map(result=>result.source_time).filter(Boolean).sort().at(-1) || null,
+    checked_at:loaded.map(result=>result.checked_at).filter(Boolean).sort().at(-1) || null};
+}
+
+// Reads an already parsed graph part from the edge cache or KV without
+// fetching or parsing a PDF. Returns null when it is missing or stale.
+async function cachedDailyGraphLine(date, line, store, part=1, parts=1) {
+  const cache=typeof caches!=='undefined' ? caches.default : null;
+  const partKey=parts>1?`:${part}-of-${parts}`:'';
+  const cacheKey=new Request(`https://togoversikt.no/__cache/daily-graphs/${GRAPH_PARSER_VERSION}/${date}/${line}${partKey}`);
+  const storeKey=`daily-graph:${GRAPH_PARSER_VERSION}:${date}:${line}${partKey}`;
+  let cached=null;
+  try { const response=cache ? await cache.match(cacheKey) : null; cached=response ? await response.json() : null; } catch {}
+  if(!cached && store) { try { cached=await store.get(storeKey,'json'); } catch {} }
+  if(!cached || !Array.isArray(cached.possible_work_trains) || !Array.isArray(cached.operational_sections)) return null;
+  const checkedAt=Date.parse(cached.checked_at || '');
+  return Number.isFinite(checkedAt) && Date.now()-checkedAt<2*GRAPH_CHECK_INTERVAL_MS ? cached : null;
+}
+
+// One request per location: returns every graph part that is already parsed
+// and lists the parts the client must still fetch individually.
+async function dailyGraphBundle(request, store) {
+  const url=new URL(request.url), date=url.searchParams.get('date') || '';
+  if(!dateWithinQueryWindow(date)) return Response.json({detail:'Datoen må være gyldig og innenfor 31 dager'},{status:400});
+  const locationCode=String(url.searchParams.get('location') || '').toUpperCase();
+  if(!validLocationCode(locationCode)) return Response.json({detail:'Ugyldig stedskode'},{status:400});
+  const candidates=(url.searchParams.get('trains') || '').split(',').map(x=>x.trim()).filter(x=>/^\d{1,6}$/.test(x)).slice(0,500);
+  const tasks=(STATION_GRAPH_LINES[locationCode] || []).flatMap(line=>{
+    const parts=graphParts(line);
+    return Array.from({length:parts},(_,index)=>({line,part:index+1,parts}));
+  });
+  const results=await Promise.all(tasks.map(task=>cachedDailyGraphLine(date,task.line,store,task.part,task.parts)));
+  const loaded=results.filter(Boolean);
+  const missing=tasks.filter((_task,index)=>!results[index]);
+  return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),missing},
+    {headers:{'Cache-Control':'public, max-age=60'}});
+}
+
 async function dailyGraphMatches(request, ctx, store) {
   const url=new URL(request.url), date=url.searchParams.get('date') || '';
   if(!dateWithinQueryWindow(date)) return Response.json({detail:'Datoen må være gyldig og innenfor 31 dager'},{status:400});
@@ -469,20 +530,7 @@ async function dailyGraphMatches(request, ctx, store) {
     return Response.json({detail:'Ugyldig grafdel'},{status:400});
   }
   const data=await dailyGraphNumbers(date,locationCode,ctx,store,requestedLine,part,parts);
-  const possibleAtLocation=data.possible_work_trains.filter(train=>train.route.some(stop=>stop.code===locationCode));
-  const possibleWorkTrains=[...possibleAtLocation.reduce((deduped,train)=>{
-    const stop=train.route.find(item=>item.code===locationCode);
-    const key=`${train.train_no}:${stop?.time || ''}`;
-    const previous=deduped.get(key);
-    if(!previous || train.route.length>previous.route.length) deduped.set(key,train);
-    return deduped;
-  },new Map()).values()];
-  const operationalSections=data.operational_sections.filter(section=>(section.section_codes || []).includes(locationCode));
-  const operationalTrainKeys=new Set(operationalSections.map(section=>`${section.line_number}:${section.train_no}`));
-  const operationalMarkers=data.operational_markers.filter(marker=>operationalTrainKeys.has(`${marker.line_number}:${marker.train_no}`));
-  return Response.json({date,trains:matchCandidateTrainNumbers(candidates,data.numbers),graphs_loaded:data.graphs_loaded,
-    graphs_expected:data.graphs_expected,source_time:data.source_time,possible_work_trains:possibleWorkTrains,
-    checked_at:data.checked_at,operational_markers:operationalMarkers,operational_sections:operationalSections},{
+  return Response.json(summarizeGraphData(data,locationCode,candidates),{
     headers:{'Cache-Control':'public, max-age=300'}
   });
 }
@@ -559,6 +607,7 @@ export default {
       else if (url.pathname === '/api/togkart') response=await proxyTogkart(request);
       else if (url.pathname === '/api/togkart-archive') response=await togkartArchive(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graphs') response=await dailyGraphMatches(request,ctx,env.ROUTE_GRAPHS);
+      else if (url.pathname === '/api/daily-graphs-bundle') response=await dailyGraphBundle(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graph-lines') response=dailyGraphLines(request);
       else if (url.pathname === '/api/nearest') response=await proxyNearest(request);
       else if (url.pathname === '/health') {

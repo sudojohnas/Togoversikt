@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyDownstreamConfirmations, applyGraphCancellations, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
+import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -525,6 +525,7 @@ test('shows an overnight work train on the selected next day with its full inter
     const path=String(url);
     if(path.startsWith('/api/pt')) return new Response(emptyPt,{status:200});
     if(path.startsWith('/api/daily-graph-lines')) return Response.json({location:'HLD',lines:[24]});
+    if(path.startsWith('/api/daily-graphs-bundle')) return Response.json({detail:'Ikke funnet'},{status:404});
     if(path.startsWith('/api/daily-graphs')) return Response.json(path.includes('part=1')?early:late);
     throw new Error(`Uventet kall: ${path}`);
   };
@@ -962,4 +963,68 @@ test('builds limited train details from the board row when no feed has the journ
   assert.equal(detail.route[0].platform,'12');
   assert.equal(detail.route[0].selected,true);
   assert.equal(detailFromItem(null,'OSL'),null);
+});
+
+test('loads graph parts from one bundle request and fetches only the missing parts', async () => {
+  const originalFetch=globalThis.fetch;
+  const emptyPt='<Siri><ServiceDelivery><ProductionTimetableDelivery><DatedTimetableVersionFrame></DatedTimetableVersionFrame></ProductionTimetableDelivery></ServiceDelivery></Siri>';
+  const calls=[];
+  globalThis.fetch=async url=>{
+    const path=String(url); calls.push(path);
+    if(path.startsWith('/api/pt')) return new Response(emptyPt,{status:200});
+    if(path.startsWith('/api/daily-graphs-bundle')) return Response.json({date:'2099-01-07',graphs_loaded:1,graphs_expected:2,
+      possible_work_trains:[{journey_id:'graph:a',train_no:'56030',line_number:24,origin_code:'HLD',destination_code:'HLD',work_hint:true,route:[{code:'HLD',time:'08:00',minute:480}]}],
+      operational_markers:[],operational_sections:[],missing:[{line:24,part:2,parts:2}]});
+    if(path.startsWith('/api/daily-graphs?')) return Response.json({date:'2099-01-07',graphs_loaded:1,graphs_expected:1,
+      possible_work_trains:[{journey_id:'graph:b',train_no:'56031',line_number:24,origin_code:'HLD',destination_code:'HLD',work_hint:true,route:[{code:'HLD',time:'09:00',minute:540}]}]});
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const result=await queryTrains({locationCode:'HLD',location:'Halden',date:'2099-01-07',today:'2099-01-05',fromTime:'00:00',toTime:'23:59'});
+    assert.deepEqual(result.items.map(item=>item.train_no),['56030','56031']);
+    assert.equal(calls.filter(path=>path.startsWith('/api/daily-graphs?')).length,1);
+    assert.ok(calls.some(path=>path.includes('part=2')));
+    assert.equal(result.graphs_loaded,2);
+    assert.equal(result.graphs_expected,2);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('shows a train that passes the same station twice as two rows', () => {
+  const call=(code,time,extra={})=>({code,name:code,aimed_departure_iso:`2026-12-02T${time}:00+01:00`,planned_iso:`2026-12-02T${time}:00+01:00`,state:'estimated',...extra});
+  const journey={journey_id:'10014:2026-12-02',train_no:'10014',route:[call('LYS','22:12'),call('OSL','22:27'),call('NTH','22:33'),call('OSL','22:41'),call('HEG','22:53')],source:'Bane NOR SIRI PT'};
+  assert.equal(locationOccurrences(journey,'OSL').length,2);
+  const items=queryDataset({journeys:[journey]},'OSL','2026-12-02','22:00','23:59',false,'departure');
+  assert.deepEqual(items.map(item=>[item.time,item.occurrence || 0]),[['22:27',0],['22:41',1]]);
+  assert.notEqual(itemKey(items[0]),itemKey(items[1]));
+  // A feed listing the same stop twice a few minutes apart is still one passing.
+  const duplicate={...journey,route:[call('OSL','22:27'),call('OSL','22:30')]};
+  assert.equal(locationOccurrences(duplicate,'OSL').length,1);
+});
+
+test('keeps an unconfirmed train from yesterday on the board just after midnight', () => {
+  const journey={journey_id:'1199:2026-12-02',train_no:'1199',source:'Bane NOR SIRI ET',route:[
+    {code:'OSL',name:'Oslo S',aimed_departure_iso:'2026-12-02T23:55:00+01:00',expected_departure_iso:'2026-12-02T23:58:00+01:00',planned_iso:'2026-12-02T23:55:00+01:00',state:'estimated'},
+  ]};
+  const items=queryDataset({journeys:[journey]},'OSL','2026-12-03','00:10','23:59',true,'departure');
+  assert.equal(items.length,1);
+  assert.equal(items[0].day_offset,-1);
+  const kept=filterLiveItems(items,'00:10','23:59',true);
+  assert.equal(kept.length,1);
+  assert.match(kept[0].status,/Forsinket/);
+  assert.ok(kept[0].unconfirmed_remaining_minutes>0);
+  assert.equal(queryDataset({journeys:[journey]},'OSL','2026-12-03','00:40','23:59',true,'departure').length,0);
+});
+
+test('does not merge different journeys that share a train number', () => {
+  const yesterday={journey_id:'1174:2026-12-01',train_no:'1174',time:'23:19',planned_time:'23:19',status:'I rute'};
+  const today={journey_id:'graph:2026-12-02:25:1174:23:19',train_no:'1174',time:'23:19',planned_time:'23:19',status:'Planlagt'};
+  assert.equal(mergeLiveItems([today],[yesterday]).length,2);
+  const farApart={journey_id:'other:2026-12-02',train_no:'1174',time:'08:00',planned_time:'08:00',status:'Planlagt'};
+  assert.equal(mergeLiveItems([today],[farApart]).length,2);
+  const sameTrain={journey_id:'1174:2026-12-02',train_no:'1174',time:'23:21',planned_time:'23:19',status:'I rute'};
+  const merged=mergeLiveItems([today],[sameTrain]);
+  assert.equal(merged.length,1);
+  assert.equal(merged[0].status,'I rute');
 });

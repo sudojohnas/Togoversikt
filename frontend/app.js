@@ -87,7 +87,7 @@ function formatSourceTime(value) {
 
 function dataSignature(data) {
   return JSON.stringify((data.items || []).map(x => [
-    x.journey_id, x.time, x.planned_time, x.expected_time, x.actual_time,
+    x.journey_id, x.occurrence, x.time, x.planned_time, x.expected_time, x.actual_time,
     x.platform, x.status, x.current_location, x.graph_fallback, x.graph_checked_at, x.event_type
   ]));
 }
@@ -295,8 +295,21 @@ function trackKey(x) {
 }
 
 function trainItemKey(x) {
-  return `${x.journey_id}::${x.event_type || 'auto'}`;
+  return `${x.journey_id}::${x.event_type || 'auto'}::${Number(x.occurrence) || 0}`;
 }
+
+// Kort varsel når sanntid ikke svarer eller rutegrafer mangler.
+function renderDataWarning(d) {
+  const parts = [];
+  if (d.realtime_unavailable) parts.push('Sanntid utilgjengelig');
+  if (Number(d.graphs_expected) > 0 && Number(d.graphs_loaded) < Number(d.graphs_expected)) parts.push('Noen rutegrafer mangler');
+  $('data-warning').hidden = !parts.length;
+  $('data-warning').innerHTML = parts.length ? `<span class="data-warning-icon" aria-hidden="true">!</span><span>${esc(parts.join(' · '))}</span>` : '';
+}
+
+// Store lister vises i porsjoner for å holde siden rask på mobil.
+const ROW_PAGE_SIZE = 150;
+let visibleRowCount = ROW_PAGE_SIZE;
 
 function filteredTrainItems() {
   return lastTrainItems.filter(x => !hiddenCategories.has(filterCategory(x)) && !hiddenTracks.has(trackKey(x)));
@@ -317,11 +330,17 @@ function renderTrainRows() {
     const noTrains = boardMode === 'arrival' ? 'Ingen ankomster funnet i valgt tidsrom.'
       : boardMode === 'departure' ? 'Ingen avganger funnet i valgt tidsrom.' : 'Ingen ankomster eller avganger funnet i valgt tidsrom.';
     $('rows').innerHTML = `<tr><td colspan="7" class="empty">${lastTrainItems.length ? 'Ingen tog samsvarer med filteret.' : noTrains}</td></tr>`;
+    $('show-more').hidden = true;
+    $('next-day').classList.remove('waiting');
     updateFilterSummary();
     return;
   }
   renderGraphSourceNotice(items);
-  $('rows').innerHTML = items.map(x => {
+  const remaining = Math.max(0, items.length - visibleRowCount);
+  $('show-more').hidden = !remaining;
+  $('show-more-btn').textContent = `Vis flere tog (${remaining} til)`;
+  $('next-day').classList.toggle('waiting', remaining > 0);
+  $('rows').innerHTML = items.slice(0, visibleRowCount).map(x => {
     const operator=String(x.operator || '').trim();
     const platform=String(x.platform || '').trim();
     return `<tr class="train-row ${rowClass(x)}" tabindex="0" data-id="${esc(trainItemKey(x))}">
@@ -379,6 +398,8 @@ function applyTrainData(d) {
   }
   activeLocationCode = d.location_code || activeLocationCode;
   lastTrainItems = d.items || [];
+  visibleRowCount = ROW_PAGE_SIZE;
+  renderDataWarning(d);
   lastOperationalNotices = d.operational_notices || [];
   renderOperationalNotices();
   $('source').textContent = 'Oppdater';
@@ -437,6 +458,8 @@ async function loadTrains(allowModeFallback=true) {
   $('train-loading').hidden = false;
   $('table-panel').hidden = true;
   $('next-day').hidden = true;
+  $('show-more').hidden = true;
+  $('data-warning').hidden = true;
   $('update-notice').hidden = true;
   loadRouteGraphs(requestId);
   try {
@@ -596,6 +619,10 @@ function updateNextDayButton() {
   $('next-day-label').textContent = nextDayLabelFmt.format(new Date(Date.UTC(y, m - 1, d)));
   $('next-day').hidden = false;
 }
+$('show-more-btn').addEventListener('click', () => {
+  visibleRowCount += ROW_PAGE_SIZE;
+  renderTrainRows();
+});
 $('next-day-btn').addEventListener('click', () => {
   $('date').value = nextDateString($('date').value);
   $('from').value = '00:00';

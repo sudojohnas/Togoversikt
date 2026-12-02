@@ -42,3 +42,19 @@ export function filterEstimatedTimetableXml(xml, locationCode) {
     return found?filtered:'';
   });
 }
+
+// Keeps complete journeys for the requested train numbers only.
+export function filterEstimatedTimetableByTrains(xml, trainNumbers=[]) {
+  const requested=new Set(trainNumbers.map(String));
+  return String(xml).replace(/<EstimatedJourneyVersionFrame>[\s\S]*?<\/EstimatedJourneyVersionFrame>/g,frame=>{
+    let found=false;
+    const filtered=frame.replace(/<EstimatedVehicleJourney>[\s\S]*?<\/EstimatedVehicleJourney>/g,journey=>{
+      const vehicle=journey.match(/<VehicleRef>([^<]+)<\/VehicleRef>/)?.[1] || '';
+      const dated=journey.match(/<DatedVehicleJourneyRef>([^<]+)<\/DatedVehicleJourneyRef>/)?.[1] || '';
+      if(!requested.has(vehicle.trim()) && !requested.has(dated.split(':')[0].trim())) return '';
+      found=true;
+      return journey;
+    });
+    return found?filtered:'';
+  });
+}

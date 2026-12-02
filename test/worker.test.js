@@ -205,3 +205,36 @@ test('retention removes obsolete parser data and expires current data after 30 d
   assert.equal(values.has('togkart-archive:v1:2026-08-01'),false);
   assert.equal(expirations.get('daily-graph:v8:2026-10-10:1'),Date.parse('2026-11-10T00:00:00Z')/1000);
 });
+
+test('filters the estimated timetable to the requested train numbers', async () => {
+  const originalFetch=globalThis.fetch;
+  const journey=(no)=>`<EstimatedVehicleJourney><DatedVehicleJourneyRef>${no}:2026-12-02</DatedVehicleJourneyRef><VehicleRef>${no}</VehicleRef><EstimatedCalls><EstimatedCall><StopPointRef>OSL</StopPointRef></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney>`;
+  globalThis.fetch=async ()=>new Response(`<Siri><ServiceDelivery><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame>${journey('100')}${journey('200')}${journey('300')}</EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>`,{status:200,headers:{'Content-Type':'application/xml'}});
+  try {
+    const response=await worker.fetch(new Request('https://togoversikt.no/api/et?TrainNumbers=200,300'),{},{});
+    const xml=await response.text();
+    assert.equal(response.status,200);
+    assert.ok(xml.includes('<VehicleRef>200</VehicleRef>') && xml.includes('<VehicleRef>300</VehicleRef>'));
+    assert.ok(!xml.includes('<VehicleRef>100</VehicleRef>'));
+    const invalid=await worker.fetch(new Request('https://togoversikt.no/api/et?TrainNumbers=abc'),{},{});
+    assert.equal(invalid.status,400);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('returns cached graph parts in one bundle and lists the missing parts', async () => {
+  const fresh=new Date().toISOString();
+  const store={async get(key){
+    if(key.endsWith(':6:1-of-12')) return {date:'2026-12-02',line:6,numbers:['1'],possible_work_trains:[{train_no:'90001',route:[{code:'OSL',time:'10:00'}]}],operational_markers:[],operational_sections:[],checked_at:fresh};
+    return null;
+  }};
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const response=await worker.fetch(new Request(`https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=STB`),{ROUTE_GRAPHS:store},{});
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.equal(data.graphs_expected,14);
+  assert.equal(data.graphs_loaded,1);
+  assert.equal(data.missing.length,13);
+  assert.ok(!data.missing.some(part=>part.line===6 && part.part===1));
+});
