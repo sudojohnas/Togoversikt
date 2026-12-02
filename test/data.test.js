@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyGraphCancellations, buildGraphOperationalNotices, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
+import { applyDownstreamConfirmations, applyGraphCancellations, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -937,4 +937,29 @@ test('treats an expected delay before the journey has started as a forecast, not
   const started={route:[{...origin,state:'recorded',actual_departure_iso:'2026-12-02T23:40:14+01:00'},next]};
   assert.equal(journeyCallStatus(started,started.route[1],'arrival'),'Forsinket +4 min');
   assert.equal(forecastDelayMinutes(started,started.route[1],'arrival'),null);
+});
+
+test('marks a train as passed when another feed confirms it at a later stop', () => {
+  const item={journey_id:'5735:2026-12-02',train_no:'5735',time:'22:53',planned_time:'22:53',actual_time:null,status:'Forsinket',unconfirmed_remaining_minutes:20};
+  const togkartJourney={journey_id:'5735:2026-12-02',route:[
+    {code:'HØB',state:'recorded',actual_iso:'2026-12-02T22:47:00+01:00'},
+    {code:'LØR',state:'planned',aimed_arrival_iso:'2026-12-02T22:53:00+01:00'},
+    {code:'STN',state:'recorded',actual_iso:'2026-12-02T22:51:00+01:00'},
+  ]};
+  const [passed]=applyDownstreamConfirmations([item],[togkartJourney],'LØR');
+  assert.equal(passed.status,'Passert');
+  assert.equal(passed.unconfirmed_remaining_minutes,null);
+  const notYet={...togkartJourney,route:togkartJourney.route.map(call=>call.code==='STN'?{code:'STN',state:'planned'}:call)};
+  assert.equal(applyDownstreamConfirmations([item],[notYet],'LØR')[0].status,'Forsinket');
+  assert.equal(applyDownstreamConfirmations([item],[{...togkartJourney,journey_id:'5735:2026-12-01'}],'LØR')[0].status,'Forsinket');
+});
+
+test('builds limited train details from the board row when no feed has the journey', () => {
+  const detail=detailFromItem({journey_id:'37767:2026-12-02',train_no:'37767',time:'22:00',planned_time:'22:00',status:'Forsinket',platform:'12',category:'Ukjent'},'OSL','Oslo S');
+  assert.equal(detail.train_no,'37767');
+  assert.equal(detail.route.length,1);
+  assert.equal(detail.route[0].name,'Oslo S');
+  assert.equal(detail.route[0].platform,'12');
+  assert.equal(detail.route[0].selected,true);
+  assert.equal(detailFromItem(null,'OSL'),null);
 });

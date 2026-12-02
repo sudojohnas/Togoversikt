@@ -677,3 +677,4 @@ th{letter-spacing:.06em}
 :root[data-theme="dark"] .next-day-btn{background:#dce8f2;border-color:#dce8f2;color:#091725}
 :root[data-theme="dark"] .next-day-btn:hover{background:#c6d8e6}
 @media(max-width:720px){.next-day-btn{width:100%}}
+.detail-limited{margin:12px 0 0;font-size:12px;line-height:1.45}

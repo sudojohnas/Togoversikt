@@ -443,6 +443,28 @@ export function filterLiveItems(items, fromTime, toTime, includeEarlier=true) {
     return item;
   });
 }
+// A train confirmed at this station, or at any later stop on its route, in any
+// feed has passed here, even if the feed that produced this row has no record.
+export function applyDownstreamConfirmations(items=[], journeys=[], locationCode='') {
+  const byId=new Map();
+  for(const journey of journeys) {
+    if(!journey?.journey_id || !Array.isArray(journey.route)) continue;
+    byId.set(journey.journey_id,[...(byId.get(journey.journey_id) || []),journey]);
+  }
+  const confirmedPast=journey=>{
+    const first=journey.route.findIndex(call=>call.code===locationCode);
+    if(first<0) return false;
+    if(journey.route.some(call=>call.code===locationCode && (callHasPassed(call) || call.actual_arrival_iso || call.actual_iso))) return true;
+    return journey.route.slice(first+1).some(call=>Boolean(call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso));
+  };
+  return items.map(item=>{
+    const status=String(item.status || '').toLowerCase();
+    if(item.actual_time || ['passert','ankommet','innstilt'].some(value=>status.includes(value))) return item;
+    const passed=(byId.get(item.journey_id) || []).some(confirmedPast);
+    return passed?{...item,status:'Passert',unconfirmed_remaining_minutes:null,confirmed_downstream:true}:item;
+  });
+}
+
 export function mergeLiveItems(plannedItems=[], smItems=[], togkartItems=[]) {
   const merged=new Map(), keyByTrainNumber=new Map();
   const trainKey=item=>String(item?.train_no || '').trim();
@@ -977,16 +999,17 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
         } catch { return null; } })(),
       ]);
       const etItems=et ? queryDataset(et,locationCode,date,fromTime,toTime,false,eventType) : [];
+      const knownJourneys=[...(et?.journeys || []),...(liveResult?.live?.journeys || [])];
       if(liveResult) {
         const items=filterLiveItems(
-          applyGraphCancellations(mergeLiveItems(graphResult.items,etItems,liveResult.items),graphResult,date,locationCode),
+          applyDownstreamConfirmations(applyGraphCancellations(mergeLiveItems(graphResult.items,etItems,liveResult.items),graphResult,date,locationCode),knownJourneys,locationCode),
           fromTime,toTime,false,
         )
           .sort((a,b)=>a.time.localeCompare(b.time) || String(a.train_no).localeCompare(String(b.train_no),undefined,{numeric:true}));
         return {items,operational_notices:graphResult.operational_notices,source_time:et?.source_time || liveResult.live.source_time || null,mode:'live',location,location_code:locationCode,date};
       }
       return {items:filterLiveItems(
-        applyGraphCancellations(mergeLiveItems(graphResult.items,etItems),graphResult,date,locationCode),
+        applyDownstreamConfirmations(applyGraphCancellations(mergeLiveItems(graphResult.items,etItems),graphResult,date,locationCode),knownJourneys,locationCode),
         fromTime,toTime,false,
       ),operational_notices:graphResult.operational_notices,source_time:et?.source_time || null,mode:'live',location,location_code:locationCode,date};
     }
@@ -1004,12 +1027,18 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
         const live=await getTogkart(locationCode);
         // Keep today's completed calls until after merging so their actual times can
         // replace stale Stop Monitoring entries before the final time filter.
-        return {items:await enrichTogkartMetadata(queryDataset(live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType),locationCode),time:live.source_time};
+        return {items:await enrichTogkartMetadata(queryDataset(live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType),locationCode),time:live.source_time,live};
       } catch { return {items:[],time:null}; } })(),
     ]);
     const smItems=smResult.items, smTime=smResult.time, liveItems=liveResult.items, liveTime=liveResult.time;
     if(graphResult.items.length || smItems.length || liveItems.length) {
-      const items=filterLiveItems(applyGraphCancellations(mergeLiveItems(graphResult.items,smItems,liveItems),graphResult,date,locationCode),fromTime,toTime,!strictStart)
+      const merged=applyGraphCancellations(mergeLiveItems(graphResult.items,smItems,liveItems),graphResult,date,locationCode);
+      const awaitingConfirmation=merged.some(item=>!item.actual_time && item.time && item.time<fromTime &&
+        !['passert','ankommet','innstilt'].some(value=>String(item.status || '').toLowerCase().includes(value)));
+      let locationEt=null;
+      if(awaitingConfirmation) { try { locationEt=await getLocationEt(locationCode); } catch {} }
+      const knownJourneys=[...(locationEt?.journeys || []),...(liveResult.live?.journeys || [])];
+      const items=filterLiveItems(applyDownstreamConfirmations(merged,knownJourneys,locationCode),fromTime,toTime,!strictStart)
         .sort((a,b)=>a.time.localeCompare(b.time) || String(a.train_no).localeCompare(String(b.train_no),undefined,{numeric:true}));
       return {items,operational_notices:graphResult.operational_notices,source_time:smTime || liveTime,mode:'live',location,location_code:locationCode,date};
     }
@@ -1114,7 +1143,27 @@ export function shouldApplyGraphCancellationDetail(item) {
   return Boolean(item?.graph_cancelled && String(item.status || '').toLowerCase().includes('ifølge rutegraf'));
 }
 
-export async function trainDetail({journeyId,date,locationCode,today,item,force=false}) {
+// Used when a train is on the board (e.g. from Stop Monitoring only) but no feed
+// has its full journey: show what the board knows instead of failing.
+export function detailFromItem(item, locationCode, locationName='') {
+  if(!item) return null;
+  const status=String(item.status || '–');
+  const graphRoute=item.graph_route || [];
+  const route=graphRoute.length
+    ? graphRoute.map(stop=>({code:stop.code,name:stop.name,planned:stop.time,expected:null,actual:null,
+      ...(stop.date?{planned_date:stop.date}:{}),
+      planned_arrival:null,expected_arrival:null,actual_arrival:null,planned_departure:null,expected_departure:null,
+      actual_departure:null,platform:stop.code===locationCode?item.platform || '':'',passing:false,status:'Planlagt',state:'planned',selected:stop.code===locationCode}))
+    : [{code:locationCode,name:locationName || locationCode,planned:item.planned_time || item.time || null,expected:item.expected_time || null,
+      actual:item.actual_time || null,planned_arrival:null,expected_arrival:null,actual_arrival:null,planned_departure:null,expected_departure:null,
+      actual_departure:null,platform:item.platform || '',passing:Boolean(item.passing),status,state:item.actual_time?'recorded':'planned',selected:true}];
+  return {journey_id:item.journey_id,train_no:item.train_no,line:item.line,category:item.category || 'Ukjent',operator:item.operator || '',
+    origin:item.origin || '',destination:item.destination || '',status,passing:Boolean(item.passing),selected_time:item.time || null,
+    current_location:item.current_location || 'Ikke tilgjengelig',route,source:item.source,source_url:item.graph_url || null,source_time:null,
+    limited:true};
+}
+
+export async function trainDetail({journeyId,date,locationCode,locationName='',today,item,force=false}) {
   const withGraph=detail=>mergeDetailRouteWithGraph(detail,item?.graph_route || [],locationCode);
   if(item?.graph_only) {
     return {journey_id:item.journey_id,train_no:item.train_no,line:item.line,category:item.category || 'Ukjent',operator:item.operator || '',
@@ -1146,7 +1195,9 @@ export async function trainDetail({journeyId,date,locationCode,today,item,force=
     if(liveJourney) return withGraph(detailFromJourney(liveJourney,locationCode,dataset.source_time));
     // A planned journey may be absent from every live feed, for example when
     // it is cancelled before Togkart starts publishing it.
-    dataset=await getPlan(date,locationCode,force,item?.train_no?[item.train_no]:[],true);
+    try { dataset=await getPlan(date,locationCode,force,item?.train_no?[item.train_no]:[],true); } catch { dataset=null; }
   } else dataset=await getPlan(date,locationCode,force,item?.train_no?[item.train_no]:[],true);
-  return withGraph(detailFromJourney(dataset.journeys.find(x=>x.journey_id===journeyId),locationCode,dataset.source_time));
+  const journey=dataset?.journeys?.find(x=>x.journey_id===journeyId);
+  if(journey) return withGraph(detailFromJourney(journey,locationCode,dataset.source_time));
+  return detailFromItem(item,locationCode,locationName);
 }
