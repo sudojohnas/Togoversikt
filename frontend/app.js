@@ -201,6 +201,41 @@ function statusCell(x) {
   return `${passing}<strong>${esc(s || 'I rute')}</strong>${graph}`;
 }
 
+function mobileOperator(x) {
+  const operator=String(x.operator || '').trim();
+  if(!operator || x.operator_code === 'BN' || operator === 'Bane NOR') return 'Ukjent';
+  return operator;
+}
+
+function mobileStatus(x) {
+  const s = String(x.status || '');
+  const status = (label, detail='') => `<strong class="mc-st">${esc(label)}</strong>${detail ? `<small>${esc(detail)}</small>` : ''}`;
+  if (s.includes('Innstilt') && shouldApplyGraphCancellationDetail(x)) return status('Innstilt', 'Fra rutegraf');
+  if (x.graph_only) return status('Rutegraf', 'Ingen sanntid');
+  if (s.includes('Innstilt')) return status('Innstilt');
+  if (s.includes('Forsinket')) {
+    const match = s.match(/\+(\d+) min/);
+    return status(match ? `+${match[1]} min` : 'Forsinket', x.planned_time ? `Planlagt ${x.planned_time}` : '');
+  }
+  if (s.includes('Passert')) return status('Passert');
+  if (s.includes('Ankommet')) return status('Ankommet');
+  return status(s || 'I rute', x.graph_fallback ? 'Fra rutegraf' : '');
+}
+
+function mobileCard(x) {
+  const cancelled = String(x.status || '').includes('Innstilt');
+  const time = cancelled ? (x.planned_time || x.time) : x.time;
+  const event = boardMode === 'both' ? `<small>${x.event_type === 'arrival' ? 'Ankomst' : 'Avgang'}</small>` : '';
+  const line = x.line && x.line !== '-' ? ` · ${esc(x.line)}` : '';
+  const platform = String(x.platform || '').trim();
+  return `<td class="mcard">
+      <div class="mc-time"><b>${esc(time)}</b>${event}</div>
+      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
+      <div class="mc-status">${mobileStatus(x)}</div>
+      <div class="mc-track"><small>Spor</small><b>${esc(platform || '–')}</b>${x.passing ? '<em>Passerer</em>' : ''}</div>
+    </td>`;
+}
+
 function unconfirmedNote(x) {
   const remaining=Number(x.unconfirmed_remaining_minutes);
   if(!Number.isFinite(remaining) || remaining<=0) return '';
@@ -253,6 +288,7 @@ function renderTrainRows() {
     <td class="operator-cell">${esc(operator)}</td>
     <td class="direction route-cell">${esc(x.origin)} <span>→</span> ${esc(x.destination)}${unconfirmedNote(x)}</td>
     <td class="status-text status-cell">${statusCell(x)}</td>
+    ${mobileCard(x)}
   </tr>`;
   }).join('');
   bindTrainRows();
