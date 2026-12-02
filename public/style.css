@@ -582,3 +582,12 @@ th{letter-spacing:.06em}
 :root[data-theme="dark"] .train-row.ontime{background:#123630}:root[data-theme="dark"] .train-row.delayed{background:#3a331a}:root[data-theme="dark"] .train-row.cancelled{background:#3c2130}
 @media(max-width:720px){.train-row{padding-left:12px}.train-row.ontime{border-color:#bfe3cc}.train-row.delayed{border-color:#efd88a}.train-row.cancelled{border-color:#f2c3c8}.train-row.ontime,.train-row.delayed,.train-row.cancelled,.train-row.passed{box-shadow:var(--shadow-sm)}
 :root[data-theme="dark"] .train-row.ontime{border-color:#25604a}:root[data-theme="dark"] .train-row.delayed{border-color:#6a5a22}:root[data-theme="dark"] .train-row.cancelled{border-color:#6a2f3e}:root[data-theme="dark"] .train-row.ontime,:root[data-theme="dark"] .train-row.delayed,:root[data-theme="dark"] .train-row.cancelled,:root[data-theme="dark"] .train-row.passed{box-shadow:none}}
+
+/* Ingen venstrestripe på meldingsbokser – hel kant i samme farge */
+.welcome-warning{border-left:1px solid #f0d6d8}
+.operational-notice{border-left:1px solid #e3b852}
+.blockpost-notice{border-left:1px solid #d8e2ec}
+@media(max-width:720px){.operational-notice{border-left-width:1px}}
+:root[data-theme="dark"] .welcome-warning{border-left-color:#4d2a35}
+:root[data-theme="dark"] .operational-notice{border-left-color:#8a6a20}
+:root[data-theme="dark"] .blockpost-notice{border-left-color:#365068}
