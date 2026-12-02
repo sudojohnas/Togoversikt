@@ -574,3 +574,11 @@ th{letter-spacing:.06em}
 .update-notice{font-size:12px}
 @media(max-width:720px){.main-time{letter-spacing:-.015em}}
 .time small{white-space:nowrap}
+
+/* Hel statusfarge på tograder uten venstrestripe */
+.train-row.ontime,.train-row.delayed,.train-row.cancelled,.train-row.passed{box-shadow:none}
+.train-row.ontime{background:#e9f6ee}.train-row.delayed{background:#fff5d2}.train-row.cancelled{background:#ffecee}
+:root[data-theme="dark"] .train-row.ontime,:root[data-theme="dark"] .train-row.delayed,:root[data-theme="dark"] .train-row.cancelled,:root[data-theme="dark"] .train-row.passed{box-shadow:none}
+:root[data-theme="dark"] .train-row.ontime{background:#123630}:root[data-theme="dark"] .train-row.delayed{background:#3a331a}:root[data-theme="dark"] .train-row.cancelled{background:#3c2130}
+@media(max-width:720px){.train-row{padding-left:12px}.train-row.ontime{border-color:#bfe3cc}.train-row.delayed{border-color:#efd88a}.train-row.cancelled{border-color:#f2c3c8}.train-row.ontime,.train-row.delayed,.train-row.cancelled,.train-row.passed{box-shadow:var(--shadow-sm)}
+:root[data-theme="dark"] .train-row.ontime{border-color:#25604a}:root[data-theme="dark"] .train-row.delayed{border-color:#6a5a22}:root[data-theme="dark"] .train-row.cancelled{border-color:#6a2f3e}:root[data-theme="dark"] .train-row.ontime,:root[data-theme="dark"] .train-row.delayed,:root[data-theme="dark"] .train-row.cancelled,:root[data-theme="dark"] .train-row.passed{box-shadow:none}}
