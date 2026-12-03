@@ -75,10 +75,12 @@ test('the scheduled job spreads graph checks over minutes and stays under the su
     const archive=await run('2026-10-08T02:23:00+02:00');
     assert.equal(archive.heads,0);
     assert.equal(archive.gets,1);
-    // Verste tilfelle: alle delene i en gruppe er endret og må lastes ned på nytt.
+    // Verste tilfelle: alle delene i en gruppe er endret. Bare én PDF lastes ned
+    // og tolkes per kjøring; resten utsettes.
     changed=true;
     const worst=await run('2026-10-08T02:30:00+02:00');
     assert.ok(worst.subrequests<=50,`for mange delforespørsler i verste tilfelle: ${worst.subrequests}`);
+    assert.equal(worst.gets,1);
   } finally {
     globalThis.fetch=originalFetch;
   }

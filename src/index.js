@@ -353,7 +353,7 @@ async function storeGraphResult(cache, cacheKey, store, storeKey, data, ctx, per
   if(persist && store) await store.put(storeKey,JSON.stringify(data),{expiration:retentionExpiration(data.date)});
 }
 
-async function dailyGraphLine(date, line, ctx, store, part=1, parts=1, forceCheck=false, useCache=true) {
+async function dailyGraphLine(date, line, ctx, store, part=1, parts=1, forceCheck=false, useCache=true, parseBudget=null) {
   // The scheduled job skips the edge cache: it is local to one data centre and
   // each cache call counts against the per-invocation subrequest limit.
   const cache=useCache && typeof caches!=='undefined' ? caches.default : null;
@@ -386,6 +386,12 @@ async function dailyGraphLine(date, line, ctx, store, part=1, parts=1, forceChec
     }
   }
 
+  // Parsing a PDF costs up to about a second of CPU. The scheduled job limits
+  // itself to one per invocation and leaves the rest for the next run.
+  if(parseBudget) {
+    if(parseBudget.remaining<=0) throw new Error('Utsatt: tolkes i en senere kjøring');
+    parseBudget.remaining--;
+  }
   const response=await fetch(graphUrl(date,line),{
     cf:{cacheEverything:true,cacheTtl:120},headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(20000)
   });
@@ -453,18 +459,21 @@ function graphBatchIndex(line, part) {
 
 async function warmDailyGraphBatch(date, batch, ctx, store) {
   const tasks=allGraphTasks().slice(batch*GRAPH_BATCH_SIZE,(batch+1)*GRAPH_BATCH_SIZE);
-  let completed=0;
+  let completed=0, deferred=0;
   const errors=[];
+  const parseBudget={remaining:1};
   for(const task of tasks) {
     try {
-      await dailyGraphLine(date,task.line,ctx,store,task.part,task.parts,true,false);
+      await dailyGraphLine(date,task.line,ctx,store,task.part,task.parts,true,false,parseBudget);
       completed++;
     } catch(error) {
       // Én utilgjengelig graf skal ikke stoppe oppvarmingen av de andre.
-      errors.push({line:task.line,part:task.part,error:errorMessage(error)});
+      const message=errorMessage(error);
+      if(message.startsWith('Utsatt')) deferred++;
+      errors.push({line:task.line,part:task.part,error:message,deferred:message.startsWith('Utsatt')});
     }
   }
-  return {attempted:tasks.length,completed,errors};
+  return {attempted:tasks.length,completed,deferred,errors};
 }
 
 function summarizeGraphData(data, locationCode, candidates=[]) {
@@ -649,8 +658,16 @@ export default {
       else if (url.pathname === '/api/daily-graph-lines') response=dailyGraphLines(request);
       else if (url.pathname === '/api/nearest') response=await proxyNearest(request);
       else if (url.pathname === '/health') {
+        let cron=null;
+        if(env.ROUTE_GRAPHS) {
+          try {
+            const [lastArchive,lastError]=await Promise.all([
+              env.ROUTE_GRAPHS.get('cron-status:last-archive','json'),env.ROUTE_GRAPHS.get('cron-status:last-error','json')]);
+            cron={last_archive:lastArchive,last_error:lastError};
+          } catch {}
+        }
         response=Response.json({status:'ok',mode:'Cloudflare Worker proxy',time:new Date().toISOString(),
-          version:env.CF_VERSION_METADATA?.id || null,notifications:Boolean(env.NTFY_TOPIC_URL)},
+          version:env.CF_VERSION_METADATA?.id || null,notifications:Boolean(env.NTFY_TOPIC_URL),cron},
           {headers:{'Cache-Control':'no-store'}});
       } else return env.ASSETS.fetch(request);
       return secureResponse(response);
@@ -679,16 +696,24 @@ export default {
         const graphDate=tomorrow?addDateDays(date,1):date, batch=slot%GRAPH_BATCH_COUNT;
         const result=await warmDailyGraphBatch(graphDate,batch,ctx,env.ROUTE_GRAPHS);
         try { await storeGraphCheck(env.ROUTE_GRAPHS,graphDate,batch,result,scheduledAt); } catch {}
-        Object.assign(log,{graph_date:graphDate,batch,graphs_attempted:result.attempted,graphs_completed:result.completed,graph_errors:result.errors.length});
-        if(result.errors.length) problems.push(`${result.errors.length} rutegrafdeler feilet (${graphDate}, gruppe ${batch+1})`);
+        const failures=result.errors.filter(error=>!error.deferred);
+        Object.assign(log,{graph_date:graphDate,batch,graphs_attempted:result.attempted,graphs_completed:result.completed,
+          graphs_deferred:result.deferred,graph_errors:failures.length});
+        if(failures.length) problems.push(`${failures.length} rutegrafdeler feilet (${graphDate}, gruppe ${batch+1})`);
       } else if(slot===8) {
-        try { log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS); }
+        try { log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS); if(!env.ROUTE_GRAPHS) problems.push('Togkart-arkiv: KV mangler'); }
         catch(error) { log.archive_error=errorMessage(error); problems.push(`Togkart-arkiv: ${log.archive_error}`); }
       } else if(minute===9) {
         try { log.retention=await maintainKvRetention(env.ROUTE_GRAPHS,scheduledAt,30); }
         catch(error) { log.retention_error=errorMessage(error); problems.push(`KV-retention: ${log.retention_error}`); }
       } else return;
       console.log(JSON.stringify(log));
+      // Siste status lagres så /health kan vise om cron-jobben virker; loggene
+      // tar bare vare på et utvalg av kjøringene.
+      const statusKey=problems.length?'cron-status:last-error':slot===8?'cron-status:last-archive':null;
+      if(statusKey && env.ROUTE_GRAPHS) {
+        try { await env.ROUTE_GRAPHS.put(statusKey,JSON.stringify({...log,at:scheduledAt.toISOString(),problems}),{expirationTtl:14*24*60*60}); } catch {}
+      }
       if(problems.length) await notifyNtfy(env,'Togoversikt: cron-feil',problems.join('\n'),`cron:${date}:${minute}:${problems.join('|').slice(0,120)}`);
     })().catch(async error=>{
       const message=errorMessage(error);
