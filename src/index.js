@@ -250,7 +250,7 @@ function storedDateFromKey(name) {
   return match?.[1] && validCalendarDate(match[1])?match[1]:null;
 }
 
-export async function maintainKvRetention(store, now=new Date()) {
+export async function maintainKvRetention(store, now=new Date(), maxChanges=Infinity) {
   if(!store || typeof store.list!=='function') return {scanned:0,deleted:0,migrated:0};
   let scanned=0, deleted=0, migrated=0;
   for(const prefix of ['daily-graph:','togkart-archive:']) {
@@ -262,6 +262,7 @@ export async function maintainKvRetention(store, now=new Date()) {
         const date=storedDateFromKey(item.name);
         const obsoleteParser=prefix==='daily-graph:' && !item.name.startsWith(`daily-graph:${GRAPH_PARSER_VERSION}:`);
         const expiration=date?retentionExpiration(date):0;
+        if(deleted+migrated>=maxChanges) return {scanned,deleted,migrated,partial:true};
         if(obsoleteParser || !date || expiration*1000<=now.getTime()) {
           await store.delete(item.name);
           deleted++;
@@ -352,8 +353,10 @@ async function storeGraphResult(cache, cacheKey, store, storeKey, data, ctx, per
   if(persist && store) await store.put(storeKey,JSON.stringify(data),{expiration:retentionExpiration(data.date)});
 }
 
-async function dailyGraphLine(date, line, ctx, store, part=1, parts=1, forceCheck=false) {
-  const cache=typeof caches!=='undefined' ? caches.default : null;
+async function dailyGraphLine(date, line, ctx, store, part=1, parts=1, forceCheck=false, useCache=true) {
+  // The scheduled job skips the edge cache: it is local to one data centre and
+  // each cache call counts against the per-invocation subrequest limit.
+  const cache=useCache && typeof caches!=='undefined' ? caches.default : null;
   const partKey=parts>1?`:${part}-of-${parts}`:'';
   const cacheKey=new Request(`https://togoversikt.no/__cache/daily-graphs/${GRAPH_PARSER_VERSION}/${date}/${line}${partKey}`);
   const storeKey=`daily-graph:${GRAPH_PARSER_VERSION}:${date}:${line}${partKey}`;
@@ -431,26 +434,36 @@ async function dailyGraphNumbers(date, locationCode, ctx, store, requestedLine=n
   return combineGraphResults(date,results.filter(Boolean),lines.length);
 }
 
-async function warmDailyGraphCache(date, ctx, store) {
-  const tasks=Array.from({length:DAILY_GRAPH_COUNT},(_,index)=>index+1).flatMap(line=>{
+// Every graph part on the network, in a fixed order. The scheduled job checks
+// them in batches so one invocation stays well within the subrequest limit
+// (each part costs a KV read and a HEAD request, plus a GET and a KV write if
+// it changed).
+const GRAPH_BATCH_SIZE=10;
+function allGraphTasks() {
+  return Array.from({length:DAILY_GRAPH_COUNT},(_,index)=>index+1).flatMap(line=>{
     const parts=graphParts(line);
     return Array.from({length:parts},(_,index)=>({line,part:index+1,parts}));
   });
-  let cursor=0, completed=0;
+}
+const GRAPH_BATCH_COUNT=Math.ceil(allGraphTasks().length/GRAPH_BATCH_SIZE);
+function graphBatchIndex(line, part) {
+  const index=allGraphTasks().findIndex(task=>task.line===line && task.part===part);
+  return index<0?null:Math.floor(index/GRAPH_BATCH_SIZE);
+}
+
+async function warmDailyGraphBatch(date, batch, ctx, store) {
+  const tasks=allGraphTasks().slice(batch*GRAPH_BATCH_SIZE,(batch+1)*GRAPH_BATCH_SIZE);
+  let completed=0;
   const errors=[];
-  const workers=Array.from({length:2},async()=>{
-    while(cursor<tasks.length) {
-      const task=tasks[cursor++];
-      try {
-        await dailyGraphLine(date,task.line,ctx,store,task.part,task.parts,true);
-        completed++;
-      } catch(error) {
-        // Én utilgjengelig graf skal ikke stoppe oppvarmingen av de andre.
-        errors.push({line:task.line,part:task.part,error:errorMessage(error)});
-      }
+  for(const task of tasks) {
+    try {
+      await dailyGraphLine(date,task.line,ctx,store,task.part,task.parts,true,false);
+      completed++;
+    } catch(error) {
+      // Én utilgjengelig graf skal ikke stoppe oppvarmingen av de andre.
+      errors.push({line:task.line,part:task.part,error:errorMessage(error)});
     }
-  });
-  await Promise.all(workers);
+  }
   return {attempted:tasks.length,completed,errors};
 }
 
@@ -482,17 +495,36 @@ function combineGraphResults(date, loaded, expected) {
 
 // Reads an already parsed graph part from the edge cache or KV without
 // fetching or parsing a PDF. Returns null when it is missing or stale.
-async function cachedDailyGraphLine(date, line, store, part=1, parts=1) {
+function graphCheckKey(date, batch) {
+  return `graph-check:${GRAPH_PARSER_VERSION}:${date}:${batch}`;
+}
+
+// Written by the scheduled job after it has revalidated one batch of graph
+// parts. Unchanged parts are not rewritten to KV, so their own checked_at can
+// be old even though they are current; this marker tells the bundle they are.
+async function storeGraphCheck(store, date, batch, result, checkedAt=new Date()) {
+  if(!store) return;
+  const failed=(result.errors || []).map(error=>`${error.line}:${error.part}`);
+  await store.put(graphCheckKey(date,batch),JSON.stringify({checked_at:checkedAt.toISOString(),failed}),{expiration:retentionExpiration(date)});
+}
+
+async function cachedDailyGraphLine(date, line, store, part=1, parts=1, check=null) {
   const cache=typeof caches!=='undefined' ? caches.default : null;
   const partKey=parts>1?`:${part}-of-${parts}`:'';
   const cacheKey=new Request(`https://togoversikt.no/__cache/daily-graphs/${GRAPH_PARSER_VERSION}/${date}/${line}${partKey}`);
   const storeKey=`daily-graph:${GRAPH_PARSER_VERSION}:${date}:${line}${partKey}`;
+  const valid=data=>data && Array.isArray(data.possible_work_trains) && Array.isArray(data.operational_sections);
+  const recent=value=>{ const time=Date.parse(value || ''); return Number.isFinite(time) && Date.now()-time<2*GRAPH_CHECK_INTERVAL_MS; };
   let cached=null;
   try { const response=cache ? await cache.match(cacheKey) : null; cached=response ? await response.json() : null; } catch {}
-  if(!cached && store) { try { cached=await store.get(storeKey,'json'); } catch {} }
-  if(!cached || !Array.isArray(cached.possible_work_trains) || !Array.isArray(cached.operational_sections)) return null;
-  const checkedAt=Date.parse(cached.checked_at || '');
-  return Number.isFinite(checkedAt) && Date.now()-checkedAt<2*GRAPH_CHECK_INTERVAL_MS ? cached : null;
+  if(valid(cached) && recent(cached.checked_at)) return cached;
+  let stored=null;
+  if(store) { try { stored=await store.get(storeKey,'json'); } catch {} }
+  if(!valid(stored)) return null;
+  if(recent(stored.checked_at)) return stored;
+  // Revalidated by the scheduled job: current even if its own checked_at is old.
+  if(check && recent(check.checked_at) && !(check.failed || []).includes(`${line}:${part}`)) return {...stored,checked_at:check.checked_at};
+  return null;
 }
 
 // One request per location: returns every graph part that is already parsed
@@ -507,7 +539,13 @@ async function dailyGraphBundle(request, store) {
     const parts=graphParts(line);
     return Array.from({length:parts},(_,index)=>({line,part:index+1,parts}));
   });
-  const results=await Promise.all(tasks.map(task=>cachedDailyGraphLine(date,task.line,store,task.part,task.parts)));
+  const batches=[...new Set(tasks.map(task=>graphBatchIndex(task.line,task.part)).filter(index=>index!=null))];
+  const checks=new Map();
+  if(store) await Promise.all(batches.map(async batch=>{
+    try { checks.set(batch,await store.get(graphCheckKey(date,batch),'json')); } catch {}
+  }));
+  const results=await Promise.all(tasks.map(task=>cachedDailyGraphLine(date,task.line,store,task.part,task.parts,
+    checks.get(graphBatchIndex(task.line,task.part)) || null)));
   const loaded=results.filter(Boolean);
   const missing=tasks.filter((_task,index)=>!results[index]);
   return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),missing},
@@ -623,33 +661,35 @@ export default {
       return secureResponse(Response.json({detail:'Tjenesten kunne ikke hente togdata akkurat nå.'},{status:502,headers:{'Cache-Control':'no-store'}}));
     }
   },
+  // Runs every minute; each minute of a quarter has one small task so a single
+  // invocation never exceeds the subrequest limit:
+  //   0–3  today's graph parts, batch 0–3 (every quarter)
+  //   4–7  tomorrow's graph parts, batch 0–3 (first quarter of each hour)
+  //   8    Togkart archive (every quarter)
+  //   9    KV retention (once an hour)
   async scheduled(controller, env, ctx) {
     const scheduledAt=Number.isFinite(controller?.scheduledTime)?new Date(controller.scheduledTime):new Date();
     const date=OSLO_DATE.format(scheduledAt);
+    const minute=scheduledAt.getUTCMinutes(), slot=minute%15;
     ctx.waitUntil((async()=>{
-      const graphResults=[await warmDailyGraphCache(date,ctx,env.ROUTE_GRAPHS)];
-      // Neste dags grafer kontrolleres hver hele time, slik at innstillinger er
-      // klare før noen åpner oversikten. Dagens grafer kontrolleres hvert kvarter.
-      if(scheduledAt.getUTCMinutes()===0) graphResults.push(await warmDailyGraphCache(addDateDays(date,1),ctx,env.ROUTE_GRAPHS));
-      let archiveError=null;
-      try { await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS); }
-      catch(error) { archiveError=errorMessage(error); }
-      let retentionError=null, retention=null;
-      if(scheduledAt.getUTCMinutes()===0) {
-        try { retention=await maintainKvRetention(env.ROUTE_GRAPHS,scheduledAt); }
-        catch(error) { retentionError=errorMessage(error); }
-      }
-      const graphErrors=graphResults.flatMap(result=>result.errors || []);
-      console.log(JSON.stringify({event:'scheduled_complete',date,
-        graphs_attempted:graphResults.reduce((sum,result)=>sum+result.attempted,0),
-        graphs_completed:graphResults.reduce((sum,result)=>sum+result.completed,0),
-        graph_errors:graphErrors.length,archive_error:archiveError,retention,retention_error:retentionError}));
-      if(graphErrors.length || archiveError || retentionError) {
-        const details=[graphErrors.length?`${graphErrors.length} rutegrafer feilet`:null,
-          archiveError?`Togkart-arkiv: ${archiveError}`:null,
-          retentionError?`KV-retention: ${retentionError}`:null].filter(Boolean).join('\n');
-        await notifyNtfy(env,'Togoversikt: cron-feil',details,`cron:${date}:${graphErrors.length}:${archiveError || 'ok'}`);
-      }
+      const log={event:'scheduled_complete',date,minute};
+      const problems=[];
+      if(slot<GRAPH_BATCH_COUNT || (minute<15 && slot<2*GRAPH_BATCH_COUNT)) {
+        const tomorrow=slot>=GRAPH_BATCH_COUNT;
+        const graphDate=tomorrow?addDateDays(date,1):date, batch=slot%GRAPH_BATCH_COUNT;
+        const result=await warmDailyGraphBatch(graphDate,batch,ctx,env.ROUTE_GRAPHS);
+        try { await storeGraphCheck(env.ROUTE_GRAPHS,graphDate,batch,result,scheduledAt); } catch {}
+        Object.assign(log,{graph_date:graphDate,batch,graphs_attempted:result.attempted,graphs_completed:result.completed,graph_errors:result.errors.length});
+        if(result.errors.length) problems.push(`${result.errors.length} rutegrafdeler feilet (${graphDate}, gruppe ${batch+1})`);
+      } else if(slot===8) {
+        try { log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS); }
+        catch(error) { log.archive_error=errorMessage(error); problems.push(`Togkart-arkiv: ${log.archive_error}`); }
+      } else if(minute===9) {
+        try { log.retention=await maintainKvRetention(env.ROUTE_GRAPHS,scheduledAt,30); }
+        catch(error) { log.retention_error=errorMessage(error); problems.push(`KV-retention: ${log.retention_error}`); }
+      } else return;
+      console.log(JSON.stringify(log));
+      if(problems.length) await notifyNtfy(env,'Togoversikt: cron-feil',problems.join('\n'),`cron:${date}:${minute}:${problems.join('|').slice(0,120)}`);
     })().catch(async error=>{
       const message=errorMessage(error);
       console.error(JSON.stringify({event:'scheduled_error',date,error:message}));

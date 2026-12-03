@@ -37,32 +37,48 @@ test('returns the configured graph lines without parsing PDFs', async () => {
   assert.deepEqual((await gjovikTrain.json()).matched_lines,[3]);
 });
 
-test('scheduled updates warm today every quarter and tomorrow every hour', async () => {
+test('the scheduled job spreads graph checks over minutes and stays under the subrequest limit', async () => {
   const originalFetch=globalThis.fetch;
-  const calls=[];
-  globalThis.fetch=async (_url,options={})=>{
-    calls.push(options.method || 'GET');
-    return new Response(null,{status:200,headers:{ETag:'"same"'}});
+  const fetches=[];
+  let storeOps=0, changed=false;
+  globalThis.fetch=async (url,options={})=>{
+    fetches.push({url:String(url),method:options.method || 'GET'});
+    if(String(url).includes('getongoing')) return Response.json({Fares:[]});
+    if(changed && (options.method || 'GET')==='GET') return new Response('ikke pdf',{status:200,headers:{'Content-Type':'text/html'}});
+    return new Response(null,{status:200,headers:{ETag:changed?'"new"':'"same"'}});
   };
   const store={
-    async get(){
-      return {possible_work_trains:[],operational_sections:[],checked_at:'2026-10-08T01:59:59+02:00',remote_version:'etag:"same"'};
-    },
-    async put(){},
+    async get(){ storeOps++; return {possible_work_trains:[],operational_sections:[],checked_at:'2026-10-08T01:59:59+02:00',remote_version:'etag:"same"'}; },
+    async put(){ storeOps++; },
+    async list(){ storeOps++; return {keys:[],list_complete:true}; },
   };
-  const pending=[];
-  const ctx={waitUntil(promise){pending.push(promise);}};
+  const run=async iso=>{
+    fetches.length=0; storeOps=0;
+    const pending=[];
+    await worker.scheduled({scheduledTime:Date.parse(iso)},{ROUTE_GRAPHS:store},{waitUntil(promise){pending.push(promise);}});
+    await Promise.all(pending);
+    return {heads:fetches.filter(call=>call.method==='HEAD').length,gets:fetches.filter(call=>call.method==='GET').length,
+      subrequests:fetches.length+storeOps};
+  };
   try {
-    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T02:00:00+02:00')},{ROUTE_GRAPHS:store},ctx);
-    await Promise.all(pending);
-    assert.equal(calls.filter(method=>method==='HEAD').length,80);
-    assert.equal(calls.filter(method=>method==='GET').length,1);
-    calls.length=0;
-    pending.length=0;
-    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T02:15:00+02:00')},{ROUTE_GRAPHS:store},ctx);
-    await Promise.all(pending);
-    assert.equal(calls.filter(method=>method==='HEAD').length,40);
-    assert.equal(calls.filter(method=>method==='GET').length,1);
+    // Kvarterets første fire minutter: dagens grafer, ti deler hver gang.
+    for(const minute of ['00','01','02','03']) {
+      const result=await run(`2026-10-08T02:${minute}:00+02:00`);
+      assert.equal(result.heads,10);
+      assert.ok(result.subrequests<=50,`for mange delforespørsler: ${result.subrequests}`);
+    }
+    // Minutt 4–7 i timens første kvarter: morgendagens grafer.
+    assert.equal((await run('2026-10-08T02:04:00+02:00')).heads,10);
+    // Samme minutter senere i timen: ingenting.
+    assert.deepEqual(await run('2026-10-08T02:19:00+02:00'),{heads:0,gets:0,subrequests:0});
+    // Minutt 8 i hvert kvarter: togkart-arkivet.
+    const archive=await run('2026-10-08T02:23:00+02:00');
+    assert.equal(archive.heads,0);
+    assert.equal(archive.gets,1);
+    // Verste tilfelle: alle delene i en gruppe er endret og må lastes ned på nytt.
+    changed=true;
+    const worst=await run('2026-10-08T02:30:00+02:00');
+    assert.ok(worst.subrequests<=50,`for mange delforespørsler i verste tilfelle: ${worst.subrequests}`);
   } finally {
     globalThis.fetch=originalFetch;
   }
@@ -237,4 +253,20 @@ test('returns cached graph parts in one bundle and lists the missing parts', asy
   assert.equal(data.graphs_loaded,1);
   assert.equal(data.missing.length,13);
   assert.ok(!data.missing.some(part=>part.line===6 && part.part===1));
+});
+
+test('the bundle trusts graph parts the scheduled job has revalidated', async () => {
+  const old='2026-01-01T00:00:00.000Z', fresh=new Date().toISOString();
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const part={date:today,numbers:[],possible_work_trains:[],operational_markers:[],operational_sections:[],checked_at:old};
+  const store={async get(key){
+    if(key.startsWith('graph-check:')) return {checked_at:fresh,failed:['6:2']};
+    if(key.startsWith('daily-graph:')) return part;
+    return null;
+  }};
+  const response=await worker.fetch(new Request(`https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=STB`),{ROUTE_GRAPHS:store},{});
+  const data=await response.json();
+  assert.equal(data.graphs_expected,14);
+  assert.equal(data.graphs_loaded,13);
+  assert.deepEqual(data.missing,[{line:6,part:2,parts:12}]);
 });
