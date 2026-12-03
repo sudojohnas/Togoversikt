@@ -261,14 +261,54 @@ test('the bundle trusts graph parts the scheduled job has revalidated', async ()
   const old='2026-01-01T00:00:00.000Z', fresh=new Date().toISOString();
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
   const part={date:today,numbers:[],possible_work_trains:[],operational_markers:[],operational_sections:[],checked_at:old};
+  let failureAt=fresh;
   const store={async get(key){
-    if(key.startsWith('graph-check:')) return {checked_at:fresh,failed:['6:2']};
+    if(key.startsWith('graph-check:')) return {checked_at:fresh};
+    if(key.startsWith('graph-check-failed:')) return {at:failureAt,failed:['6:2']};
     if(key.startsWith('daily-graph:')) return part;
     return null;
   }};
-  const response=await worker.fetch(new Request(`https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=STB`),{ROUTE_GRAPHS:store},{});
-  const data=await response.json();
+  const bundle=async()=>(await worker.fetch(new Request(`https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=STB`),{ROUTE_GRAPHS:store},{})).json();
+  const data=await bundle();
   assert.equal(data.graphs_expected,14);
   assert.equal(data.graphs_loaded,13);
   assert.deepEqual(data.missing,[{line:6,part:2,parts:12}]);
+  // En feil fra en tidligere runde gjelder ikke lenger når en nyere runde er sjekket.
+  failureAt=old;
+  const later=await bundle();
+  assert.equal(later.graphs_loaded,14);
+  assert.deepEqual(later.missing,[]);
+});
+
+test('the scheduled job keeps KV writes within the free daily limit', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>String(url).includes('getongoing')
+    ? Response.json({Fares:[]})
+    : new Response(null,{status:200,headers:{ETag:'"same"'}});
+  const writes=[];
+  const store={
+    async get(key){ return key.startsWith('daily-graph:')
+      ? {possible_work_trains:[],operational_sections:[],checked_at:'2026-10-08T01:59:59+02:00',remote_version:'etag:"same"'} : null; },
+    async put(key,value){ writes.push({key,value}); },
+    async list(){ return {keys:[],list_complete:true}; },
+  };
+  try {
+    const start=Date.parse('2026-10-08T00:00:00Z');
+    for(let minute=0;minute<60;minute++) {
+      const pending=[];
+      await worker.scheduled({scheduledTime:start+minute*60000},{ROUTE_GRAPHS:store},{waitUntil(promise){pending.push(promise);}});
+      await Promise.all(pending);
+    }
+    const markers=writes.filter(write=>write.key.startsWith('graph-check:'));
+    // Én markør per runde: fire for i dag, én for i morgen, stemplet med rundens start.
+    assert.equal(markers.length,5);
+    assert.ok(markers.every(write=>JSON.parse(write.value).checked_at.endsWith(':00.000Z')));
+    assert.equal(JSON.parse(markers[0].value).checked_at,'2026-10-08T00:00:00.000Z');
+    assert.equal(writes.filter(write=>write.key.startsWith('graph-check-failed:')).length,0);
+    assert.equal(writes.filter(write=>write.key==='cron-status:last-archive').length,1);
+    // Uten endringer: under 15 skrivinger i timen, altså under 360 i døgnet.
+    assert.ok(writes.length<15,`for mange KV-skrivinger i timen: ${writes.length}`);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
 });

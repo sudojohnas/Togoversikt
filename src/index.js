@@ -504,17 +504,26 @@ function combineGraphResults(date, loaded, expected) {
 
 // Reads an already parsed graph part from the edge cache or KV without
 // fetching or parsing a PDF. Returns null when it is missing or stale.
-function graphCheckKey(date, batch) {
-  return `graph-check:${GRAPH_PARSER_VERSION}:${date}:${batch}`;
+function graphCheckKey(date) {
+  return `graph-check:${GRAPH_PARSER_VERSION}:${date}`;
+}
+function graphFailureKey(date, batch) {
+  return `graph-check-failed:${GRAPH_PARSER_VERSION}:${date}:${batch}`;
 }
 
-// Written by the scheduled job after it has revalidated one batch of graph
-// parts. Unchanged parts are not rewritten to KV, so their own checked_at can
-// be old even though they are current; this marker tells the bundle they are.
-async function storeGraphCheck(store, date, batch, result, checkedAt=new Date()) {
+// Written by the scheduled job while it revalidates the graph parts. Unchanged
+// parts are not rewritten to KV, so their own checked_at can be old even though
+// they are current; the marker tells the bundle they are. To save KV writes
+// (the free plan allows 1 000 a day) there is one marker per date, written
+// after the last batch of a round, stamped with the start of the round. A
+// batch writes a failure key only when some of its parts could not be
+// checked; failure keys older than the marker are ignored.
+async function storeGraphCheck(store, date, batch, result, roundStart, lastBatch) {
   if(!store) return;
+  const checkedAt=roundStart.toISOString();
   const failed=(result.errors || []).map(error=>`${error.line}:${error.part}`);
-  await store.put(graphCheckKey(date,batch),JSON.stringify({checked_at:checkedAt.toISOString(),failed}),{expiration:retentionExpiration(date)});
+  if(failed.length) await store.put(graphFailureKey(date,batch),JSON.stringify({at:checkedAt,failed}),{expirationTtl:2*60*60});
+  if(lastBatch) await store.put(graphCheckKey(date),JSON.stringify({checked_at:checkedAt}),{expiration:retentionExpiration(date)});
 }
 
 async function cachedDailyGraphLine(date, line, store, part=1, parts=1, check=null) {
@@ -550,9 +559,20 @@ async function dailyGraphBundle(request, store) {
   });
   const batches=[...new Set(tasks.map(task=>graphBatchIndex(task.line,task.part)).filter(index=>index!=null))];
   const checks=new Map();
-  if(store) await Promise.all(batches.map(async batch=>{
-    try { checks.set(batch,await store.get(graphCheckKey(date,batch),'json')); } catch {}
-  }));
+  if(store) {
+    let marker=null;
+    const failures=new Map();
+    await Promise.all([
+      (async()=>{ try { marker=await store.get(graphCheckKey(date),'json'); } catch {} })(),
+      ...batches.map(async batch=>{ try { failures.set(batch,await store.get(graphFailureKey(date,batch),'json')); } catch {} }),
+    ]);
+    const markerTime=Date.parse(marker?.checked_at || '');
+    if(Number.isFinite(markerTime)) for(const batch of batches) {
+      const failure=failures.get(batch), failureTime=Date.parse(failure?.at || '');
+      const failed=Number.isFinite(failureTime) && failureTime>=markerTime ? failure.failed || [] : [];
+      checks.set(batch,{checked_at:marker.checked_at,failed});
+    }
+  }
   const results=await Promise.all(tasks.map(task=>cachedDailyGraphLine(date,task.line,store,task.part,task.parts,
     checks.get(graphBatchIndex(task.line,task.part)) || null)));
   const loaded=results.filter(Boolean);
@@ -682,7 +702,7 @@ export default {
   // invocation never exceeds the subrequest limit:
   //   0–3  today's graph parts, batch 0–3 (every quarter)
   //   4–7  tomorrow's graph parts, batch 0–3 (first quarter of each hour)
-  //   8    Togkart archive (every quarter)
+  //   8    Togkart archive (every quarter; success status saved once an hour)
   //   9    KV retention (once an hour)
   async scheduled(controller, env, ctx) {
     const scheduledAt=Number.isFinite(controller?.scheduledTime)?new Date(controller.scheduledTime):new Date();
@@ -695,7 +715,9 @@ export default {
         const tomorrow=slot>=GRAPH_BATCH_COUNT;
         const graphDate=tomorrow?addDateDays(date,1):date, batch=slot%GRAPH_BATCH_COUNT;
         const result=await warmDailyGraphBatch(graphDate,batch,ctx,env.ROUTE_GRAPHS);
-        try { await storeGraphCheck(env.ROUTE_GRAPHS,graphDate,batch,result,scheduledAt); } catch {}
+        const roundStart=new Date(scheduledAt.getTime()-batch*60*1000);
+        roundStart.setUTCSeconds(0,0);
+        try { await storeGraphCheck(env.ROUTE_GRAPHS,graphDate,batch,result,roundStart,batch===GRAPH_BATCH_COUNT-1); } catch {}
         const failures=result.errors.filter(error=>!error.deferred);
         Object.assign(log,{graph_date:graphDate,batch,graphs_attempted:result.attempted,graphs_completed:result.completed,
           graphs_deferred:result.deferred,graph_errors:failures.length});
@@ -709,8 +731,9 @@ export default {
       } else return;
       console.log(JSON.stringify(log));
       // Siste status lagres så /health kan vise om cron-jobben virker; loggene
-      // tar bare vare på et utvalg av kjøringene.
-      const statusKey=problems.length?'cron-status:last-error':slot===8?'cron-status:last-archive':null;
+      // tar bare vare på et utvalg av kjøringene. Vellykket arkivering lagres
+      // bare én gang i timen for å spare KV-skrivinger; feil lagres alltid.
+      const statusKey=problems.length?'cron-status:last-error':minute===8?'cron-status:last-archive':null;
       if(statusKey && env.ROUTE_GRAPHS) {
         try { await env.ROUTE_GRAPHS.put(statusKey,JSON.stringify({...log,at:scheduledAt.toISOString(),problems}),{expirationTtl:14*24*60*60}); } catch {}
       }
