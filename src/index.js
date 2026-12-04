@@ -452,6 +452,7 @@ function allGraphTasks() {
   });
 }
 const GRAPH_BATCH_COUNT=Math.ceil(allGraphTasks().length/GRAPH_BATCH_SIZE);
+const CATCH_UP_SLOT=10;
 function graphBatchIndex(line, part) {
   const index=allGraphTasks().findIndex(task=>task.line===line && task.part===part);
   return index<0?null:Math.floor(index/GRAPH_BATCH_SIZE);
@@ -503,7 +504,8 @@ function combineGraphResults(date, loaded, expected) {
 }
 
 // Reads an already parsed graph part from the edge cache or KV without
-// fetching or parsing a PDF. Returns null when it is missing or stale.
+// fetching or parsing a PDF. Returns null when it has never been parsed, and
+// marks it stale when it may be out of date.
 function graphCheckKey(date) {
   return `graph-check:${GRAPH_PARSER_VERSION}:${date}`;
 }
@@ -542,7 +544,10 @@ async function cachedDailyGraphLine(date, line, store, part=1, parts=1, check=nu
   if(recent(stored.checked_at)) return stored;
   // Revalidated by the scheduled job: current even if its own checked_at is old.
   if(check && recent(check.checked_at) && !(check.failed || []).includes(`${line}:${part}`)) return {...stored,checked_at:check.checked_at};
-  return null;
+  // Not checked recently, or changed upstream and still waiting to be parsed
+  // again. Parsing a PDF on request can exceed the Worker's CPU limit, so an
+  // older parse is better than none; the scheduled job replaces it.
+  return {...stored,stale:true};
 }
 
 // One request per location: returns every graph part that is already parsed
@@ -577,7 +582,8 @@ async function dailyGraphBundle(request, store) {
     checks.get(graphBatchIndex(task.line,task.part)) || null)));
   const loaded=results.filter(Boolean);
   const missing=tasks.filter((_task,index)=>!results[index]);
-  return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),missing},
+  const stale=tasks.filter((_task,index)=>results[index]?.stale);
+  return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),missing,stale},
     {headers:{'Cache-Control':'public, max-age=60'}});
 }
 
@@ -704,6 +710,8 @@ export default {
   //   4–7  tomorrow's graph parts, batch 0–3 (first quarter of each hour)
   //   8    Togkart archive (every quarter; success status saved once an hour)
   //   9    KV retention (once an hour)
+  //   10–13 today's graph parts again, batch 0–3, to parse changed parts
+  //         sooner (no check marker, so no extra KV writes unless a part changed)
   async scheduled(controller, env, ctx) {
     const scheduledAt=Number.isFinite(controller?.scheduledTime)?new Date(controller.scheduledTime):new Date();
     const date=OSLO_DATE.format(scheduledAt);
@@ -711,13 +719,14 @@ export default {
     ctx.waitUntil((async()=>{
       const log={event:'scheduled_complete',date,minute};
       const problems=[];
-      if(slot<GRAPH_BATCH_COUNT || (minute<15 && slot<2*GRAPH_BATCH_COUNT)) {
-        const tomorrow=slot>=GRAPH_BATCH_COUNT;
-        const graphDate=tomorrow?addDateDays(date,1):date, batch=slot%GRAPH_BATCH_COUNT;
+      const catchUp=slot>=CATCH_UP_SLOT && slot<CATCH_UP_SLOT+GRAPH_BATCH_COUNT;
+      if(slot<GRAPH_BATCH_COUNT || (minute<15 && slot<2*GRAPH_BATCH_COUNT) || catchUp) {
+        const tomorrow=!catchUp && slot>=GRAPH_BATCH_COUNT;
+        const graphDate=tomorrow?addDateDays(date,1):date, batch=(catchUp?slot-CATCH_UP_SLOT:slot)%GRAPH_BATCH_COUNT;
         const result=await warmDailyGraphBatch(graphDate,batch,ctx,env.ROUTE_GRAPHS);
         const roundStart=new Date(scheduledAt.getTime()-batch*60*1000);
         roundStart.setUTCSeconds(0,0);
-        try { await storeGraphCheck(env.ROUTE_GRAPHS,graphDate,batch,result,roundStart,batch===GRAPH_BATCH_COUNT-1); } catch {}
+        if(!catchUp) try { await storeGraphCheck(env.ROUTE_GRAPHS,graphDate,batch,result,roundStart,batch===GRAPH_BATCH_COUNT-1); } catch {}
         const failures=result.errors.filter(error=>!error.deferred);
         Object.assign(log,{graph_date:graphDate,batch,graphs_attempted:result.attempted,graphs_completed:result.completed,
           graphs_deferred:result.deferred,graph_errors:failures.length});

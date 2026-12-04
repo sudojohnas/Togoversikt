@@ -271,13 +271,55 @@ test('the bundle trusts graph parts the scheduled job has revalidated', async ()
   const bundle=async()=>(await worker.fetch(new Request(`https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=STB`),{ROUTE_GRAPHS:store},{})).json();
   const data=await bundle();
   assert.equal(data.graphs_expected,14);
-  assert.equal(data.graphs_loaded,13);
-  assert.deepEqual(data.missing,[{line:6,part:2,parts:12}]);
+  // En del som ikke kunne sjekkes, sendes likevel med, men merket som utdatert,
+  // så nettleseren ikke må tolke PDF-en selv.
+  assert.equal(data.graphs_loaded,14);
+  assert.deepEqual(data.missing,[]);
+  assert.deepEqual(data.stale,[{line:6,part:2,parts:12}]);
   // En feil fra en tidligere runde gjelder ikke lenger når en nyere runde er sjekket.
   failureAt=old;
   const later=await bundle();
   assert.equal(later.graphs_loaded,14);
   assert.deepEqual(later.missing,[]);
+  assert.deepEqual(later.stale,[]);
+});
+
+test('the bundle serves an old parse rather than none when no check is recent', async () => {
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const store={async get(key){
+    if(key.startsWith('daily-graph:') && key.endsWith(':7:2-of-2')) return {date:today,numbers:[],possible_work_trains:[],operational_markers:[],operational_sections:[],checked_at:'2026-01-01T00:00:00.000Z'};
+    return null;
+  }};
+  const data=await (await worker.fetch(new Request(`https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=LBG`),{ROUTE_GRAPHS:store},{})).json();
+  assert.equal(data.graphs_loaded,1);
+  assert.deepEqual(data.missing,[{line:7,part:1,parts:2}]);
+  assert.deepEqual(data.stale,[{line:7,part:2,parts:2}]);
+});
+
+test('the scheduled job checks changed graph parts again in its idle minutes', async () => {
+  const originalFetch=globalThis.fetch;
+  const heads=[];
+  globalThis.fetch=async (url,options)=>{
+    if(options?.method==='HEAD') heads.push(String(url));
+    return String(url).includes('getongoing') ? Response.json({Fares:[]}) : new Response(null,{status:200,headers:{ETag:'"same"'}});
+  };
+  const writes=[];
+  const store={
+    async get(key){ return key.startsWith('daily-graph:')
+      ? {possible_work_trains:[],operational_sections:[],checked_at:'2026-10-08T01:59:59+02:00',remote_version:'etag:"same"'} : null; },
+    async put(key,value){ writes.push({key,value}); },
+    async list(){ return {keys:[],list_complete:true}; },
+  };
+  try {
+    const pending=[];
+    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:25:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){pending.push(promise);}});
+    await Promise.all(pending);
+    assert.equal(heads.length,10);
+    assert.ok(heads.every(url=>url.includes('dateInput=2026-10-08')));
+    assert.equal(writes.length,0);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
 });
 
 test('the scheduled job keeps KV writes within the free daily limit', async () => {
