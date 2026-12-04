@@ -75,13 +75,20 @@ function pointToSegmentDistance(point,segment) {
 }
 
 export function matchGraphPathLabel(crossing, segment, labels) {
-  const dx=segment.b.x-segment.a.x, dy=segment.b.y-segment.a.y, magnitude=Math.hypot(dx,dy);
+  // Time runs left to right, so orient both the path and the label text
+  // forwards in time. A northbound and a southbound train then slope in
+  // opposite directions; comparing absolute values would treat two steep
+  // paths in opposite directions as almost parallel and let a label jump to
+  // the opposing train.
+  const sign=segment.b.x>=segment.a.x?1:-1;
+  const dx=sign*(segment.b.x-segment.a.x), dy=sign*(segment.b.y-segment.a.y), magnitude=Math.hypot(dx,dy);
   if(!magnitude) return null;
   let best=null;
   for(const label of labels) {
     const labelMagnitude=Math.hypot(label.vx,label.vy);
     if(!labelMagnitude) continue;
-    const parallel=Math.abs((dx*label.vx+dy*label.vy)/(magnitude*labelMagnitude));
+    const labelSign=label.vx>=0?1:-1;
+    const parallel=Math.max(0,(dx*labelSign*label.vx+dy*labelSign*label.vy)/(magnitude*labelMagnitude));
     const perpendicular=Math.abs((crossing.y-label.y)*label.vx-(crossing.x-label.x)*label.vy)/labelMagnitude;
     const distance=pointToSegmentDistance(label,segment);
     const score=perpendicular+80*(1-parallel)+0.03*distance;

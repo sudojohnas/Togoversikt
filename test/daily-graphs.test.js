@@ -36,6 +36,23 @@ test('matches a station crossing to the nearby aligned train number', () => {
   assert.equal(label?.train_no,'143');
 });
 
+test('does not attach a label from an opposing steep train path', () => {
+  // Steep paths: one northbound, one southbound. Their absolute directions are
+  // almost parallel, but they run opposite ways in time.
+  const segment={a:{x:200,y:800},b:{x:202,y:840}};
+  assert.equal(matchGraphPathLabel({x:201,y:820},segment,[
+    {train_no:'17411',x:201,y:820,vx:1,vy:-20},
+  ]),null);
+  assert.equal(matchGraphPathLabel({x:201,y:820},segment,[
+    {train_no:'17411',x:201,y:820,vx:1,vy:-20},
+    {train_no:'17412',x:203,y:860,vx:1,vy:20},
+  ])?.train_no,'17412');
+  // A segment drawn from right to left is the same path.
+  assert.equal(matchGraphPathLabel({x:201,y:820},{a:segment.b,b:segment.a},[
+    {train_no:'17412',x:203,y:860,vx:1,vy:20},
+  ])?.train_no,'17412');
+});
+
 test('does not attach an unrelated train number to a graph path', () => {
   const segment={a:{x:190,y:870},b:{x:200,y:895}};
   assert.equal(matchGraphPathLabel({x:198,y:890},segment,[
