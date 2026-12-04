@@ -1,0 +1,390 @@
+// Turns the drawing of a daily route graph into train routes.
+//
+// A Bane NOR daily graph has time along the x axis and stations as horizontal
+// rows. Each train is drawn as a chain of straight line pieces, one piece per
+// section between two rows (a horizontal piece is a stop), and the train
+// number is written along the line. The pieces of one train touch end to end.
+//
+// The route of a train is therefore read by first joining the pieces into
+// whole lines, then giving each whole line the train number written along it,
+// and only then reading where the line crosses the station rows. Reading every
+// crossing on its own and asking which number is nearest mixes up trains that
+// run close together.
+
+export const TRAIN_COLORS=new Set(['#000000','#010101','#0000ff','#fed349','#ffff00','#ffa54f','#ffaa00','#ff0000']);
+export const CANCELLED_TRAIN_COLORS=new Set(['#fed349','#ffff00','#ffa54f','#ffaa00']);
+export const WORK_TRAIN_COLORS=new Set(['#0000ff']);
+const MAX_TRAIN_LINE_WIDTH=2.5;
+// How close two piece ends must be to count as one point on the line.
+const NODE_TOLERANCE=0.6;
+// How close a crossing must be to a station row to count as on it.
+const ROW_TOLERANCE=0.3;
+// A train number is written along its line, just beside it on the side the
+// text faces up from. Offsets are measured from the line to the middle of the
+// text baseline, along the text's up direction.
+const LABEL_MIN_OFFSET=-1.5;
+const LABEL_MAX_OFFSET=4;
+const LABEL_MIN_ALIGNMENT=0.97;
+const LABEL_MAX_OUTSIDE=8;
+// Pieces of the same train drawn on two pages, or broken by a change of
+// style that was not joined, are one journey if they meet within this time.
+const SAME_JOURNEY_GAP_MINUTES=3;
+// Trains seldom turn back under the same number; when a line could continue
+// either way, prefer the way it was already going.
+const REVERSAL_PENALTY=5;
+const MAX_VERTICAL_LENGTH=15;
+
+export function interpolateHour(x, hours) {
+  if(hours.length<2) return null;
+  let left=hours[0], right=hours.at(-1);
+  for(let i=1;i<hours.length;i++) {
+    if(x<=hours[i].x) { left=hours[i-1]; right=hours[i]; break; }
+  }
+  if(right.x===left.x) return null;
+  return left.hour+(x-left.x)*(right.hour-left.hour)/(right.x-left.x);
+}
+
+export function clockFromMinute(minute) {
+  if(!Number.isFinite(minute) || minute<0 || minute>=1440) return null;
+  return `${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`;
+}
+
+function styleKey(segment) {
+  return `${segment.stroke}|${segment.width}|${(segment.dash || []).join('/')}`;
+}
+
+function isHorizontal(segment) {
+  return Math.abs(segment.b.y-segment.a.y)<0.05;
+}
+
+// The station names in the right margin sit slightly below their rows. Move
+// each to the row the train lines actually meet, found from the line ends.
+export function snapStationRows(stations, segments) {
+  const counts=new Map();
+  for(const segment of segments) for(const point of [segment.a,segment.b]) {
+    const key=point.y.toFixed(1);
+    counts.set(key,(counts.get(key) || 0)+1);
+  }
+  const ends=[...counts].map(([key,count])=>({y:Number(key),count}));
+  const snapped=stations.map(station=>{
+    let best=null;
+    for(const end of ends) {
+      const offset=end.y-station.y;
+      if(offset<-0.5 || offset>3.5 || end.count<2) continue;
+      if(!best || end.count>best.count) best=end;
+    }
+    return {...station,snapped_y:best?.y ?? null};
+  });
+  const offsets=snapped.filter(station=>station.snapped_y!=null).map(station=>station.snapped_y-station.y).sort((a,b)=>a-b);
+  const typical=offsets.length ? offsets[Math.floor(offsets.length/2)] : 0;
+  const rows=new Map();
+  for(const station of snapped) {
+    const y=station.snapped_y ?? station.y+typical;
+    rows.set(`${station.code}:${y.toFixed(1)}`,{code:station.code,y});
+  }
+  return [...rows.values()];
+}
+
+// Keeps the train-coloured pieces inside the time axis, cut to it, and turns
+// every piece to run forwards in time.
+export function trainSegments(segments, bounds) {
+  const out=[];
+  for(const raw of segments) {
+    if(!TRAIN_COLORS.has(raw.stroke) || !(raw.width>0) || raw.width>MAX_TRAIN_LINE_WIDTH) continue;
+    let a=raw.a, b=raw.b;
+    if(b.x<a.x) [a,b]=[b,a];
+    if(b.x<bounds.minX || a.x>bounds.maxX) continue;
+    if(Math.max(a.y,b.y)<bounds.minY || Math.min(a.y,b.y)>bounds.maxY) continue;
+    const dx=b.x-a.x;
+    // Two rows close together can be passed within the same instant, but a
+    // long vertical line is the frame of the graph.
+    if(dx<0.05 && Math.abs(b.y-a.y)>MAX_VERTICAL_LENGTH) continue;
+    if(a.x<bounds.minX && dx>0) a={x:bounds.minX,y:a.y+(bounds.minX-a.x)*(b.y-a.y)/dx};
+    if(b.x>bounds.maxX && dx>0) b={x:bounds.maxX,y:a.y+(bounds.maxX-a.x)*(b.y-a.y)/(b.x-a.x)};
+    if(Math.hypot(b.x-a.x,b.y-a.y)<0.01) continue;
+    out.push({...raw,a,b});
+  }
+  return out;
+}
+
+// Joins pieces that touch end to start into whole lines. Where several pieces
+// meet in one point, a piece of the same colour and style is preferred, then
+// the one that turns the least.
+function isVertical(segment) {
+  return Math.abs(segment.b.x-segment.a.x)<0.05 && !isHorizontal(segment);
+}
+
+// A vertical piece has no direction in time; turn it so that it starts where
+// another piece ends.
+function orientVerticals(segments) {
+  const key=point=>`${Math.round(point.x/NODE_TOLERANCE)}:${Math.round(point.y/NODE_TOLERANCE)}`;
+  const ends=new Set(), starts=new Set();
+  for(const segment of segments) if(!isVertical(segment)) { ends.add(key(segment.b)); starts.add(key(segment.a)); }
+  return segments.map(segment=>{
+    if(!isVertical(segment)) return segment;
+    const flip=(ends.has(key(segment.b)) && !ends.has(key(segment.a))) || (starts.has(key(segment.a)) && !starts.has(key(segment.b)));
+    return flip ? {...segment,a:segment.b,b:segment.a} : segment;
+  });
+}
+
+export function joinSegments(input) {
+  const segments=orientVerticals(input);
+  const buckets=new Map();
+  const bucketKey=(x,y)=>`${Math.round(x/NODE_TOLERANCE)}:${Math.round(y/NODE_TOLERANCE)}`;
+  segments.forEach((segment,index)=>{
+    const key=bucketKey(segment.a.x,segment.a.y);
+    if(!buckets.has(key)) buckets.set(key,[]);
+    buckets.get(key).push(index);
+  });
+  const candidates=[];
+  segments.forEach((segment,index)=>{
+    const bx=Math.round(segment.b.x/NODE_TOLERANCE), by=Math.round(segment.b.y/NODE_TOLERANCE);
+    for(let ix=bx-1;ix<=bx+1;ix++) for(let iy=by-1;iy<=by+1;iy++) {
+      for(const next of buckets.get(`${ix}:${iy}`) || []) {
+        if(next===index) continue;
+        const other=segments[next];
+        if(Math.hypot(other.a.x-segment.b.x,other.a.y-segment.b.y)>NODE_TOLERANCE) continue;
+        if(isHorizontal(segment) && isHorizontal(other)) continue;
+        const d1x=segment.b.x-segment.a.x, d1y=segment.b.y-segment.a.y, d2x=other.b.x-other.a.x, d2y=other.b.y-other.a.y;
+        const turn=1-(d1x*d2x+d1y*d2y)/(Math.hypot(d1x,d1y)*Math.hypot(d2x,d2y) || 1);
+        const sameStyle=styleKey(segment)===styleKey(other);
+        const sameColor=segment.stroke===other.stroke;
+        candidates.push({from:index,to:next,score:(sameStyle?0:sameColor?2:4)+turn});
+      }
+    }
+  });
+  // A stop is drawn as a horizontal piece and has no direction of its own.
+  // It keeps the direction of the line that arrives at it, so that a train
+  // leaving the station the other way is not taken as the continuation.
+  const trend=segments.map(segment=>isHorizontal(segment)?0:Math.sign(segment.b.y-segment.a.y));
+  const arrival=new Map();
+  for(const pair of candidates) {
+    if(!isHorizontal(segments[pair.to]) || isHorizontal(segments[pair.from])) continue;
+    const best=arrival.get(pair.to);
+    if(!best || pair.score<best.score) arrival.set(pair.to,pair);
+  }
+  for(const [index,pair] of arrival) trend[index]=trend[pair.from];
+  // A line that turns back in a new style is another train (typically an
+  // empty train that turns into a passenger train) and is not joined.
+  const pairs=candidates.flatMap(pair=>{
+    const before=trend[pair.from], after=isHorizontal(segments[pair.to])?0:trend[pair.to];
+    if(!before || !after || before===after) return [pair];
+    if(styleKey(segments[pair.from])!==styleKey(segments[pair.to])) return [];
+    return [{...pair,score:pair.score+REVERSAL_PENALTY}];
+  }).sort((left,right)=>left.score-right.score);
+  const next=new Array(segments.length).fill(-1), previous=new Array(segments.length).fill(-1);
+  for(const pair of pairs) {
+    if(next[pair.from]>=0 || previous[pair.to]>=0) continue;
+    next[pair.from]=pair.to; previous[pair.to]=pair.from;
+  }
+  const chains=[], seen=new Set();
+  const walk=start=>{
+    const chain=[];
+    for(let index=start;index>=0 && !seen.has(index);index=next[index]) { seen.add(index); chain.push(segments[index]); }
+    return chain;
+  };
+  segments.forEach((_segment,index)=>{ if(previous[index]<0) chains.push(walk(index)); });
+  segments.forEach((_segment,index)=>{ if(!seen.has(index)) chains.push(walk(index)); });
+  return chains.map(chain=>{
+    let first=0, last=chain.length-1;
+    while(first<=last && isHorizontal(chain[first])) first++;
+    while(last>=first && isHorizontal(chain[last])) last--;
+    return chain.slice(first,last+1);
+  }).filter(chain=>chain.length);
+}
+
+// Finds the line a train number is written along. Returns the piece and the
+// position along it, or null.
+export function placeLabel(label, segments) {
+  const ux=label.vx, uy=label.vy, length=Math.hypot(ux,uy);
+  const upLength=Math.hypot(label.upx,label.upy);
+  if(!length || !upLength) return null;
+  const dirSign=ux>=0?1:-1;
+  const tx=dirSign*ux/length, ty=dirSign*uy/length;
+  const upx=label.upx/upLength, upy=label.upy/upLength;
+  const midX=label.x+ux/length*(label.width || 0)/2, midY=label.y+uy/length*(label.width || 0)/2;
+  let best=null;
+  for(const segment of segments) {
+    if(isHorizontal(segment)) continue;
+    const dx=segment.b.x-segment.a.x, dy=segment.b.y-segment.a.y, segmentLength=Math.hypot(dx,dy);
+    if(!segmentLength) continue;
+    const alignment=(dx*tx+dy*ty)/segmentLength;
+    if(alignment<LABEL_MIN_ALIGNMENT) continue;
+    const along=((midX-segment.a.x)*dx+(midY-segment.a.y)*dy)/segmentLength;
+    const outside=Math.max(0,-along,along-segmentLength);
+    if(outside>LABEL_MAX_OUTSIDE) continue;
+    const t=Math.max(0,Math.min(1,along/segmentLength));
+    const offset=(midX-(segment.a.x+t*dx))*upx+(midY-(segment.a.y+t*dy))*upy;
+    if(offset<LABEL_MIN_OFFSET || offset>LABEL_MAX_OFFSET) continue;
+    const score=Math.abs(offset-0.8)+outside+4*(1-alignment);
+    if(!best || score<best.score) best={segment,t,score};
+  }
+  return best;
+}
+
+// Splits a whole line that carries more than one train number (a train that
+// continues under a new number) between the numbers, preferring a stop or a
+// change of style as the place where the number changes.
+function splitByLabels(chain, placed) {
+  const sorted=[...placed].sort((a,b)=>a.position-b.position);
+  const pieces=[];
+  let start=0, current=sorted[0];
+  for(let i=1;i<sorted.length;i++) {
+    const label=sorted[i];
+    if(label.train_no===current.train_no) { current=label; continue; }
+    const from=Math.floor(current.position)+1, to=Math.max(from,Math.ceil(label.position));
+    let cut=-1, bestScore=Infinity;
+    for(let node=from;node<=to && node<chain.length;node++) {
+      const before=chain[node-1], after=chain[node];
+      const preferred=styleKey(before)!==styleKey(after) || isHorizontal(before) || isHorizontal(after);
+      const score=(preferred?0:100)+Math.abs(node-(current.position+label.position)/2);
+      if(score<bestScore) { bestScore=score; cut=node; }
+    }
+    if(cut<=start) cut=Math.min(chain.length-1,start+1);
+    pieces.push({train_no:current.train_no,segments:chain.slice(start,cut),blue:current.blue});
+    start=cut; current=label;
+  }
+  pieces.push({train_no:current.train_no,segments:chain.slice(start),blue:current.blue});
+  return pieces.filter(piece=>piece.segments.length);
+}
+
+function crossingsOf(segments, rows) {
+  const crossings=[];
+  segments.forEach((segment,index)=>{
+    const low=Math.min(segment.a.y,segment.b.y)-ROW_TOLERANCE, high=Math.max(segment.a.y,segment.b.y)+ROW_TOLERANCE;
+    for(const row of rows) {
+      if(row.y<low || row.y>high) continue;
+      if(isHorizontal(segment)) {
+        if(Math.abs(segment.a.y-row.y)>ROW_TOLERANCE) continue;
+        crossings.push({row,x:segment.a.x,order:index,segment});
+        crossings.push({row,x:segment.b.x,order:index+0.999,segment});
+        continue;
+      }
+      const ratio=Math.max(0,Math.min(1,(row.y-segment.a.y)/(segment.b.y-segment.a.y)));
+      crossings.push({row,x:segment.a.x+ratio*(segment.b.x-segment.a.x),order:index+ratio,segment});
+    }
+  });
+  return crossings.sort((a,b)=>a.order-b.order);
+}
+
+// Reads the stops of one train line: every station row it crosses, with the
+// arrival and departure when it stays on a row.
+export function routeOfSegments(segments, rows, minuteAt) {
+  const stops=[];
+  for(const crossing of crossingsOf(segments,rows)) {
+    const minute=minuteAt(crossing.segment,crossing.x);
+    if(!Number.isFinite(minute)) continue;
+    const last=stops.at(-1);
+    const cancelled=CANCELLED_TRAIN_COLORS.has(crossing.segment.stroke);
+    if(last && last.row===crossing.row) {
+      last.departure=minute; last.cancelled=last.cancelled && cancelled;
+      continue;
+    }
+    stops.push({row:crossing.row,code:crossing.row.code,arrival:minute,departure:minute,cancelled});
+  }
+  return stops.map((stop,index)=>{
+    const departure=index===stops.length-1?stop.arrival:stop.departure;
+    const out={code:stop.code,time:clockFromMinute(departure),minute:departure};
+    if(stop.departure-stop.arrival>=1 && index>0 && index<stops.length-1) {
+      out.arrival_time=clockFromMinute(stop.arrival); out.arrival_minute=stop.arrival;
+    }
+    if(stop.cancelled) out.cancelled=true;
+    return out;
+  }).filter(stop=>stop.time);
+}
+
+// pages: [{page, segments, labels, rows, hours}] in page order. Labels are
+// {train_no,x,y,vx,vy,upx,upy,width,blue}. Returns train routes.
+export function trainsFromGraphPages(pages, {date, line}) {
+  const chains=[];
+  for(const page of pages) {
+    if(!page.rows.length || page.hours.length<2) continue;
+    const bounds={minX:page.hours[0].x,maxX:page.hours.at(-1).x,
+      minY:Math.min(...page.rows.map(row=>row.y))-1,maxY:Math.max(...page.rows.map(row=>row.y))+1};
+    const segments=trainSegments(page.segments,bounds).map(segment=>({...segment,page:page.page,hours:page.hours,bounds}));
+    const pageChains=joinSegments(segments);
+    const owner=new Map();
+    pageChains.forEach((chain,chainIndex)=>chain.forEach((segment,index)=>owner.set(segment,{chainIndex,index})));
+    const placed=pageChains.map(()=>[]);
+    const all=pageChains.flat();
+    for(const label of page.labels) {
+      const hit=placeLabel(label,all);
+      if(!hit) continue;
+      const where=owner.get(hit.segment);
+      placed[where.chainIndex].push({train_no:label.train_no,blue:Boolean(label.blue),position:where.index+hit.t});
+    }
+    pageChains.forEach((chain,index)=>chains.push({segments:chain,labels:placed[index],page:page.page,rows:page.rows}));
+  }
+
+  // A line that runs off the right edge of one page continues at the left
+  // edge of the next.
+  const byPage=new Map();
+  for(const chain of chains) {
+    if(!byPage.has(chain.page)) byPage.set(chain.page,[]);
+    byPage.get(chain.page).push(chain);
+  }
+  const merged=new Set();
+  for(const chain of chains) {
+    if(merged.has(chain)) continue;
+    let tail=chain;
+    while(true) {
+      const end=tail.segments.at(-1);
+      if(end.b.x<end.bounds.maxX-0.05) break;
+      const candidates=(byPage.get(tail.page+1) || []).filter(other=>!merged.has(other) && other!==chain && (() => {
+        const start=other.segments[0];
+        return start.a.x<=start.bounds.minX+0.05 && Math.abs(start.a.y-end.b.y)<=NODE_TOLERANCE;
+      })());
+      const next=candidates.sort((left,right)=>(styleKey(left.segments[0])===styleKey(end)?0:1)-(styleKey(right.segments[0])===styleKey(end)?0:1))[0];
+      if(!next) break;
+      const offset=chain.segments.length;
+      chain.segments.push(...next.segments);
+      chain.labels.push(...next.labels.map(label=>({...label,position:label.position+offset})));
+      merged.add(next);
+      tail=next;
+    }
+  }
+
+  const minuteAt=(segment,x)=>{
+    const hour=interpolateHour(x,segment.hours);
+    return Number.isFinite(hour) ? Math.round(hour*60) : NaN;
+  };
+  const pieces=[];
+  for(const chain of chains) {
+    if(merged.has(chain) || !chain.labels.length) continue;
+    for(const piece of splitByLabels(chain.segments,chain.labels)) {
+      const route=routeOfSegments(piece.segments,chain.rows,minuteAt);
+      if(!route.length) continue;
+      pieces.push({train_no:piece.train_no,route,
+        work_hint:piece.blue || piece.segments.some(segment=>WORK_TRAIN_COLORS.has(segment.stroke)),
+        cancelled_hint:route.filter(stop=>stop.cancelled).length/route.length>=0.6});
+    }
+  }
+
+  const grouped=new Map();
+  for(const piece of pieces) {
+    if(!grouped.has(piece.train_no)) grouped.set(piece.train_no,[]);
+    grouped.get(piece.train_no).push(piece);
+  }
+  const trains=[];
+  for(const [trainNo,list] of grouped) {
+    list.sort((a,b)=>a.route[0].minute-b.route[0].minute);
+    const journeys=[];
+    for(const piece of list) {
+      const current=journeys.at(-1), last=current?.route.at(-1), first=piece.route[0];
+      if(current && first.minute>=last.minute && first.minute-last.minute<=SAME_JOURNEY_GAP_MINUTES) {
+        const joined=first.code===last.code ? [{...last,...first,
+          ...(first.minute>last.minute?{arrival_time:last.time,arrival_minute:last.minute}:{})},...piece.route.slice(1)] : piece.route;
+        if(first.code===last.code) current.route.pop();
+        current.route.push(...joined);
+        current.work_hint=current.work_hint || piece.work_hint;
+        current.cancelled_hint=current.route.filter(stop=>stop.cancelled).length/current.route.length>=0.6;
+      } else journeys.push({...piece,route:[...piece.route]});
+    }
+    journeys.forEach((journey,index)=>{
+      trains.push({journey_id:`graph:${date}:${line}:${trainNo}:${journey.route[0].time}:${index+1}`,train_no:trainNo,line_number:line,
+        origin_code:journey.route[0].code,destination_code:journey.route.at(-1).code,work_hint:journey.work_hint,
+        cancelled_hint:journey.cancelled_hint,route:journey.route});
+    });
+  }
+  return trains;
+}

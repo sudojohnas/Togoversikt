@@ -66,6 +66,10 @@ printf '%s' 'https://ntfy.sh/topic' | npx wrangler secret put NTFY_TOPIC_URL
 - Bane NOR SIRI: stop monitoring, estimated timetable og production timetable.
 - Bane NOR Togkart: filtreres i Worker til valgt sted før data sendes til klienten.
 - Bane NOR daglige rutegrafer: PDF-er kontrolleres av cron hvert 15. minutt.
+  Tolkingen (`src/graph-paths.js`) setter sammen linjestykkene i grafen til hele
+  toglinjer, gir hver linje tognummeret som står skrevet langs den og leser så
+  hvor linjen krysser stasjonsradene. Stiplede linjer er tog som andre.
+  Gul og lysebrun strek markerer innstilling per stopp, blå strek Bane NORs egne tog.
 - Min posisjon: sammenligner avstand til kartfestede jernbanesteder fra Bane NOR
   og eksakte stasjonsnavn fra Entur Geocoder. Blokkposter er med i samme søk.
 - `src/location-coordinates.json` inneholder WGS84-koordinater fra Banekarts

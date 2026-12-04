@@ -769,6 +769,16 @@ function graphStopsAt(train, locationCode) {
   return (train?.route || []).filter(stop=>stop.code===locationCode);
 }
 
+// The parser marks each stop drawn in a cancelled colour. A train can be
+// cancelled on only part of its route, so check the stop at this location.
+// Routes without per-stop marks are taken as cancelled throughout, since
+// only cancelled trains are passed in.
+function graphStopCancelled(train, stop) {
+  if(!stop) return false;
+  if((train?.route || []).some(item=>'cancelled' in item)) return stop.cancelled===true;
+  return train?.cancelled_hint!==false;
+}
+
 function closestGraphStop(train, locationCode, time) {
   return graphStopsAt(train,locationCode)
     .sort((a,b)=>clockDistance(a.time,time)-clockDistance(b.time,time))[0] || null;
@@ -780,7 +790,7 @@ export function applyGraphCancellations(items=[], graphResult={}, date='', locat
   return items.map(item=>{
     const matches=cancelled.filter(train=>String(train.train_no)===String(item.train_no));
     const graphTrain=matches.map(train=>({train,stop:closestGraphStop(train,locationCode,item.planned_time || item.time)}))
-      .filter(match=>match.stop && clockDistance(match.stop.time,item.planned_time || item.time)<=30)
+      .filter(match=>match.stop && graphStopCancelled(match.train,match.stop) && clockDistance(match.stop.time,item.planned_time || item.time)<=30)
       .sort((a,b)=>clockDistance(a.stop.time,item.planned_time || item.time)-clockDistance(b.stop.time,item.planned_time || item.time))[0]?.train;
     if(!graphTrain) return item;
     const source=String(item.source || '');
@@ -923,7 +933,7 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
   if(!response.graphs_loaded) return {items,operational_notices:[],source_time:plan.source_time,cancelled_graph_trains:[],graphs_loaded:0,graphs_expected:response.graphs_expected || 0};
   const possibleWorkTrains=response.possible_work_trains || [];
   const locationItems=await locations(), names=new Map(locationItems.map(item=>[item.code,item.name]));
-  const cancelledGraphTrains=possibleWorkTrains.filter(train=>train.cancelled_hint);
+  const cancelledGraphTrains=possibleWorkTrains.filter(train=>train.cancelled_hint || (train.route || []).some(stop=>stop.cancelled===true));
   // SIRI PT is the primary plan. A daily graph may add pass-through trains,
   // but must never turn a departure-only SIRI call into a guessed arrival (or
   // vice versa) merely because the current board filters out the other event.
