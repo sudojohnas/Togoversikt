@@ -1028,3 +1028,14 @@ test('does not merge different journeys that share a train number', () => {
   assert.equal(merged.length,1);
   assert.equal(merged[0].status,'I rute');
 });
+
+test('a train cancelled on only part of its route is cancelled only there', () => {
+  const graph={cancelled_graph_trains:[{train_no:'5264',line_number:7,cancelled_hint:false,route:[
+    {code:'LBG',time:'05:19',minute:319},{code:'LLS',time:'05:29',minute:329,cancelled:true},
+  ]}]};
+  const items=[
+    {train_no:'5264',time:'05:19',planned_time:'05:19',status:'Planlagt',source:'Bane NOR SIRI PT'},
+  ];
+  assert.equal(applyGraphCancellations(items,graph,'2026-12-04','LBG')[0].graph_cancelled,undefined);
+  assert.equal(applyGraphCancellations([{...items[0],time:'05:29',planned_time:'05:29'}],graph,'2026-12-04','LLS')[0].graph_cancelled,true);
+});

@@ -206,8 +206,8 @@ test('health exposes deployment metadata and notification readiness', async () =
 
 test('retention removes obsolete parser data and expires current data after 30 days', async () => {
   const values=new Map([
-    ['daily-graph:v7:2026-10-10:1','old-parser'],
-    ['daily-graph:v8:2026-10-10:1','current'],
+    ['daily-graph:v8:2026-10-10:1','old-parser'],
+    ['daily-graph:v9:2026-10-10:1','current'],
     ['togkart-archive:v1:2026-08-01','expired'],
   ]);
   const expirations=new Map();
@@ -219,9 +219,9 @@ test('retention removes obsolete parser data and expires current data after 30 d
   };
   const result=await maintainKvRetention(store,new Date('2026-10-10T12:00:00Z'));
   assert.deepEqual(result,{scanned:3,deleted:2,migrated:1});
-  assert.equal(values.has('daily-graph:v7:2026-10-10:1'),false);
+  assert.equal(values.has('daily-graph:v8:2026-10-10:1'),false);
   assert.equal(values.has('togkart-archive:v1:2026-08-01'),false);
-  assert.equal(expirations.get('daily-graph:v8:2026-10-10:1'),Date.parse('2026-11-10T00:00:00Z')/1000);
+  assert.equal(expirations.get('daily-graph:v9:2026-10-10:1'),Date.parse('2026-11-10T00:00:00Z')/1000);
 });
 
 test('filters the estimated timetable to the requested train numbers', async () => {

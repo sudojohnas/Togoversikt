@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { joinSegments, placeLabel, routeOfSegments, snapStationRows, trainsFromGraphPages } from '../src/graph-paths.js';
+
+// A small graph in the layout of the Bane NOR sheets: 03:00 at x=140 and
+// 06:00 at x=720 (about 3.2 points a minute), stations as rows with the
+// northern stations at the top (larger y).
+const hours=[{hour:3,x:140},{hour:4,x:333.3},{hour:5,x:526.7},{hour:6,x:720}];
+const rows=[{code:'LBG',y:793.2},{code:'LLS',y:714.8},{code:'STN',y:648.8},{code:'GRO',y:551.7}];
+const xAt=(hour,minute)=>140+((hour-3)*60+minute)*580/180;
+const piece=(from,to,style={})=>({a:from,b:to,stroke:'#010101',width:1,dash:[],...style});
+const blueDashed={stroke:'#0000ff',width:2,dash:[8,4]};
+const yellow={stroke:'#fed349'};
+// Train numbers are written along the line, just to the side the text faces.
+function labelAlong(trainNo, from, to, blue=false) {
+  const dx=to.x-from.x, dy=to.y-from.y, length=Math.hypot(dx,dy);
+  const ux=dx/length, uy=dy/length;
+  const up=uy<0?{x:-uy,y:ux}:{x:-uy,y:ux};
+  const width=20, midX=(from.x+to.x)/2, midY=(from.y+to.y)/2;
+  return {train_no:trainNo,x:midX-ux*width/2+up.x*0.8,y:midY-uy*width/2+up.y*0.8,vx:ux*6.7,vy:uy*6.7,upx:up.x*6.7,upy:up.y*6.7,width,blue};
+}
+
+function lindebergGraph() {
+  // 5264 is cancelled (yellow) and runs south from Lindeberg through
+  // Lillestrøm. 17411 is a Bane NOR train (blue, dashed) that waits at
+  // Lillestrøm and then runs south close beside it.
+  const yellowLbg={x:xAt(5,19),y:793.2}, yellowLls={x:xAt(5,29),y:714.8}, yellowStn={x:xAt(5,33),y:648.8};
+  const blueLlsIn={x:xAt(5,22),y:714.8}, blueLlsOut={x:xAt(5,24),y:714.8}, blueStn={x:xAt(5,27),y:648.8}, blueGro={x:xAt(5,33),y:551.7};
+  const segments=[
+    piece(yellowLbg,yellowLls,yellow),piece(yellowLls,yellowStn,yellow),
+    piece({x:blueLlsIn.x-3,y:718.5},blueLlsIn,blueDashed),piece(blueLlsIn,blueLlsOut,blueDashed),
+    piece(blueLlsOut,blueStn,blueDashed),piece(blueStn,blueGro,blueDashed),
+  ];
+  const labels=[labelAlong('17411',blueLlsOut,blueStn,true),labelAlong('5264',yellowLls,yellowStn)];
+  return {page:2,segments,labels,rows,hours};
+}
+
+test('reads each train number along its own line, including dashed lines', () => {
+  const trains=trainsFromGraphPages([lindebergGraph()],{date:'2026-12-04',line:7});
+  const byNumber=Object.fromEntries(trains.map(train=>[train.train_no,train]));
+  assert.deepEqual(byNumber['17411'].route.map(stop=>`${stop.code} ${stop.time}`),['LLS 05:24','STN 05:27','GRO 05:33']);
+  assert.equal(byNumber['17411'].work_hint,true);
+  assert.equal(byNumber['17411'].cancelled_hint,false);
+  assert.deepEqual(byNumber['5264'].route.map(stop=>`${stop.code} ${stop.time}`),['LBG 05:19','LLS 05:29','STN 05:33']);
+  assert.equal(byNumber['5264'].cancelled_hint,true);
+  assert.equal(byNumber['5264'].work_hint,false);
+  assert.ok(!byNumber['17411'].route.some(stop=>stop.code==='LBG'));
+});
+
+test('records arrival and departure when a train waits at a station', () => {
+  const a={x:xAt(4,0),y:793.2}, b={x:xAt(4,8),y:714.8}, c={x:xAt(4,12),y:714.8}, d={x:xAt(4,20),y:648.8};
+  const trains=trainsFromGraphPages([{page:1,segments:[piece(a,b),piece(b,c),piece(c,d)],labels:[labelAlong('2105',a,b)],rows,hours}],
+    {date:'2026-12-04',line:7});
+  assert.deepEqual(trains[0].route,[
+    {code:'LBG',time:'04:00',minute:240},
+    {code:'LLS',time:'04:12',minute:252,arrival_time:'04:08',arrival_minute:248},
+    {code:'STN',time:'04:20',minute:260},
+  ]);
+});
+
+test('does not continue a stopped train into a train leaving the other way', () => {
+  // Train 1 comes south and waits at LLS. At the moment it leaves, another
+  // train starts north from the same point.
+  const north={x:xAt(4,0),y:793.2}, arrive={x:xAt(4,8),y:714.8}, leave={x:xAt(4,12),y:714.8};
+  const segments=[piece(north,arrive),piece(arrive,leave),
+    piece(leave,{x:xAt(4,20),y:793.2}),piece(leave,{x:xAt(4,18),y:648.8})];
+  const chains=joinSegments(segments);
+  const first=chains.find(chain=>chain[0].a===north);
+  assert.equal(first.at(-1).b.y,648.8);
+});
+
+test('does not join an empty train to the train it turns into', () => {
+  // A dashed empty train runs south from LLS to STN and turns back north
+  // there as a solid passenger train.
+  const lls={x:xAt(5,0),y:714.8}, stn={x:xAt(5,5),y:648.8}, back={x:xAt(5,10),y:714.8};
+  const chains=joinSegments([piece(lls,stn,{dash:[4,2]}),piece(stn,back)]);
+  assert.equal(chains.length,2);
+});
+
+test('a label only belongs to a line running the same way', () => {
+  const south=piece({x:200,y:800},{x:202,y:840});
+  const label={train_no:'1',x:200,y:800,vx:1,vy:-20,upx:20,upy:1,width:10};
+  assert.equal(placeLabel(label,[south]),null);
+});
+
+test('splits a line that changes train number at a station', () => {
+  const a={x:xAt(4,0),y:793.2}, b={x:xAt(4,8),y:714.8}, c={x:xAt(4,12),y:714.8}, d={x:xAt(4,20),y:648.8};
+  const trains=trainsFromGraphPages([{page:1,segments:[piece(a,b),piece(b,c),piece(c,d)],
+    labels:[labelAlong('101',a,b),labelAlong('202',c,d)],rows,hours}],{date:'2026-12-04',line:7});
+  const routes=Object.fromEntries(trains.map(train=>[train.train_no,train.route.map(stop=>stop.code)]));
+  assert.deepEqual(routes['101'],['LBG','LLS']);
+  assert.deepEqual(routes['202'],['LLS','STN']);
+});
+
+test('continues a line across the page break', () => {
+  const end={x:720,y:700}, start={x:140,y:700};
+  const pages=[
+    {page:1,segments:[piece({x:700,y:714.8},end)],labels:[labelAlong('3001',{x:700,y:714.8},end)],rows,hours},
+    {page:2,segments:[piece(start,{x:150,y:648.8})],labels:[],rows,
+      hours:[{hour:6,x:140},{hour:7,x:333.3},{hour:8,x:526.7},{hour:9,x:720}]},
+  ];
+  const trains=trainsFromGraphPages(pages,{date:'2026-12-04',line:7});
+  assert.deepEqual(trains[0].route.map(stop=>stop.code),['LLS','STN']);
+});
+
+test('reads crossings at stations close together within the same minute', () => {
+  const route=routeOfSegments([piece({x:300,y:700},{x:300,y:690}),piece({x:300,y:690},{x:310,y:650})],
+    [{code:'A',y:700},{code:'B',y:690},{code:'C',y:650}],(_segment,x)=>Math.round(x));
+  assert.deepEqual(route.map(stop=>stop.code),['A','B','C']);
+});
+
+test('moves station names to the row the train lines meet', () => {
+  const segments=[piece({x:0,y:714.8},{x:5,y:700}),piece({x:10,y:714.8},{x:15,y:700}),piece({x:3,y:500},{x:9,y:714.8})];
+  assert.deepEqual(snapStationRows([{code:'LLS',y:712.93},{code:'XX',y:400}],segments),[
+    {code:'LLS',y:714.8},{code:'XX',y:400+714.8-712.93},
+  ]);
+});
