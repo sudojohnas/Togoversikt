@@ -452,6 +452,7 @@ function allGraphTasks() {
   });
 }
 const GRAPH_BATCH_COUNT=Math.ceil(allGraphTasks().length/GRAPH_BATCH_SIZE);
+const CATCH_UP_SLOT=10;
 function graphBatchIndex(line, part) {
   const index=allGraphTasks().findIndex(task=>task.line===line && task.part===part);
   return index<0?null:Math.floor(index/GRAPH_BATCH_SIZE);
@@ -503,7 +504,8 @@ function combineGraphResults(date, loaded, expected) {
 }
 
 // Reads an already parsed graph part from the edge cache or KV without
-// fetching or parsing a PDF. Returns null when it is missing or stale.
+// fetching or parsing a PDF. Returns null when it has never been parsed, and
+// marks it stale when it may be out of date.
 function graphCheckKey(date) {
   return `graph-check:${GRAPH_PARSER_VERSION}:${date}`;
 }
@@ -526,6 +528,19 @@ async function storeGraphCheck(store, date, batch, result, roundStart, lastBatch
   if(lastBatch) await store.put(graphCheckKey(date),JSON.stringify({checked_at:checkedAt}),{expiration:retentionExpiration(date)});
 }
 
+// True when the last round could not check every part of a batch, for
+// example because changed parts were left for a later run.
+async function graphBatchPending(store, date, batch) {
+  if(!store) return false;
+  try {
+    const [marker,failure]=await Promise.all([store.get(graphCheckKey(date),'json'),store.get(graphFailureKey(date,batch),'json')]);
+    const failedAt=Date.parse(failure?.at || ''), checkedAt=Date.parse(marker?.checked_at || '');
+    return Boolean(failure?.failed?.length) && Number.isFinite(failedAt) && (!Number.isFinite(checkedAt) || failedAt>=checkedAt);
+  } catch {
+    return false;
+  }
+}
+
 async function cachedDailyGraphLine(date, line, store, part=1, parts=1, check=null) {
   const cache=typeof caches!=='undefined' ? caches.default : null;
   const partKey=parts>1?`:${part}-of-${parts}`:'';
@@ -542,7 +557,10 @@ async function cachedDailyGraphLine(date, line, store, part=1, parts=1, check=nu
   if(recent(stored.checked_at)) return stored;
   // Revalidated by the scheduled job: current even if its own checked_at is old.
   if(check && recent(check.checked_at) && !(check.failed || []).includes(`${line}:${part}`)) return {...stored,checked_at:check.checked_at};
-  return null;
+  // Not checked recently, or changed upstream and still waiting to be parsed
+  // again. Parsing a PDF on request can exceed the Worker's CPU limit, so an
+  // older parse is better than none; the scheduled job replaces it.
+  return {...stored,stale:true};
 }
 
 // One request per location: returns every graph part that is already parsed
@@ -577,7 +595,8 @@ async function dailyGraphBundle(request, store) {
     checks.get(graphBatchIndex(task.line,task.part)) || null)));
   const loaded=results.filter(Boolean);
   const missing=tasks.filter((_task,index)=>!results[index]);
-  return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),missing},
+  const stale=tasks.filter((_task,index)=>results[index]?.stale);
+  return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),missing,stale},
     {headers:{'Cache-Control':'public, max-age=60'}});
 }
 
@@ -700,10 +719,16 @@ export default {
   },
   // Runs every minute; each minute of a quarter has one small task so a single
   // invocation never exceeds the subrequest limit:
-  //   0–3  today's graph parts, batch 0–3 (every quarter)
-  //   4–7  tomorrow's graph parts, batch 0–3 (first quarter of each hour)
-  //   8    Togkart archive (every quarter; success status saved once an hour)
-  //   9    KV retention (once an hour)
+  //   0–3   today's graph parts, batch 0–3 (every quarter)
+  //   4–7   tomorrow's graph parts, batch 0–3 (every quarter)
+  //   8     Togkart archive (every quarter; success status saved once an hour)
+  //   9     KV retention (once an hour)
+  //   10–13 batch 0–3 once more, to parse changed parts sooner: today's if the
+  //         last round left some of that batch unchecked, otherwise
+  //         tomorrow's. Writes no check marker, so no extra KV writes unless a
+  //         part changed.
+  // Bane NOR publishes the graphs for the coming days in the late afternoon,
+  // so tomorrow's graphs must be parsed well before midnight.
   async scheduled(controller, env, ctx) {
     const scheduledAt=Number.isFinite(controller?.scheduledTime)?new Date(controller.scheduledTime):new Date();
     const date=OSLO_DATE.format(scheduledAt);
@@ -711,15 +736,20 @@ export default {
     ctx.waitUntil((async()=>{
       const log={event:'scheduled_complete',date,minute};
       const problems=[];
-      if(slot<GRAPH_BATCH_COUNT || (minute<15 && slot<2*GRAPH_BATCH_COUNT)) {
-        const tomorrow=slot>=GRAPH_BATCH_COUNT;
-        const graphDate=tomorrow?addDateDays(date,1):date, batch=slot%GRAPH_BATCH_COUNT;
+      const catchUp=slot>=CATCH_UP_SLOT && slot<CATCH_UP_SLOT+GRAPH_BATCH_COUNT;
+      if(slot<2*GRAPH_BATCH_COUNT || catchUp) {
+        const batch=(catchUp?slot-CATCH_UP_SLOT:slot)%GRAPH_BATCH_COUNT;
+        const tomorrow=catchUp ? !(await graphBatchPending(env.ROUTE_GRAPHS,date,batch)) : slot>=GRAPH_BATCH_COUNT;
+        const graphDate=tomorrow?addDateDays(date,1):date;
         const result=await warmDailyGraphBatch(graphDate,batch,ctx,env.ROUTE_GRAPHS);
-        const roundStart=new Date(scheduledAt.getTime()-batch*60*1000);
+        const roundStart=new Date(scheduledAt.getTime()-(slot%GRAPH_BATCH_COUNT)*60*1000);
         roundStart.setUTCSeconds(0,0);
-        try { await storeGraphCheck(env.ROUTE_GRAPHS,graphDate,batch,result,roundStart,batch===GRAPH_BATCH_COUNT-1); } catch {}
+        // Tomorrow's marker is written once an hour to save KV writes; between
+        // those its parts are served marked stale, which the bundle allows.
+        if(!catchUp) try { await storeGraphCheck(env.ROUTE_GRAPHS,graphDate,batch,result,roundStart,
+          batch===GRAPH_BATCH_COUNT-1 && (!tomorrow || minute<15)); } catch {}
         const failures=result.errors.filter(error=>!error.deferred);
-        Object.assign(log,{graph_date:graphDate,batch,graphs_attempted:result.attempted,graphs_completed:result.completed,
+        Object.assign(log,{graph_date:graphDate,batch,catch_up:catchUp,graphs_attempted:result.attempted,graphs_completed:result.completed,
           graphs_deferred:result.deferred,graph_errors:failures.length});
         if(failures.length) problems.push(`${failures.length} rutegrafdeler feilet (${graphDate}, gruppe ${batch+1})`);
       } else if(slot===8) {
