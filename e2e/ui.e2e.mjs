@@ -123,7 +123,8 @@ test('varsler når nye rutegrafer fra Bane NOR ikke er ferdig tolket', async t =
   const {page} = await openBoard(t, {api: {'/api/daily-graphs-bundle': () => [200, 'application/json', JSON.stringify(bundle)]}});
   await page.locator('#data-warning:not([hidden])').waitFor();
   const text = await page.locator('#data-warning').innerText();
-  assert.match(text, /Nye rutegrafer fra Bane NOR er ikke ferdig tolket/);
+  assert.match(text, /Bane NOR har nettopp lagt ut nye rutegrafer/);
+  assert.match(text, /forrige rutegraf/);
   assert.doesNotMatch(text, /Noen rutegrafer mangler/);
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
 });
