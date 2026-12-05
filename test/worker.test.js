@@ -301,7 +301,7 @@ test('the bundle serves an old parse rather than none when no check is recent', 
   assert.deepEqual(data.stale,[{line:7,part:2,parts:2}]);
 });
 
-test('the scheduled job uses its idle minutes for today when parts are pending, otherwise tomorrow', async () => {
+test('the scheduled job uses its idle minutes for today when parts are pending, otherwise tomorrow or the day after', async () => {
   const originalFetch=globalThis.fetch;
   const heads=[];
   globalThis.fetch=async (url,options)=>{
@@ -320,16 +320,20 @@ test('the scheduled job uses its idle minutes for today when parts are pending, 
     async put(key,value){ writes.push({key,value}); },
     async list(){ return {keys:[],list_complete:true}; },
   };
-  const run=async()=>{
+  const run=async(at='2026-10-08T00:26:00Z')=>{
     heads.length=0;
     const waits=[];
-    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:26:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
+    await worker.scheduled({scheduledTime:Date.parse(at)},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
     await Promise.all(waits);
     return heads;
   };
   try {
-    // Dagens gruppe er à jour: bruk minuttet på morgendagens grafer.
+    // Dagens gruppe er à jour: bruk minuttet på grafene for i overmorgen
+    // annethvert kvarter, så de er klare ved midnatt, ellers på morgendagens.
     let checked=await run();
+    assert.equal(checked.length,10);
+    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-10')));
+    checked=await run('2026-10-08T00:41:00Z');
     assert.equal(checked.length,10);
     assert.ok(checked.every(url=>url.includes('dateInput=2026-10-09')));
     // Dagens gruppe har deler som ble utsatt i siste runde: ta dem først.
@@ -339,7 +343,7 @@ test('the scheduled job uses its idle minutes for today when parts are pending, 
     // En utsettelse fra før siste fullførte runde gjelder ikke lenger.
     pending={at:'2026-10-08T00:00:00.000Z',failed:['6:12']};
     checked=await run();
-    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-09')));
+    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-10')));
     assert.equal(writes.length,0);
   } finally {
     globalThis.fetch=originalFetch;
@@ -425,6 +429,83 @@ test('the scheduled job records which graph parts wait for parsing', async () =>
     assert.equal(failure.failed.length,10);
     assert.equal(failure.pending.length,9);
     assert.ok(!failure.pending.includes(failure.failed[0]));
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('the scheduled job parses every changed graph part in parallel through the parser binding', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async (url,options)=>new Response(options?.method==='HEAD'?null:'%PDF',{status:200,headers:{ETag:'"new"','Content-Type':'text/html'}});
+  const writes=new Map(), calls=[];
+  const store={
+    async get(key){ return key.startsWith('daily-graph:') ? {possible_work_trains:[],operational_sections:[],checked_at:'2026-10-08T01:59:59+02:00',remote_version:'etag:"same"'} : null; },
+    async put(key,value){ writes.set(key,JSON.parse(value)); },
+  };
+  let failLine=null;
+  const parser={async fetch(url){
+    const parsed=new URL(url);
+    calls.push(parsed);
+    return Number(parsed.searchParams.get('line'))===failLine ? new Response('',{status:503}) : Response.json({ok:true});
+  }};
+  const run=async()=>{
+    const waits=[];
+    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:01:00Z')},{ROUTE_GRAPHS:store,GRAPH_PARSER:parser},{waitUntil(promise){waits.push(promise);}});
+    await Promise.all(waits);
+  };
+  try {
+    await run();
+    // Ingen tolking i selve cron-kallet: alle ti endrede deler sendes videre.
+    assert.equal(calls.length,10);
+    assert.ok(calls.every(url=>url.hostname==='graph-parser.internal' && url.pathname==='/parse' && url.searchParams.get('date')==='2026-10-08'));
+    assert.equal(writes.has('graph-check-failed:v9:2026-10-08:1'),false);
+    // En del som ikke ble tolket nå, venter på neste runde.
+    // Gruppe 2 er linje 6 del 6–12, linje 7 og linje 8.
+    calls.length=0; writes.clear();
+    failLine=8;
+    await run();
+    assert.equal(calls.length,10);
+    assert.deepEqual(writes.get('graph-check-failed:v9:2026-10-08:1'),{at:'2026-10-08T00:00:00.000Z',failed:['8:1'],pending:['8:1']});
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('the graph parser endpoint is reachable only through the internal host and validates its input', async () => {
+  const originalFetch=globalThis.fetch;
+  const fetched=[];
+  globalThis.fetch=async (url,options)=>{ fetched.push({url:String(url),method:options?.method || 'GET'}); return new Response('nei',{status:404}); };
+  try {
+    const env={ROUTE_GRAPHS:{async get(){ return null; },async put(){}},ASSETS:{fetch:async()=>new Response('asset',{status:404})}};
+    const call=url=>worker.fetch(new Request(url),env,{waitUntil(){}});
+    // Fra internett er stien bare en vanlig (manglende) fil.
+    let response=await call('https://togoversikt.no/parse?date=2026-10-08&line=1&part=1&parts=1');
+    assert.equal(await response.text(),'asset');
+    assert.equal(fetched.length,0);
+    for(const query of ['date=x&line=1','date=2026-10-08&line=99','date=2026-10-08&line=6&part=1&parts=1','date=2026-10-08&line=6&part=13&parts=12']) {
+      response=await call(`https://graph-parser.internal/parse?${query}`);
+      assert.equal(response.status,400,query);
+    }
+    assert.equal(fetched.length,0);
+    response=await call('https://graph-parser.internal/parse?date=2026-10-08&line=1&part=1&parts=1');
+    assert.equal(response.status,502);
+    assert.equal(fetched.length,1);
+    assert.ok(fetched[0].url.includes('dateInput=2026-10-08') && fetched[0].url.includes('selectLine=1'));
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('the scheduled job does not alert when the graphs for the day after tomorrow are not published yet', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async ()=>new Response('nei',{status:404});
+  const writes=[];
+  const store={async get(){ return null; },async put(key){ writes.push(key); }};
+  try {
+    const waits=[];
+    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:26:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
+    await Promise.all(waits);
+    assert.deepEqual(writes,[]);
   } finally {
     globalThis.fetch=originalFetch;
   }

@@ -24,6 +24,10 @@
   "kv_namespaces": [
     { "binding": "ROUTE_GRAPHS" }
   ],
+  // The Worker calls itself to parse graph parts in parallel (see GRAPH_PARSER_HOST).
+  "services": [
+    { "binding": "GRAPH_PARSER", "service": "togoversikt" }
+  ],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
