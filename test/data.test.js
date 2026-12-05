@@ -1039,3 +1039,30 @@ test('a train cancelled on only part of its route is cancelled only there', () =
   assert.equal(applyGraphCancellations(items,graph,'2026-12-04','LBG')[0].graph_cancelled,undefined);
   assert.equal(applyGraphCancellations([{...items[0],time:'05:29',planned_time:'05:29'}],graph,'2026-12-04','LLS')[0].graph_cancelled,true);
 });
+
+test('reports route graphs Bane NOR has published but the server has not parsed yet', async () => {
+  const originalFetch=globalThis.fetch;
+  const pt='<Siri><ServiceDelivery><ProductionTimetableDelivery></ProductionTimetableDelivery></ServiceDelivery></Siri>';
+  let bundle;
+  let partOk=false;
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path.startsWith('/api/pt')) return new Response(pt,{status:200});
+    if(path.startsWith('/api/daily-graphs-bundle')) return Response.json(bundle);
+    if(path.startsWith('/api/daily-graphs')) return partOk ? Response.json({graphs_loaded:1,graphs_expected:1,possible_work_trains:[]}) : new Response('{}',{status:503});
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const query=date=>queryTrains({locationCode:'LBG',location:'Lindeberg',date,today:'2099-01-01',fromTime:'17:00',toTime:'18:59'});
+    bundle={graphs_loaded:2,graphs_expected:2,possible_work_trains:[],missing:[],stale:[{line:7,part:2,parts:2}],pending:[{line:7,part:2,parts:2}]};
+    assert.equal((await query('2099-01-06')).graphs_pending,1);
+    // En ny graf som ikke er tolket, og som heller ikke kunne hentes direkte.
+    bundle={graphs_loaded:1,graphs_expected:2,possible_work_trains:[],missing:[{line:7,part:2,parts:2}],stale:[],pending:[{line:7,part:2,parts:2}]};
+    assert.equal((await query('2099-01-07')).graphs_pending,1);
+    // Kunne den hentes direkte, er den ikke lenger ventende.
+    partOk=true;
+    assert.equal((await query('2099-01-08')).graphs_pending,0);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});

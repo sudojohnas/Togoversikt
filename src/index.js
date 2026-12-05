@@ -524,7 +524,9 @@ async function storeGraphCheck(store, date, batch, result, roundStart, lastBatch
   if(!store) return;
   const checkedAt=roundStart.toISOString();
   const failed=(result.errors || []).map(error=>`${error.line}:${error.part}`);
-  if(failed.length) await store.put(graphFailureKey(date,batch),JSON.stringify({at:checkedAt,failed}),{expirationTtl:2*60*60});
+  // Deferred parts have a version at Bane NOR that is not parsed yet.
+  const pending=(result.errors || []).filter(error=>error.deferred).map(error=>`${error.line}:${error.part}`);
+  if(failed.length) await store.put(graphFailureKey(date,batch),JSON.stringify({at:checkedAt,failed,pending}),{expirationTtl:2*60*60});
   if(lastBatch) await store.put(graphCheckKey(date),JSON.stringify({checked_at:checkedAt}),{expiration:retentionExpiration(date)});
 }
 
@@ -585,10 +587,12 @@ async function dailyGraphBundle(request, store) {
       ...batches.map(async batch=>{ try { failures.set(batch,await store.get(graphFailureKey(date,batch),'json')); } catch {} }),
     ]);
     const markerTime=Date.parse(marker?.checked_at || '');
-    if(Number.isFinite(markerTime)) for(const batch of batches) {
+    for(const batch of batches) {
       const failure=failures.get(batch), failureTime=Date.parse(failure?.at || '');
-      const failed=Number.isFinite(failureTime) && failureTime>=markerTime ? failure.failed || [] : [];
-      checks.set(batch,{checked_at:marker.checked_at,failed});
+      // A failure from before the last completed round no longer applies.
+      const current=Number.isFinite(failureTime) && (!Number.isFinite(markerTime) || failureTime>=markerTime);
+      checks.set(batch,{checked_at:Number.isFinite(markerTime)?marker.checked_at:null,
+        failed:current?failure.failed || []:[],pending:current?failure.pending || []:[]});
     }
   }
   const results=await Promise.all(tasks.map(task=>cachedDailyGraphLine(date,task.line,store,task.part,task.parts,
@@ -596,7 +600,11 @@ async function dailyGraphBundle(request, store) {
   const loaded=results.filter(Boolean);
   const missing=tasks.filter((_task,index)=>!results[index]);
   const stale=tasks.filter((_task,index)=>results[index]?.stale);
-  return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),missing,stale},
+  // Parts Bane NOR has published a new version of that is not parsed yet.
+  // A part parsed since the check that found it is current again.
+  const pending=tasks.filter((task,index)=>(!results[index] || results[index].stale) &&
+    (checks.get(graphBatchIndex(task.line,task.part))?.pending || []).includes(`${task.line}:${task.part}`));
+  return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),missing,stale,pending},
     {headers:{'Cache-Control':'public, max-age=60'}});
 }
 
