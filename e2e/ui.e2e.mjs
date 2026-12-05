@@ -125,6 +125,7 @@ test('varsler når nye rutegrafer fra Bane NOR ikke er ferdig tolket', async t =
   const text = await page.locator('#data-warning').innerText();
   assert.match(text, /Bane NOR har nettopp lagt ut nye rutegrafer/);
   assert.match(text, /forrige rutegraf/);
+  assert.match(text, /Velg rutegraf fra Bane NOR/);
   assert.doesNotMatch(text, /Noen rutegrafer mangler/);
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
 });
