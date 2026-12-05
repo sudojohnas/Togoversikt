@@ -302,7 +302,10 @@ function trainItemKey(x) {
 function renderDataWarning(d) {
   const parts = [];
   if (d.realtime_unavailable) parts.push('Sanntid utilgjengelig');
-  if (Number(d.graphs_expected) > 0 && Number(d.graphs_loaded) < Number(d.graphs_expected)) parts.push('Noen rutegrafer mangler');
+  // Bane NOR har publisert nye rutegrafer som serveren ikke har tolket ennå.
+  // Det dekker også grafer som mangler av samme grunn.
+  if (Number(d.graphs_pending) > 0) parts.push('Nye rutegrafer fra Bane NOR er ikke ferdig tolket ennå. Noen tog kan vises etter forrige versjon');
+  else if (Number(d.graphs_expected) > 0 && Number(d.graphs_loaded) < Number(d.graphs_expected)) parts.push('Noen rutegrafer mangler');
   $('data-warning').hidden = !parts.length;
   $('data-warning').innerHTML = parts.length ? `<span class="data-warning-icon" aria-hidden="true">!</span><span>${esc(parts.join(' · '))}</span>` : '';
 }

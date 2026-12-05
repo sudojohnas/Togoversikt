@@ -905,7 +905,11 @@ async function getDailyGraphs(date, locationCode) {
       const bundle=await fetchJson(`/api/daily-graphs-bundle?${new URLSearchParams({date,location:locationCode})}`);
       const missing=Array.isArray(bundle.missing) ? bundle.missing : [];
       const parts=await Promise.all(missing.map(fetchPart));
-      return mergeDailyGraphResponses([bundle,...parts],Number(bundle.graphs_expected) || missing.length,date);
+      // A pending part is a new graph from Bane NOR that the server has not
+      // parsed yet. It is no longer pending if it could be fetched here.
+      const fetched=new Set(missing.filter((_part,index)=>parts[index]).map(part=>`${part.line}:${part.part}`));
+      const pending=(Array.isArray(bundle.pending) ? bundle.pending : []).filter(part=>!fetched.has(`${part.line}:${part.part}`));
+      return {...mergeDailyGraphResponses([bundle,...parts],Number(bundle.graphs_expected) || missing.length,date),graphs_pending:pending.length};
     } catch {}
     const manifest=await fetchJson(`/api/daily-graph-lines?${new URLSearchParams({location:locationCode})}`);
     const lines=Array.isArray(manifest.lines) ? manifest.lines : [];
@@ -930,7 +934,7 @@ async function getDailyGraphs(date, locationCode) {
 async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, eventType, today) {
   const items=queryDataset(plan,locationCode,date,fromTime,toTime,false,eventType);
   const response=await getDailyGraphs(date,locationCode);
-  if(!response.graphs_loaded) return {items,operational_notices:[],source_time:plan.source_time,cancelled_graph_trains:[],graphs_loaded:0,graphs_expected:response.graphs_expected || 0};
+  if(!response.graphs_loaded) return {items,operational_notices:[],source_time:plan.source_time,cancelled_graph_trains:[],graphs_loaded:0,graphs_expected:response.graphs_expected || 0,graphs_pending:response.graphs_pending || 0};
   const possibleWorkTrains=response.possible_work_trains || [];
   const locationItems=await locations(), names=new Map(locationItems.map(item=>[item.code,item.name]));
   const cancelledGraphTrains=possibleWorkTrains.filter(train=>train.cancelled_hint || (train.route || []).some(stop=>stop.cancelled===true));
@@ -979,7 +983,7 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
   return {items:combined.sort(compareItems),
     operational_notices:buildGraphOperationalNotices(response,date,locationCode,locationItems),source_time:plan.source_time,
     cancelled_graph_trains:cancelledGraphTrains,checked_at:response.checked_at,graph_source_time:response.source_time,
-    graphs_loaded:response.graphs_loaded || 0,graphs_expected:response.graphs_expected || 0};
+    graphs_loaded:response.graphs_loaded || 0,graphs_expected:response.graphs_expected || 0,graphs_pending:response.graphs_pending || 0};
 }
 async function getGraphItems(locationCode,date,fromTime,toTime,eventType,today) {
   let plan={journeys:[],source_time:null};
@@ -1121,7 +1125,8 @@ export function combineEventItems(arrivalItems=[],departureItems=[]) {
 // the route graphs for the location could be loaded.
 function sourceStatus(graphResult, realtimeUnavailable=false) {
   return {realtime_unavailable:Boolean(realtimeUnavailable),
-    graphs_loaded:Number(graphResult?.graphs_loaded) || 0,graphs_expected:Number(graphResult?.graphs_expected) || 0};
+    graphs_loaded:Number(graphResult?.graphs_loaded) || 0,graphs_expected:Number(graphResult?.graphs_expected) || 0,
+    graphs_pending:Number(graphResult?.graphs_pending) || 0};
 }
 export async function queryTrains({locationCode,location,date,fromTime,toTime,today,eventType='arrival'}) {
   if(eventType==='both') {
@@ -1134,7 +1139,8 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
       source_time:[arrival.source_time,departure.source_time].filter(Boolean).sort().at(-1) || null,
       realtime_unavailable:Boolean(arrival.realtime_unavailable || departure.realtime_unavailable),
       graphs_loaded:Math.min(arrival.graphs_loaded,departure.graphs_loaded),
-      graphs_expected:Math.max(arrival.graphs_expected,departure.graphs_expected)};
+      graphs_expected:Math.max(arrival.graphs_expected,departure.graphs_expected),
+      graphs_pending:Math.max(arrival.graphs_pending || 0,departure.graphs_pending || 0)};
   }
   const base={location,location_code:locationCode,date};
   if(date===today) {

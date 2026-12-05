@@ -378,3 +378,54 @@ test('the scheduled job keeps KV writes within the free daily limit', async () =
     globalThis.fetch=originalFetch;
   }
 });
+
+test('the bundle lists graph parts Bane NOR has published but the server has not parsed yet', async () => {
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const old='2026-01-01T00:00:00.000Z', recent=new Date(Date.now()-5*60*1000).toISOString();
+  const part={date:today,numbers:[],possible_work_trains:[],operational_markers:[],operational_sections:[],checked_at:old};
+  let failure={at:recent,failed:['7:2','7:1'],pending:['7:2']};
+  const store={async get(key){
+    if(key.startsWith('graph-check:')) return {checked_at:recent};
+    if(key.startsWith('graph-check-failed:')) return failure;
+    if(key.startsWith('daily-graph:')) return part;
+    return null;
+  }};
+  const bundle=async()=>(await worker.fetch(new Request(`https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=LBG`),{ROUTE_GRAPHS:store},{})).json();
+  let data=await bundle();
+  assert.equal(data.graphs_loaded,2);
+  assert.deepEqual(data.pending,[{line:7,part:2,parts:2}]);
+  // Del 1 kunne ikke sjekkes, men det er ikke kjent at den har en ny versjon.
+  assert.deepEqual(data.stale,[{line:7,part:1,parts:2},{line:7,part:2,parts:2}]);
+  // Tolket etter at den nye versjonen ble oppdaget: ikke lenger ventende.
+  part.checked_at=new Date().toISOString();
+  data=await bundle();
+  assert.deepEqual(data.pending,[]);
+  // En utsettelse fra før siste fullførte runde gjelder ikke.
+  part.checked_at=old;
+  failure={...failure,at:old};
+  data=await bundle();
+  assert.deepEqual(data.pending,[]);
+});
+
+test('the scheduled job records which graph parts wait for parsing', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async (url,options)=>new Response(options?.method==='HEAD'?null:'%PDF',{status:200,headers:{ETag:'"new"','Content-Type':'text/html'}});
+  const writes=new Map();
+  const store={
+    async get(key){ return key.startsWith('daily-graph:') ? {possible_work_trains:[],operational_sections:[],checked_at:'2026-10-08T01:59:59+02:00',remote_version:'etag:"same"'} : null; },
+    async put(key,value){ writes.set(key,JSON.parse(value)); },
+  };
+  try {
+    const waits=[];
+    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:01:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
+    await Promise.all(waits);
+    const failure=writes.get('graph-check-failed:v9:2026-10-08:1');
+    // Den første endrede delen lastes ned (og feiler her fordi svaret ikke er en
+    // PDF); resten venter på en senere kjøring.
+    assert.equal(failure.failed.length,10);
+    assert.equal(failure.pending.length,9);
+    assert.ok(!failure.pending.includes(failure.failed[0]));
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});

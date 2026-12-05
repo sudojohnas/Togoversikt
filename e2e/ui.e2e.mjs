@@ -118,6 +118,16 @@ test('varsler når noen rutegrafer mangler', async t => {
   assert.match(await page.locator('#data-warning').innerText(), /Noen rutegrafer mangler/);
 });
 
+test('varsler når nye rutegrafer fra Bane NOR ikke er ferdig tolket', async t => {
+  const bundle = {...GRAPH_BUNDLE, stale: [{line: 6, part: 3, parts: 12}], pending: [{line: 6, part: 3, parts: 12}]};
+  const {page} = await openBoard(t, {api: {'/api/daily-graphs-bundle': () => [200, 'application/json', JSON.stringify(bundle)]}});
+  await page.locator('#data-warning:not([hidden])').waitFor();
+  const text = await page.locator('#data-warning').innerText();
+  assert.match(text, /Nye rutegrafer fra Bane NOR er ikke ferdig tolket/);
+  assert.doesNotMatch(text, /Noen rutegrafer mangler/);
+  if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
+});
+
 test('viser store lister i porsjoner, og Neste døgn til slutt', async t => {
   const many = Array.from({length: 200}, (_, index) => {
     const minute = 5 + index;
