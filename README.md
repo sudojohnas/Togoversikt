@@ -65,7 +65,10 @@ printf '%s' 'https://ntfy.sh/topic' | npx wrangler secret put NTFY_TOPIC_URL
 
 - Bane NOR SIRI: stop monitoring, estimated timetable og production timetable.
 - Bane NOR Togkart: filtreres i Worker til valgt sted før data sendes til klienten.
-- Bane NOR daglige rutegrafer: PDF-er kontrolleres av cron hvert 15. minutt.
+- Bane NOR daglige rutegrafer: PDF-er for i dag og i morgen kontrolleres av cron
+  hvert 15. minutt, og for i overmorgen hver halvtime. Endrede deler tolkes
+  parallelt: Workeren kaller seg selv gjennom bindingen `GRAPH_PARSER`, én del per
+  kall, fordi hvert kall har sin egen CPU-grense.
   Tolkingen (`src/graph-paths.js`) setter sammen linjestykkene i grafen til hele
   toglinjer, gir hver linje tognummeret som står skrevet langs den og leser så
   hvor linjen krysser stasjonsradene. Stiplede linjer er tog som andre.

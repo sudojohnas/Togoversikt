@@ -458,11 +458,39 @@ function graphBatchIndex(line, part) {
   return index<0?null:Math.floor(index/GRAPH_BATCH_SIZE);
 }
 
-async function warmDailyGraphBatch(date, batch, ctx, store) {
+// The Worker calls itself through this service binding host to parse graph
+// parts in parallel: each call is its own invocation with its own CPU budget.
+// Requests from the internet can never carry this host name.
+export const GRAPH_PARSER_HOST='graph-parser.internal';
+
+async function parseGraphPartElsewhere(parser, date, task) {
+  const url=new URL(`https://${GRAPH_PARSER_HOST}/parse`);
+  url.search=new URLSearchParams({date,line:String(task.line),part:String(task.part),parts:String(task.parts)}).toString();
+  const response=await parser.fetch(url.toString(),{signal:AbortSignal.timeout(60000)});
+  if(!response.ok) throw new Error(`Utsatt: tolking svarte ${response.status}`);
+}
+
+async function graphParserRequest(request, ctx, store) {
+  const url=new URL(request.url);
+  const date=url.searchParams.get('date') || '', line=Number(url.searchParams.get('line'));
+  const part=Number(url.searchParams.get('part') || 1), parts=Number(url.searchParams.get('parts') || 1);
+  if(url.pathname!=='/parse' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isInteger(line) || line<1 || line>DAILY_GRAPH_COUNT ||
+    parts!==graphParts(line) || !Number.isInteger(part) || part<1 || part>parts) return Response.json({detail:'Ugyldig'},{status:400});
+  try {
+    await dailyGraphLine(date,line,ctx,store,part,parts,true,false,{remaining:1});
+    return Response.json({ok:true});
+  } catch(error) {
+    return Response.json({detail:errorMessage(error)},{status:502});
+  }
+}
+
+async function warmDailyGraphBatch(date, batch, ctx, store, parser=null) {
   const tasks=allGraphTasks().slice(batch*GRAPH_BATCH_SIZE,(batch+1)*GRAPH_BATCH_SIZE);
-  let completed=0, deferred=0;
-  const errors=[];
-  const parseBudget={remaining:1};
+  let completed=0;
+  const errors=[], toParse=[];
+  // With the parser binding every changed part is parsed in its own
+  // invocation; without it, one part is parsed here and the rest wait.
+  const parseBudget={remaining:parser?0:1};
   for(const task of tasks) {
     try {
       await dailyGraphLine(date,task.line,ctx,store,task.part,task.parts,true,false,parseBudget);
@@ -470,11 +498,19 @@ async function warmDailyGraphBatch(date, batch, ctx, store) {
     } catch(error) {
       // Én utilgjengelig graf skal ikke stoppe oppvarmingen av de andre.
       const message=errorMessage(error);
-      if(message.startsWith('Utsatt')) deferred++;
-      errors.push({line:task.line,part:task.part,error:message,deferred:message.startsWith('Utsatt')});
+      if(parser && message.startsWith('Utsatt')) toParse.push(task);
+      else errors.push({line:task.line,part:task.part,error:message,deferred:message.startsWith('Utsatt')});
     }
   }
-  return {attempted:tasks.length,completed,deferred,errors};
+  const parsed=await Promise.allSettled(toParse.map(task=>parseGraphPartElsewhere(parser,date,task)));
+  parsed.forEach((result,index)=>{
+    const task=toParse[index];
+    if(result.status==='fulfilled') completed++;
+    // A part that could not be parsed now stays pending for the next round.
+    else errors.push({line:task.line,part:task.part,error:errorMessage(result.reason),deferred:true});
+  });
+  const deferred=errors.filter(error=>error.deferred).length;
+  return {attempted:tasks.length,completed,deferred,parsed_elsewhere:toParse.length,errors};
 }
 
 function summarizeGraphData(data, locationCode, candidates=[]) {
@@ -686,6 +722,7 @@ export default {
       if (!['GET','HEAD'].includes(request.method) && url.pathname.startsWith('/api/')) {
         return secureResponse(new Response('Method Not Allowed',{status:405,headers:{Allow:'GET, HEAD'}}));
       }
+      if(url.hostname===GRAPH_PARSER_HOST) return await graphParserRequest(request,ctx,env.ROUTE_GRAPHS);
       const limited=await enforceRateLimit(request,env);
       if(limited) return secureResponse(limited);
       let response;
@@ -733,8 +770,11 @@ export default {
   //   9     KV retention (once an hour)
   //   10–13 batch 0–3 once more, to parse changed parts sooner: today's if the
   //         last round left some of that batch unchecked, otherwise
-  //         tomorrow's. Writes no check marker, so no extra KV writes unless a
-  //         part changed.
+  //         tomorrow's, and every other quarter the day after tomorrow's so it
+  //         is ready at midnight. Writes no check marker, so no extra KV
+  //         writes unless a part changed.
+  // Changed parts are parsed in parallel through the GRAPH_PARSER binding (the
+  // Worker itself), one part per invocation because of the CPU limit.
   // Bane NOR publishes the graphs for the coming days in the late afternoon,
   // so tomorrow's graphs must be parsed well before midnight.
   async scheduled(controller, env, ctx) {
@@ -747,9 +787,13 @@ export default {
       const catchUp=slot>=CATCH_UP_SLOT && slot<CATCH_UP_SLOT+GRAPH_BATCH_COUNT;
       if(slot<2*GRAPH_BATCH_COUNT || catchUp) {
         const batch=(catchUp?slot-CATCH_UP_SLOT:slot)%GRAPH_BATCH_COUNT;
-        const tomorrow=catchUp ? !(await graphBatchPending(env.ROUTE_GRAPHS,date,batch)) : slot>=GRAPH_BATCH_COUNT;
-        const graphDate=tomorrow?addDateDays(date,1):date;
-        const result=await warmDailyGraphBatch(graphDate,batch,ctx,env.ROUTE_GRAPHS);
+        // Catch-up: today if it has unparsed parts, otherwise tomorrow and the
+        // day after in alternate quarters.
+        const days=catchUp ? (await graphBatchPending(env.ROUTE_GRAPHS,date,batch) ? 0 : Math.floor(minute/15)%2 ? 2 : 1)
+          : slot>=GRAPH_BATCH_COUNT ? 1 : 0;
+        const tomorrow=days===1;
+        const graphDate=addDateDays(date,days);
+        const result=await warmDailyGraphBatch(graphDate,batch,ctx,env.ROUTE_GRAPHS,env.GRAPH_PARSER || null);
         const roundStart=new Date(scheduledAt.getTime()-(slot%GRAPH_BATCH_COUNT)*60*1000);
         roundStart.setUTCSeconds(0,0);
         // Tomorrow's marker is written once an hour to save KV writes; between
@@ -758,8 +802,9 @@ export default {
           batch===GRAPH_BATCH_COUNT-1 && (!tomorrow || minute<15)); } catch {}
         const failures=result.errors.filter(error=>!error.deferred);
         Object.assign(log,{graph_date:graphDate,batch,catch_up:catchUp,graphs_attempted:result.attempted,graphs_completed:result.completed,
-          graphs_deferred:result.deferred,graph_errors:failures.length});
-        if(failures.length) problems.push(`${failures.length} rutegrafdeler feilet (${graphDate}, gruppe ${batch+1})`);
+          graphs_deferred:result.deferred,graphs_parsed_elsewhere:result.parsed_elsewhere,graph_errors:failures.length});
+        // The day after tomorrow may not be published yet; that is no error.
+        if(failures.length && days<2) problems.push(`${failures.length} rutegrafdeler feilet (${graphDate}, gruppe ${batch+1})`);
       } else if(slot===8) {
         try { log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS); if(!env.ROUTE_GRAPHS) problems.push('Togkart-arkiv: KV mangler'); }
         catch(error) { log.archive_error=errorMessage(error); problems.push(`Togkart-arkiv: ${log.archive_error}`); }
