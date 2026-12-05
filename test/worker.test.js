@@ -67,10 +67,15 @@ test('the scheduled job spreads graph checks over minutes and stays under the su
       assert.equal(result.heads,10);
       assert.ok(result.subrequests<=50,`for mange delforespørsler: ${result.subrequests}`);
     }
-    // Minutt 4–7 i timens første kvarter: morgendagens grafer.
+    // Minutt 4–7 i hvert kvarter: morgendagens grafer.
     assert.equal((await run('2026-10-08T02:04:00+02:00')).heads,10);
-    // Samme minutter senere i timen: ingenting.
-    assert.deepEqual(await run('2026-10-08T02:19:00+02:00'),{heads:0,gets:0,subrequests:0});
+    assert.equal((await run('2026-10-08T02:19:00+02:00')).heads,10);
+    // Minutt 10–13: én gruppe til, med to ekstra KV-lesinger for å velge dato.
+    const catchUp=await run('2026-10-08T02:25:00+02:00');
+    assert.equal(catchUp.heads,10);
+    assert.ok(catchUp.subrequests<=50,`for mange delforespørsler: ${catchUp.subrequests}`);
+    // Minutt 14: ingenting.
+    assert.deepEqual(await run('2026-10-08T02:29:00+02:00'),{heads:0,gets:0,subrequests:0});
     // Minutt 8 i hvert kvarter: togkart-arkivet.
     const archive=await run('2026-10-08T02:23:00+02:00');
     assert.equal(archive.heads,0);
@@ -296,7 +301,7 @@ test('the bundle serves an old parse rather than none when no check is recent', 
   assert.deepEqual(data.stale,[{line:7,part:2,parts:2}]);
 });
 
-test('the scheduled job checks changed graph parts again in its idle minutes', async () => {
+test('the scheduled job uses its idle minutes for today when parts are pending, otherwise tomorrow', async () => {
   const originalFetch=globalThis.fetch;
   const heads=[];
   globalThis.fetch=async (url,options)=>{
@@ -304,18 +309,37 @@ test('the scheduled job checks changed graph parts again in its idle minutes', a
     return String(url).includes('getongoing') ? Response.json({Fares:[]}) : new Response(null,{status:200,headers:{ETag:'"same"'}});
   };
   const writes=[];
+  let pending=null;
   const store={
-    async get(key){ return key.startsWith('daily-graph:')
-      ? {possible_work_trains:[],operational_sections:[],checked_at:'2026-10-08T01:59:59+02:00',remote_version:'etag:"same"'} : null; },
+    async get(key){
+      if(key.startsWith('daily-graph:')) return {possible_work_trains:[],operational_sections:[],checked_at:'2026-10-08T01:59:59+02:00',remote_version:'etag:"same"'};
+      if(key.startsWith('graph-check:')) return {checked_at:'2026-10-08T00:15:00.000Z'};
+      if(key.startsWith('graph-check-failed:') && key.endsWith(':2026-10-08:1')) return pending;
+      return null;
+    },
     async put(key,value){ writes.push({key,value}); },
     async list(){ return {keys:[],list_complete:true}; },
   };
+  const run=async()=>{
+    heads.length=0;
+    const waits=[];
+    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:26:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
+    await Promise.all(waits);
+    return heads;
+  };
   try {
-    const pending=[];
-    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:25:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){pending.push(promise);}});
-    await Promise.all(pending);
-    assert.equal(heads.length,10);
-    assert.ok(heads.every(url=>url.includes('dateInput=2026-10-08')));
+    // Dagens gruppe er à jour: bruk minuttet på morgendagens grafer.
+    let checked=await run();
+    assert.equal(checked.length,10);
+    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-09')));
+    // Dagens gruppe har deler som ble utsatt i siste runde: ta dem først.
+    pending={at:'2026-10-08T00:15:00.000Z',failed:['6:12']};
+    checked=await run();
+    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-08')));
+    // En utsettelse fra før siste fullførte runde gjelder ikke lenger.
+    pending={at:'2026-10-08T00:00:00.000Z',failed:['6:12']};
+    checked=await run();
+    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-09')));
     assert.equal(writes.length,0);
   } finally {
     globalThis.fetch=originalFetch;
@@ -342,7 +366,7 @@ test('the scheduled job keeps KV writes within the free daily limit', async () =
       await Promise.all(pending);
     }
     const markers=writes.filter(write=>write.key.startsWith('graph-check:'));
-    // Én markør per runde: fire for i dag, én for i morgen, stemplet med rundens start.
+    // Én markør per runde for i dag (fire), og én i timen for i morgen, stemplet med rundens start.
     assert.equal(markers.length,5);
     assert.ok(markers.every(write=>JSON.parse(write.value).checked_at.endsWith(':00.000Z')));
     assert.equal(JSON.parse(markers[0].value).checked_at,'2026-10-08T00:00:00.000Z');
