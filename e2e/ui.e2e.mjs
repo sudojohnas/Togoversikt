@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { BASE_TRAINS, EMPTY_PT, GRAPH_BUNDLE, GRAPH_LINES, NOW, etXml, smXml } from './fixtures.mjs';
+import { BASE_TRAINS, DATE, EMPTY_PT, GRAPH_BUNDLE, GRAPH_LINES, NOW, etXml, smXml } from './fixtures.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const types = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml'};
@@ -149,3 +149,29 @@ test('viser store lister i porsjoner, og Neste døgn til slutt', async t => {
   assert.equal(await page.locator('#date').inputValue(), '2026-06-16');
   assert.equal(await page.locator('#from').inputValue(), '00:00');
 });
+
+
+for (const siriTrack of ['4','']) {
+  const expectedTrack = siriTrack || '2';
+  test(`viser spor ${expectedTrack} i både liste og rute når SIRI har ${siriTrack || 'tomt spor'}`, async t => {
+    const train = {...BASE_TRAINS[1],platform:siriTrack};
+    const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime()/1000;
+    const fare = {train_id:`${train.no}:${DATE}`,train_no:train.no,company:'VY',line_no:'R11',origin:'LYS',destination:'EID',stops:[
+      {city:'LYS',std:epoch('11:50'),atd:epoch('11:50')},
+      {city:'OSL',std:epoch(train.aimed),etd:epoch(train.expected),track:'2'},
+      {city:'EID',sta:epoch('13:00')},
+    ]};
+    const {page,errors} = await openBoard(t,{api:{
+      '/api/sm': () => [200,'application/xml',smXml([train])],
+      '/api/et': () => [200,'application/xml',etXml([train])],
+      '/api/togkart': () => [200,'application/json',JSON.stringify({Fares:[fare]})],
+    }});
+    const row = page.locator('#rows .train-row',{hasText:train.no});
+    assert.equal((await row.locator('.mc-track b').innerText()).trim(),expectedTrack);
+    await row.click();
+    const stop = page.locator('#detail .route-stop.selected');
+    await stop.waitFor();
+    assert.match(await stop.innerText(),new RegExp(`spor ${expectedTrack}\\b`));
+    assert.deepEqual(errors,[]);
+  });
+}
