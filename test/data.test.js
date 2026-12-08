@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
+import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -1065,4 +1065,25 @@ test('reports route graphs Bane NOR has published but the server has not parsed 
   } finally {
     globalThis.fetch=originalFetch;
   }
+});
+
+
+test('prefers a nonblank SIRI track on the board and keeps Togkart as fallback', () => {
+  const id={journey_id:'1617:2026-12-07',train_no:'1617',time:'09:37'};
+  const togkart={...id,platform:'2',source:'Bane NOR Togkart'};
+  const siri={...id,platform:1,source:'Bane NOR SIRI ET'};
+  assert.equal(mergeLiveItems([],[siri],[togkart])[0].platform,'1');
+  const fallback=mergeLiveItems([],[{...siri,platform:' '}],[togkart])[0];
+  assert.equal(fallback.platform,'2');
+  assert.equal(fallback.siri_platform,'');
+});
+
+test('applies the selected SIRI board track and ET tracks to the matching route visits only', () => {
+  const call=(code,planned,platform)=>({code,planned,platform,planned_iso:`2026-12-07T${planned}:00+01:00`});
+  const route=[call('LBG','09:37','2'),call('LLS','09:45','4'),call('LBG','10:37','5'),call('DAL','11:00','6')];
+  const siri={route:[call('LBG','10:37','7'),call('LLS','09:45','3'),call('DAL','11:00',' ')]};
+  const board={occurrence:1,planned_time:'10:37',platform:'1',source:'Bane NOR SIRI SM'};
+  assert.deepEqual(preferSiriRoutePlatforms({route},siri,'LBG',board).route.map(c=>c.platform),['2','3','1','6']);
+  assert.deepEqual(preferSiriRoutePlatforms({route},siri,'LBG',{...board,siri_platform:''}).route.map(c=>c.platform),['2','3','7','6']);
+  assert.deepEqual(preferSiriRoutePlatforms({route},null,'LBG',{planned_time:'09:37',platform:'1',source:board.source}).route.map(c=>c.platform),['1','4','5','6']);
 });

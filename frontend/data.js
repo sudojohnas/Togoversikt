@@ -521,6 +521,10 @@ export function applyDownstreamConfirmations(items=[], journeys=[], locationCode
   });
 }
 
+const knownPlatform = value => String(value ?? '').trim();
+const platformFromSiri = item => knownPlatform(item?.siri_platform ??
+  (['Bane NOR SIRI SM','Bane NOR SIRI ET'].includes(item?.source) ? item.platform : ''));
+
 const journeyDate=item=>String(item?.journey_id || '').match(/\d{4}-\d{2}-\d{2}/)?.[0] || null;
 // Different feeds may use different journey ids for the same train. Matching by
 // train number is only safe for the same date and (almost) the same time.
@@ -559,6 +563,12 @@ export function mergeLiveItems(plannedItems=[], smItems=[], togkartItems=[]) {
         operator:operator || item.operator,category:category || item.category,
         line:item.line || base.line,direction_ref:item.direction_ref || base.direction_ref,
       })) if(value!=null && value!=='') next[field]=value;
+      const siriPlatform=platformFromSiri(item) || platformFromSiri(base);
+      const platform=siriPlatform || knownPlatform(item.platform) || knownPlatform(base.platform);
+      if(platform) {
+        next.siri_platform=siriPlatform;
+        next.platform=platform;
+      }
       merged.set(key,next);
     } else merged.set(key,item);
     if(number && !number.startsWith('–#') && !number.startsWith('#')) {
@@ -1049,6 +1059,15 @@ function parseSmRoot(root, locationCode, date, fromTime, toTime, includeOverdue=
   items.sort(compareItems);
   return {unsupported:false,items,source_time:delivery.ResponseTimestamp || service.ResponseTimestamp || null};
 }
+// For a repeated visit, only use a uniquely matching call near the scheduled
+// time. A partial feed can omit the earlier visit, so its index is not enough.
+function matchingPlatformCall(calls, clock, repeated) {
+  if(!repeated && calls.length===1 && (!clock || !(calls[0].planned || calls[0].expected || calls[0].actual))) return calls[0];
+  if(!clock) return null;
+  const matches=calls.filter(call=>clockDistance(call.planned || call.expected || call.actual,clock)<OCCURRENCE_GAP_MINUTES/2);
+  return matches.length===1 ? matches[0] : null;
+}
+
 async function enrichTogkartMetadata(items, locationCode) {
   if(!items.length) return items;
   let dataset;
@@ -1059,7 +1078,10 @@ async function enrichTogkartMetadata(items, locationCode) {
     const meta=journeys.get(item.journey_id);
     if(!meta) return item;
     const routeNames=new Map(meta.route.filter(call=>call.name && call.name!==call.code).map(call=>[call.code,call.name]));
-    return {...item,
+    const siriCalls=locationOccurrences(meta,locationCode);
+    const siriPlatform=knownPlatform(matchingPlatformCall(siriCalls,item.planned_time || item.time,
+      Boolean(item.occurrence) || siriCalls.length>1)?.platform);
+    return {...item,...(siriPlatform?{platform:siriPlatform,siri_platform:siriPlatform}:{}),
       origin:meta.origin || item.origin,destination:meta.destination || item.destination,
       operator:meta.operator || item.operator,category:meta.category || item.category,
       direction_ref:meta.direction_ref || item.direction_ref,
@@ -1071,6 +1093,25 @@ export function enrichJourneyRouteNames(journey, metadataJourney) {
   if(!journey || !metadataJourney) return journey;
   const names=new Map(metadataJourney.route.filter(call=>call.name && call.name!==call.code).map(call=>[call.code,call.name]));
   return {...journey,route:journey.route.map(call=>({...call,name:names.get(call.code) || call.name}))};
+}
+
+export function preferSiriRoutePlatforms(journey, siriJourney, locationCode, item) {
+  const boardPlatform=platformFromSiri(item);
+  const visits=locationOccurrences(journey,locationCode);
+  const boardCall=boardPlatform ? matchingPlatformCall(visits,item.planned_time || item.time,
+    Boolean(item.occurrence) || visits.length>1) : null;
+  const siriCallsByCode=new Map(), routeCounts=new Map();
+  for(const call of journey.route) routeCounts.set(call.code,(routeCounts.get(call.code) || 0)+1);
+  return {...journey,route:journey.route.map(call=>{
+    if(call===boardCall) return {...call,platform:boardPlatform};
+    if(!call.code || !siriJourney) return call;
+    if(!siriCallsByCode.has(call.code)) siriCallsByCode.set(call.code,locationOccurrences(siriJourney,call.code));
+    const candidates=siriCallsByCode.get(call.code);
+    const match=matchingPlatformCall(candidates,call.planned || call.expected || call.actual,
+      candidates.length>1 || routeCounts.get(call.code)>1);
+    const platform=knownPlatform(match?.platform);
+    return platform ? {...call,platform} : call;
+  })};
 }
 
 async function enrichSmItems(items, locationCode, eventType) {
@@ -1096,7 +1137,7 @@ async function enrichSmItems(items, locationCode, eventType) {
       time:(forecast && display.planned) || isoClock(callIso(call,eventType)) || item.time,forecast_delay_minutes:forecast,
       planned_time:display.planned || item.planned_time, expected_time:display.expected || item.expected_time,
       actual_time:display.actual || item.actual_time, active_until_time:isoClock(activeUntilIso(call,eventType)) || item.active_until_time,
-      platform:call.platform || item.platform, passing:Boolean(call.passing || item.passing),
+      platform:knownPlatform(call.platform) || item.platform, passing:Boolean(call.passing || item.passing),
       status, current_location:current?.name || null, source:'Bane NOR SIRI ET'};
   });
 }
@@ -1336,13 +1377,16 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
       dataset=await getTogkart(locationCode,force);
       let j=dataset.journeys.find(x=>x.journey_id===journeyId);
       if(j) {
+        let meta;
         if(item) {
           try {
-            const et=await getFilteredEt(item,force), meta=et.journeys.find(x=>x.journey_id===journeyId);
+            const et=await getFilteredEt(item,force);
+            meta=et.journeys.find(x=>x.journey_id===journeyId);
             if(meta) j={...enrichJourneyRouteNames(j,meta),origin:meta.origin || j.origin,destination:meta.destination || j.destination,operator:meta.operator || j.operator,category:meta.category || j.category};
           } catch {}
         }
-        return withGraph(detailFromJourney(j,locationCode,dataset.source_time));
+        const route=preferSiriRoutePlatforms(j,meta,locationCode,item);
+        return withGraph(detailFromJourney(route,locationCode,dataset.source_time));
       }
     } catch {}
     if(item) { dataset=await getFilteredEt(item,force); let j=dataset.journeys.find(x=>x.journey_id===journeyId); if(j) return withGraph(detailFromJourney(j,locationCode,dataset.source_time)); }
