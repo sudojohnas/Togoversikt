@@ -30,6 +30,12 @@ let lastOperationalNotices = [];
 const requestedLayout = new URLSearchParams(window.location.search).get('visning');
 const wideLayout = ['a','b','c'].includes(requestedLayout) ? requestedLayout : '';
 if (wideLayout) document.documentElement.dataset.layout = wideLayout;
+//  d: dagens tabell, men med hvite rader, spor til høyre og ankomst/avgang i egen kolonne.
+const tableLayout = requestedLayout === 'd' ? 'd' : '';
+if (tableLayout) {
+  document.documentElement.dataset.tableLayout = tableLayout;
+  document.querySelector('#table-panel thead').innerHTML = '<tr><th id="time-heading" class="c-time">Tid</th><th class="c-event">Ank./avg.</th><th class="c-train">Tog</th><th class="c-type">Type</th><th class="c-operator">Operatør</th><th class="c-route">Retning</th><th class="c-status">Status</th><th class="c-track">Spor</th></tr>';
+}
 const sidePanelQuery = window.matchMedia?.('(min-width: 1100px)');
 let selectedTrainKey = null;
 
@@ -285,6 +291,30 @@ function lastSeenLabel(x) {
   return x.current_location && !x.graph_only ? `Sist registrert: ${x.current_location}` : '';
 }
 
+// Visning d: tabellrad med egen kolonne for ankomst/avgang og spor helt til høyre.
+function tableRowD(x, key) {
+  const cancelled = String(x.status || '').includes('Innstilt');
+  const delayed = String(x.status || '').includes('Forsinket');
+  const time = cancelled ? (x.planned_time || x.time) : x.time;
+  const planned = delayed && x.planned_time && x.planned_time !== x.time ? `<small>Planlagt ${esc(x.planned_time)}</small>` : '';
+  const eventType = x.event_type === 'arrival' ? 'arrival' : x.event_type === 'graph' ? 'graph' : 'departure';
+  const eventLabel = eventType === 'arrival' ? 'Ankomst' : eventType === 'graph' ? 'Rutegraf' : 'Avgang';
+  const operator = String(x.operator || '').trim();
+  const platform = String(x.platform || '').trim();
+  const seen = lastSeenLabel(x);
+  return `<tr class="train-row ${rowClass(x)}${key === selectedTrainKey ? ' selected' : ''}" tabindex="0" data-id="${esc(key)}">
+    <td class="d-time"><span class="main-time">${esc(time)}</span>${planned}</td>
+    <td class="d-event"><span class="event-kind ${eventType}">${eventLabel}</span></td>
+    <td class="trainno train-cell">${esc(x.train_no)}${x.line && x.line !== '-' ? `<small>${esc(x.line)}</small>` : ''}</td>
+    <td class="type-text type-cell">${esc(filterCategory(x))}</td>
+    <td class="operator-cell">${esc(operator)}</td>
+    <td class="direction route-cell">${esc(x.origin)} <span>→</span> ${esc(x.destination)}${seen ? `<small class="d-seen">${esc(seen)}</small>` : ''}${unconfirmedNote(x)}</td>
+    <td class="status-text status-cell">${statusCell(x)}</td>
+    <td class="d-track"><b>${esc(platform || '–')}</b></td>
+    ${mobileCard(x)}
+  </tr>`;
+}
+
 function mobileCard(x) {
   const cancelled = String(x.status || '').includes('Innstilt');
   const time = cancelled ? (x.planned_time || x.time) : x.time;
@@ -364,7 +394,7 @@ function renderTrainRows() {
     renderGraphSourceNotice([]);
     const noTrains = boardMode === 'arrival' ? 'Ingen ankomster funnet i valgt tidsrom.'
       : boardMode === 'departure' ? 'Ingen avganger funnet i valgt tidsrom.' : 'Ingen ankomster eller avganger funnet i valgt tidsrom.';
-    $('rows').innerHTML = `<tr><td colspan="7" class="empty">${lastTrainItems.length ? 'Ingen tog samsvarer med filteret.' : noTrains}</td></tr>`;
+    $('rows').innerHTML = `<tr><td colspan="${tableLayout ? 8 : 7}" class="empty">${lastTrainItems.length ? 'Ingen tog samsvarer med filteret.' : noTrains}</td></tr>`;
     $('show-more').hidden = true;
     $('next-day').classList.remove('waiting');
     updateFilterSummary();
@@ -377,6 +407,7 @@ function renderTrainRows() {
   $('next-day').classList.toggle('waiting', remaining > 0);
   const split = wideLayout === 'b' && boardMode === 'both';
   $('table-panel').classList.toggle('split', split);
+  $('table-panel').classList.toggle('no-event', boardMode !== 'both');
   const shown = items.slice(0, visibleRowCount);
   const count = type => shown.filter(x => (x.event_type === 'arrival') === (type === 'arrival')).length;
   const splitHeads = split ? `<tr class="split-head arrival"><td>Ankomst <span>${count('arrival')}</span></td></tr><tr class="split-head departure"><td>Avgang <span>${count('departure')}</span></td></tr>` : '';
@@ -384,6 +415,7 @@ function renderTrainRows() {
     const operator=String(x.operator || '').trim();
     const platform=String(x.platform || '').trim();
     const key = trainItemKey(x);
+    if (tableLayout) return tableRowD(x, key);
     return `<tr class="train-row ${rowClass(x)}${split ? ` ev-${x.event_type === 'arrival' ? 'arrival' : 'departure'}` : ''}${key === selectedTrainKey ? ' selected' : ''}" tabindex="0" data-id="${esc(key)}">
     <td class="time time-cell">${timeCell(x)}</td>
     <td class="trainno train-cell">${esc(x.train_no)}${x.line && x.line !== '-' ? `<small>${esc(x.line)}</small>` : ''}</td>

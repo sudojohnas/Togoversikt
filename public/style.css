@@ -3667,23 +3667,29 @@ th {
 
   /* Landskap på mobil: søkefeltet og tidene på én rad, så togene synes tidligere. */
   @media (orientation: landscape) and (max-height: 520px) {
+    :root[data-table-layout] .wrap,
     :root[data-layout] .wrap {
       padding-top: 10px;
     }
+    :root[data-table-layout] .topbar,
     :root[data-layout] .topbar {
       margin-bottom: 8px;
     }
+    :root[data-table-layout] .topbar h1,
     :root[data-layout] .topbar h1 {
       font-size: 26px;
     }
+    :root[data-table-layout] .filters,
     :root[data-layout] .filters {
       grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr) !important;
       align-items: end;
       gap: 10px;
     }
+    :root[data-table-layout] .filters .location-field,
     :root[data-layout] .filters .location-field {
       grid-column: 1 !important;
     }
+    :root[data-table-layout] .filters .time-filter-row,
     :root[data-layout] .filters .time-filter-row {
       grid-column: 2 !important;
     }
@@ -3786,4 +3792,119 @@ th {
 :root[data-theme="dark"] .side-next span,
 :root[data-theme="dark"] .side-next small {
   color: #94a7b8;
+}
+
+/* ===== Prototype d: dagens tabell med hvite rader og spor til høyre (?visning=d) ===== */
+@media (min-width: 721px) {
+  :root[data-table-layout] #table-panel th.c-time { width: 9%; }
+  :root[data-table-layout] #table-panel th.c-event { width: 9%; }
+  :root[data-table-layout] #table-panel th.c-train { width: 8%; }
+  :root[data-table-layout] #table-panel th.c-type { width: 10%; }
+  :root[data-table-layout] #table-panel th.c-operator { width: 11%; }
+  :root[data-table-layout] #table-panel th.c-route { width: auto; }
+  :root[data-table-layout] #table-panel th.c-status { width: 14%; }
+  :root[data-table-layout] #table-panel th.c-track { width: 7%; text-align: center; }
+  @media (max-width: 1000px) {
+    :root[data-table-layout] #table-panel th.c-time { width: 13%; }
+    :root[data-table-layout] #table-panel th.c-event { width: 11%; }
+    :root[data-table-layout] #table-panel th.c-type,
+    :root[data-table-layout] #table-panel th.c-operator { width: 10%; }
+    :root[data-table-layout] #table-panel th.c-status { width: 13%; }
+  }
+  :root[data-table-layout] #table-panel.no-event .c-event,
+  :root[data-table-layout] #table-panel.no-event .d-event {
+    display: none;
+  }
+  :root[data-table-layout] #table-panel {
+    background: var(--surface);
+  }
+  :root[data-table-layout] #rows .train-row {
+    background: transparent;
+  }
+  :root[data-table-layout] #rows .train-row:hover {
+    filter: none;
+    background: #f6f9fb;
+  }
+  :root[data-table-layout][data-theme="dark"] #rows .train-row:hover {
+    background: #12283b;
+  }
+  :root[data-table-layout] #rows .train-row:last-child > td {
+    border-bottom: 0;
+  }
+  :root[data-table-layout] #rows .train-row.cancelled td:not(.status-cell) {
+    color: inherit;
+  }
+  .d-time {
+    font-weight: 850;
+    color: #111820;
+  }
+  :root[data-theme="dark"] .d-time {
+    color: #eef4f9;
+  }
+  .d-time .main-time {
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+  }
+  .d-time small {
+    display: block;
+    margin-top: 2px;
+    color: #6b7782;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  :root[data-theme="dark"] .d-time small {
+    color: #94a7b8;
+  }
+  .delayed .d-time .main-time {
+    color: #8a6200;
+  }
+  :root[data-theme="dark"] .delayed .d-time .main-time {
+    color: #f0cc55;
+  }
+  .cancelled .d-time .main-time {
+    color: #b4232c;
+    text-decoration: line-through;
+    text-decoration-thickness: 2px;
+  }
+  :root[data-theme="dark"] .cancelled .d-time .main-time {
+    color: #ff8a94;
+  }
+  .cancelled .route-cell {
+    text-decoration: line-through;
+    opacity: 0.7;
+  }
+  .d-event .event-kind {
+    margin: 0 !important;
+    padding: 3px 8px;
+    font-size: 9.5px !important;
+  }
+  .route-cell .d-seen {
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    color: #6b7782;
+  }
+  :root[data-theme="dark"] .route-cell .d-seen {
+    color: #94a7b8;
+  }
+  .d-track {
+    text-align: center;
+    border-left: 1px solid rgba(20, 32, 44, 0.09);
+    font-variant-numeric: tabular-nums;
+  }
+  :root[data-theme="dark"] .d-track {
+    border-left-color: rgba(255, 255, 255, 0.08);
+  }
+  .d-track b {
+    font-size: 20px;
+    font-weight: 800;
+  }
+  .cancelled .d-track b {
+    color: #b4232c;
+  }
+  :root[data-theme="dark"] .cancelled .d-track b {
+    color: #ff8a94;
+  }
 }
