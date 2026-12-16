@@ -31,9 +31,10 @@ const requestedLayout = new URLSearchParams(window.location.search).get('visning
 const wideLayout = ['a','b','c'].includes(requestedLayout) ? requestedLayout : '';
 if (wideLayout) document.documentElement.dataset.layout = wideLayout;
 //  d: dagens tabell, men med hvite rader, spor til høyre og ankomst/avgang i egen kolonne.
-const tableLayout = requestedLayout === 'd' ? 'd' : '';
-if (tableLayout) {
-  document.documentElement.dataset.tableLayout = tableLayout;
+//  e: ren tabell med fem kolonner, f: som e, men ankomst og avgang for samme tog på én rad.
+const tableLayout = ['d','e','f'].includes(requestedLayout) ? requestedLayout : '';
+if (tableLayout) document.documentElement.dataset.tableLayout = tableLayout;
+if (tableLayout === 'd') {
   document.querySelector('#table-panel thead').innerHTML = '<tr><th id="time-heading" class="c-time">Tid</th><th class="c-event">Ank./avg.</th><th class="c-train">Tog</th><th class="c-type">Type</th><th class="c-operator">Operatør</th><th class="c-route">Retning</th><th class="c-status">Status</th><th class="c-track">Spor</th></tr>';
 }
 const sidePanelQuery = window.matchMedia?.('(min-width: 1100px)');
@@ -291,6 +292,68 @@ function lastSeenLabel(x) {
   return x.current_location && !x.graph_only ? `Sist registrert: ${x.current_location}` : '';
 }
 
+// Visning e og f: rolig tabell med samme innhold som mobilkortet.
+const cleanLayout = tableLayout === 'e' || tableLayout === 'f';
+const pairedRows = () => tableLayout === 'f' && boardMode === 'both';
+
+function renderCleanHead() {
+  const time = boardMode === 'arrival' ? 'Ankomst' : boardMode === 'departure' ? 'Avgang' : 'Tid';
+  const first = pairedRows() ? '<th class="k-time">Ankomst</th><th class="k-time">Avgang</th>'
+    : `<th id="time-heading" class="k-time">${time}</th>${boardMode === 'both' ? '<th class="k-event"></th>' : ''}`;
+  document.querySelector('#table-panel thead').innerHTML = `<tr>${first}<th class="k-train">Tog</th><th class="k-status">Status</th><th class="k-track">Spor</th></tr>`;
+}
+
+function cleanTime(x) {
+  if (!x) return '<span class="ct-none">–</span>';
+  const cancelled = String(x.status || '').includes('Innstilt');
+  const delayed = String(x.status || '').includes('Forsinket');
+  const time = cancelled ? (x.planned_time || x.time) : x.time;
+  const planned = delayed && x.planned_time && x.planned_time !== x.time ? `<small>Planlagt ${esc(x.planned_time)}</small>` : '';
+  return `<span class="ct ${rowClass(x)}"><b>${esc(time)}</b>${planned}</span>`;
+}
+
+function cleanTrain(x) {
+  const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
+  const category = filterCategory(x);
+  const type = category && category !== 'Persontog' ? ` · ${esc(category)}` : '';
+  return `<div class="cr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="cr-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}${type}</div>${unconfirmedNote(x)}`;
+}
+
+function cleanRow(primary, key, timeCells) {
+  const platform = String(primary.platform || '').trim();
+  return `<tr class="train-row ${rowClass(primary)}${key === selectedTrainKey ? ' selected' : ''}" tabindex="0" data-id="${esc(key)}">
+    ${timeCells}
+    <td class="k-train-cell">${cleanTrain(primary)}</td>
+    <td class="k-status-cell"><div class="mc-status">${mobileStatus({...primary, planned_time: ''})}</div></td>
+    <td class="d-track"><b>${esc(platform || '–')}</b>${primary.passing ? '<small>Passerer</small>' : ''}</td>
+    ${mobileCard(primary)}
+  </tr>`;
+}
+
+function cleanRowE(x, key) {
+  const event = boardMode === 'both' ? `<td class="k-event-cell">${x.event_type === 'arrival' ? 'Ankomst' : x.event_type === 'graph' ? 'Rutegraf' : 'Avgang'}</td>` : '';
+  return cleanRow(x, key, `<td class="k-time-cell">${cleanTime(x)}</td>${event}`);
+}
+
+// Slår sammen ankomst og avgang for samme tog og samme besøk til én rad.
+function pairEvents(items) {
+  const pairs = [], open = new Map();
+  for (const x of items) {
+    const id = `${x.journey_id}::${Number(x.occurrence) || 0}`;
+    const kind = x.event_type === 'arrival' ? 'arr' : 'dep';
+    let pair = open.get(id);
+    if (!pair || pair[kind]) { pair = {}; open.set(id, pair); pairs.push(pair); }
+    pair[kind] = x;
+  }
+  return pairs;
+}
+
+function cleanRowF(pair) {
+  const primary = pair.dep || pair.arr;
+  const mainCard = pair.dep || pair.arr;
+  return cleanRow(primary, trainItemKey(mainCard), `<td class="k-time-cell">${cleanTime(pair.arr)}</td><td class="k-time-cell">${cleanTime(pair.dep)}</td>`);
+}
+
 // Visning d: tabellrad med egen kolonne for ankomst/avgang og spor helt til høyre.
 function tableRowD(x, key) {
   const cancelled = String(x.status || '').includes('Innstilt');
@@ -390,17 +453,29 @@ function bindTrainRows() {
 
 function renderTrainRows() {
   const items = filteredTrainItems();
+  if (cleanLayout) renderCleanHead();
   if (!items.length) {
     renderGraphSourceNotice([]);
     const noTrains = boardMode === 'arrival' ? 'Ingen ankomster funnet i valgt tidsrom.'
       : boardMode === 'departure' ? 'Ingen avganger funnet i valgt tidsrom.' : 'Ingen ankomster eller avganger funnet i valgt tidsrom.';
-    $('rows').innerHTML = `<tr><td colspan="${tableLayout ? 8 : 7}" class="empty">${lastTrainItems.length ? 'Ingen tog samsvarer med filteret.' : noTrains}</td></tr>`;
+    $('rows').innerHTML = `<tr><td colspan="${document.querySelectorAll('#table-panel thead th').length}" class="empty">${lastTrainItems.length ? 'Ingen tog samsvarer med filteret.' : noTrains}</td></tr>`;
     $('show-more').hidden = true;
     $('next-day').classList.remove('waiting');
     updateFilterSummary();
     return;
   }
   renderGraphSourceNotice(items);
+  if (cleanLayout) {
+    const units = pairedRows() ? pairEvents(items) : items;
+    const left = Math.max(0, units.length - visibleRowCount);
+    $('show-more').hidden = !left;
+    $('show-more-btn').textContent = `Vis flere tog (${left} til)`;
+    $('next-day').classList.toggle('waiting', left > 0);
+    $('rows').innerHTML = units.slice(0, visibleRowCount).map(unit => pairedRows() ? cleanRowF(unit) : cleanRowE(unit, trainItemKey(unit))).join('');
+    bindTrainRows();
+    updateFilterSummary();
+    return;
+  }
   const remaining = Math.max(0, items.length - visibleRowCount);
   $('show-more').hidden = !remaining;
   $('show-more-btn').textContent = `Vis flere tog (${remaining} til)`;
@@ -954,7 +1029,7 @@ function updateBoardModeControls() {
     $(id).classList.toggle('active',active);
     $(id).setAttribute('aria-pressed',String(active));
   }
-  $('time-heading').textContent = boardMode === 'arrival' ? 'Ankomst' : boardMode === 'departure' ? 'Avgang' : 'Tid';
+  if ($('time-heading')) $('time-heading').textContent = boardMode === 'arrival' ? 'Ankomst' : boardMode === 'departure' ? 'Avgang' : 'Tid';
 }
 
 function setBoardMode(mode) {

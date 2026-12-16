@@ -3908,3 +3908,129 @@ th {
     color: #ff8a94;
   }
 }
+
+/* ===== Prototype e/f: rolig tabell (?visning=e|f) ===== */
+@media (min-width: 721px) {
+  :root[data-table-layout] #rows .train-row {
+    --ink: #17202a;
+    --mute: #6b7782;
+    --ok: #17703f;
+    --warn: #8a6200;
+    --bad: #b4232c;
+    --pass: #5b6772;
+  }
+  :root[data-table-layout][data-theme="dark"] #rows .train-row {
+    --ink: #eef4f9;
+    --mute: #94a7b8;
+    --ok: #72d49a;
+    --warn: #f0cc55;
+    --bad: #ff8a94;
+    --pass: #9eb0c1;
+  }
+  :root:is([data-table-layout="e"], [data-table-layout="f"]) #table-panel th {
+    padding: 0 16px;
+  }
+  :root:is([data-table-layout="e"], [data-table-layout="f"]) #table-panel th.k-time { width: 13%; }
+  :root:is([data-table-layout="e"], [data-table-layout="f"]) #table-panel th.k-event { width: 11%; }
+  :root:is([data-table-layout="e"], [data-table-layout="f"]) #table-panel th.k-train { width: auto; }
+  :root:is([data-table-layout="e"], [data-table-layout="f"]) #table-panel th.k-status { width: 17%; }
+  :root:is([data-table-layout="e"], [data-table-layout="f"]) #table-panel th.k-track { width: 9%; text-align: center; }
+  :root:is([data-table-layout="e"], [data-table-layout="f"]) #rows .train-row > td {
+    padding: 11px 16px;
+    color: var(--ink);
+  }
+  :root:is([data-table-layout="e"], [data-table-layout="f"]) #rows .train-row > td.d-track {
+    padding: 6px 10px;
+  }
+  .ct b {
+    display: block;
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 22px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ct small {
+    display: block;
+    margin-top: 1px;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 15px;
+    color: var(--mute);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .ct.delayed b {
+    color: var(--warn);
+  }
+  .ct.cancelled b {
+    color: var(--bad);
+    text-decoration: line-through;
+    text-decoration-thickness: 2px;
+  }
+  .ct-none {
+    color: var(--mute);
+    font-size: 16px;
+  }
+  .k-event-cell {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--mute) !important;
+  }
+  .cr-route {
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .cr-route i {
+    font-style: normal;
+    font-weight: 500;
+    color: var(--mute);
+  }
+  .cancelled .cr-route {
+    color: var(--mute);
+    text-decoration: line-through;
+  }
+  .cr-meta {
+    font-size: 12.5px;
+    line-height: 17px;
+    color: var(--mute);
+  }
+  .cr-meta b {
+    color: var(--ink);
+    font-weight: 700;
+    opacity: 0.8;
+  }
+  .k-train-cell .unconfirmed-note {
+    display: block;
+    font-size: 11px;
+    color: var(--warn);
+    font-weight: 600;
+  }
+  .k-status-cell .mc-status {
+    text-align: left;
+    white-space: normal;
+  }
+  .k-status-cell .mc-status strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 20px;
+  }
+  .k-status-cell .mc-status small {
+    display: block;
+    font-size: 11.5px;
+    line-height: 15px;
+    color: var(--mute);
+    font-weight: 600;
+  }
+  :root:is([data-table-layout="e"], [data-table-layout="f"]) .d-track small {
+    display: block;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--mute);
+  }
+}
+.k-status-cell .mc-st.neutral {
+  color: var(--ink);
+}
