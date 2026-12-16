@@ -3083,150 +3083,150 @@ th {
     padding: 9px 14px;
     border: 0;
   }
-  .mcard {
-    --ink: #17202a;
-    --mute: #6b7782;
-    --ok: #17703f;
-    --warn: #8a6200;
-    --bad: #b4232c;
-    --pass: #5b6772;
-    color: var(--ink);
-  }
-  :root[data-theme="dark"] .mcard {
-    --ink: #eef4f9;
-    --mute: #94a7b8;
-    --ok: #72d49a;
-    --warn: #f0cc55;
-    --bad: #ff8a94;
-    --pass: #9eb0c1;
-  }
-  .mc-status strong,
-  .mc-time b {
-    display: block;
-    font-weight: 800;
-    line-height: 20px;
-  }
-  .mc-time b {
-    font-size: 17px;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
-  }
-  .mc-time small {
-    display: block;
-    margin-top: 1px;
-    font-size: 11.5px;
-    line-height: 15px;
-    color: var(--mute);
-    font-weight: 600;
-  }
-  .delayed .mc-time b {
-    color: var(--warn);
-  }
-  .cancelled .mc-time b {
-    color: var(--bad);
-    text-decoration: line-through;
-    text-decoration-thickness: 2px;
-  }
-  .mc-main {
-    min-width: 0;
-  }
-  .mc-meta,
-  .mc-route {
-    overflow-wrap: break-word;
-  }
-  .mc-route {
-    font-size: 14px;
-    font-weight: 700;
-    line-height: 19px;
-  }
-  .mc-route i {
-    font-style: normal;
-    color: var(--mute);
-    font-weight: 500;
-  }
-  .cancelled .mc-route {
-    color: var(--mute);
-    text-decoration: line-through;
-  }
-  .mc-meta {
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--mute);
-  }
-  .mc-meta b {
-    color: var(--ink);
-    font-weight: 700;
-    opacity: 0.8;
-  }
-  .mc-note,
-  .mc-status small {
-    display: block;
-    font-size: 11px;
-    line-height: 15px;
-    color: var(--warn);
-    font-weight: 600;
-  }
-  .mc-status small {
-    line-height: 16px;
-    color: var(--mute);
-  }
-  .mc-status {
-    text-align: right;
-    white-space: nowrap;
-  }
-  .mc-status strong {
-    font-size: 13.5px;
-  }
-  .ontime .mc-st {
-    color: var(--ok);
-  }
-  .delayed .mc-st {
-    color: var(--warn);
-  }
-  .cancelled .mc-st {
-    color: var(--bad);
-  }
-  .passed .mc-st {
-    color: var(--pass);
-  }
-  .mc-track {
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    text-align: center;
-    border-left: 1px solid rgba(20, 32, 44, 0.09);
-    padding-left: 10px;
-  }
-  :root[data-theme="dark"] .mc-track {
-    border-left-color: rgba(255, 255, 255, 0.08);
-  }
-  .mc-track em,
-  .mc-track small {
-    display: block;
-    font-weight: 700;
-    color: var(--mute);
-  }
-  .mc-track small {
-    font-size: 9px;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    line-height: 12px;
-  }
-  .mc-track b {
-    display: block;
-    font-size: 20px;
-    font-weight: 800;
-    line-height: 22px;
-    font-variant-numeric: tabular-nums;
-  }
-  .mc-track em {
-    margin-top: 1px;
-    font-style: normal;
-    font-size: 8.5px;
-    letter-spacing: 0.02em;
-    line-height: 11px;
-  }
+}
+.mcard {
+  --ink: #17202a;
+  --mute: #6b7782;
+  --ok: #17703f;
+  --warn: #8a6200;
+  --bad: #b4232c;
+  --pass: #5b6772;
+  color: var(--ink);
+}
+:root[data-theme="dark"] .mcard {
+  --ink: #eef4f9;
+  --mute: #94a7b8;
+  --ok: #72d49a;
+  --warn: #f0cc55;
+  --bad: #ff8a94;
+  --pass: #9eb0c1;
+}
+.mc-status strong,
+.mc-time b {
+  display: block;
+  font-weight: 800;
+  line-height: 20px;
+}
+.mc-time b {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.mc-time small {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  line-height: 15px;
+  color: var(--mute);
+  font-weight: 600;
+}
+.delayed .mc-time b {
+  color: var(--warn);
+}
+.cancelled .mc-time b {
+  color: var(--bad);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+.mc-main {
+  min-width: 0;
+}
+.mc-meta,
+.mc-route {
+  overflow-wrap: break-word;
+}
+.mc-route {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 19px;
+}
+.mc-route i {
+  font-style: normal;
+  color: var(--mute);
+  font-weight: 500;
+}
+.cancelled .mc-route {
+  color: var(--mute);
+  text-decoration: line-through;
+}
+.mc-meta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+}
+.mc-meta b {
+  color: var(--ink);
+  font-weight: 700;
+  opacity: 0.8;
+}
+.mc-note,
+.mc-status small {
+  display: block;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--warn);
+  font-weight: 600;
+}
+.mc-status small {
+  line-height: 16px;
+  color: var(--mute);
+}
+.mc-status {
+  text-align: right;
+  white-space: nowrap;
+}
+.mc-status strong {
+  font-size: 13.5px;
+}
+.ontime .mc-st {
+  color: var(--ok);
+}
+.delayed .mc-st {
+  color: var(--warn);
+}
+.cancelled .mc-st {
+  color: var(--bad);
+}
+.passed .mc-st {
+  color: var(--pass);
+}
+.mc-track {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  border-left: 1px solid rgba(20, 32, 44, 0.09);
+  padding-left: 10px;
+}
+:root[data-theme="dark"] .mc-track {
+  border-left-color: rgba(255, 255, 255, 0.08);
+}
+.mc-track em,
+.mc-track small {
+  display: block;
+  font-weight: 700;
+  color: var(--mute);
+}
+.mc-track small {
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  line-height: 12px;
+}
+.mc-track b {
+  display: block;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.mc-track em {
+  margin-top: 1px;
+  font-style: normal;
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
+  line-height: 11px;
 }
 .train-row .status-cell strong.neutral-status {
   color: #17202a;
@@ -3234,10 +3234,8 @@ th {
 :root[data-theme="dark"] .train-row .status-cell strong.neutral-status {
   color: #eef5fb;
 }
-@media (max-width: 720px) {
-  .mcard .mc-st.neutral {
-    color: var(--ink);
-  }
+.mcard .mc-st.neutral {
+  color: var(--ink);
 }
 .graph-source-notice {
   display: flex;
@@ -3471,4 +3469,321 @@ th {
   .show-more-btn {
     width: 100%;
   }
+}
+
+/* ===== Prototype: brede visninger basert på mobilkortene (?visning=a|b|c) ===== */
+.mcard .mc-when,
+.mcard .mc-seen,
+.mcard .mc-info,
+#rows .split-head {
+  display: none;
+}
+@media (min-width: 721px) {
+  /* Felles: kortliste i stedet for tabell. */
+  :root[data-layout] #table-panel {
+    background: #fff;
+    border: 1px solid #e1e6eb;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba(20, 32, 44, 0.04);
+  }
+  :root[data-layout][data-theme="dark"] #table-panel {
+    background: #0e2234;
+    border-color: #223a50;
+  }
+  :root[data-layout] #table-panel table,
+  :root[data-layout] #table-panel tbody {
+    display: block;
+    width: 100%;
+  }
+  :root[data-layout] #table-panel thead {
+    display: none;
+  }
+  :root[data-layout] #rows .train-row {
+    display: block;
+    background: #fff;
+    box-shadow: none;
+    border-bottom: 1px solid rgba(20, 32, 44, 0.07);
+  }
+  :root[data-layout][data-theme="dark"] #rows .train-row {
+    background: #0e2234;
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+  }
+  :root[data-layout] #rows .train-row:last-child {
+    border-bottom: 0;
+  }
+  :root[data-layout] #rows .train-row:hover {
+    filter: none;
+    background: #f6f9fb;
+  }
+  :root[data-layout][data-theme="dark"] #rows .train-row:hover {
+    background: #12283b;
+  }
+  :root[data-layout] #rows .train-row > td {
+    display: none;
+  }
+  :root[data-layout] #rows .train-row > td.mcard {
+    display: grid;
+    align-items: center;
+    border: 0;
+  }
+
+  /* A (og C, og B når bare ankomst eller avgang vises): bredt kort med ekstra kolonne. */
+  :root[data-layout] #table-panel:not(.split) #rows .train-row > td.mcard {
+    grid-template-columns: 74px minmax(0, 1.5fr) minmax(0, 1fr) minmax(104px, auto) 52px;
+    column-gap: 18px;
+    padding: 10px 18px;
+  }
+  :root[data-layout] #table-panel:not(.split) .mc-time small:not(.mc-when) {
+    display: none;
+  }
+  :root[data-layout] .mcard .mc-when {
+    display: block;
+    color: var(--ink);
+    opacity: 0.72;
+  }
+  :root[data-layout] #table-panel:not(.split) .mc-time b {
+    font-size: 19px;
+  }
+  :root[data-layout] #table-panel:not(.split) .mc-route {
+    font-size: 15px;
+    line-height: 20px;
+  }
+  :root[data-layout] #table-panel:not(.split) .mc-meta {
+    font-size: 12.5px;
+    line-height: 18px;
+  }
+  :root[data-layout] #table-panel:not(.split) .mcard .mc-info {
+    display: block;
+    min-width: 0;
+  }
+  .mc-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .mc-chips .event-kind,
+  .mc-chip {
+    margin: 0 !important;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10px !important;
+    font-weight: 750 !important;
+    line-height: 15px;
+    letter-spacing: 0.02em;
+    text-transform: none;
+  }
+  .mc-chip {
+    background: #eef2f5;
+    color: #4e5c67;
+  }
+  :root[data-theme="dark"] .mc-chip {
+    background: #1a3247;
+    color: #b4c4d2;
+  }
+  .mc-info small {
+    display: block;
+    margin-top: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    line-height: 15px;
+    color: var(--mute);
+  }
+  :root[data-layout] .mc-status strong {
+    font-size: 14px;
+  }
+  :root[data-layout] .mc-track b {
+    font-size: 22px;
+  }
+
+  /* B: ankomster til venstre, avganger til høyre. */
+  :root[data-layout="b"] #table-panel.split tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-auto-flow: row dense;
+  }
+  :root[data-layout="b"] #table-panel.split #rows > tr {
+    grid-column: 2;
+  }
+  :root[data-layout="b"] #table-panel.split #rows > tr.ev-arrival,
+  :root[data-layout="b"] #table-panel.split #rows > tr.split-head.arrival {
+    grid-column: 1;
+    border-right: 1px solid rgba(20, 32, 44, 0.09);
+  }
+  :root[data-layout="b"][data-theme="dark"] #table-panel.split #rows > tr.ev-arrival,
+  :root[data-layout="b"][data-theme="dark"] #table-panel.split #rows > tr.split-head.arrival {
+    border-right-color: rgba(255, 255, 255, 0.08);
+  }
+  :root[data-layout="b"] #table-panel.split #rows .train-row:last-child {
+    border-bottom: 1px solid rgba(20, 32, 44, 0.07);
+  }
+  :root[data-layout="b"] #table-panel.split #rows .split-head {
+    display: block;
+  }
+  :root[data-layout="b"] #table-panel.split #rows .split-head td {
+    display: block;
+    padding: 10px 16px 9px;
+    border: 0;
+    border-bottom: 1px solid rgba(20, 32, 44, 0.09);
+    background: #f6f8fa;
+    color: #17202a;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  :root[data-layout="b"][data-theme="dark"] #table-panel.split #rows .split-head td {
+    background: #0b1d2d;
+    color: #eef4f9;
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+  }
+  :root[data-layout="b"] #table-panel.split #rows .split-head span {
+    margin-left: 6px;
+    color: #6b7782;
+    font-weight: 700;
+  }
+  :root[data-layout="b"] #table-panel.split #rows .train-row > td.mcard {
+    grid-template-columns: 62px minmax(0, 1fr) auto 44px;
+    column-gap: 12px;
+    padding: 9px 14px;
+  }
+  :root[data-layout] .mcard .mc-when {
+    white-space: nowrap;
+  }
+  :root[data-layout="b"] #table-panel.split .mc-time small:not(.mc-when) {
+    display: none;
+  }
+  :root[data-layout="b"] #table-panel.split .mcard .mc-seen {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    line-height: 15px;
+    color: var(--mute);
+  }
+
+  /* Landskap på mobil: søkefeltet og tidene på én rad, så togene synes tidligere. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    :root[data-layout] .wrap {
+      padding-top: 10px;
+    }
+    :root[data-layout] .topbar {
+      margin-bottom: 8px;
+    }
+    :root[data-layout] .topbar h1 {
+      font-size: 26px;
+    }
+    :root[data-layout] .filters {
+      grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr) !important;
+      align-items: end;
+      gap: 10px;
+    }
+    :root[data-layout] .filters .location-field {
+      grid-column: 1 !important;
+    }
+    :root[data-layout] .filters .time-filter-row {
+      grid-column: 2 !important;
+    }
+  }
+}
+
+/* C: fast rutepanel til høyre på store skjermer. */
+@media (min-width: 1100px) {
+  :root.side-panel .wrap {
+    max-width: 1520px;
+    padding-right: 476px;
+  }
+  :root.side-panel .detail {
+    position: fixed;
+    inset: 16px auto 16px auto;
+    right: max(16px, calc((100vw - 1520px) / 2 + 16px));
+    left: auto;
+    margin: 0;
+    width: 440px;
+    max-width: none;
+    max-height: none;
+    overflow: auto;
+    border: 1px solid #e1e6eb;
+    box-shadow: 0 1px 2px rgba(20, 32, 44, 0.04);
+    animation: none;
+    outline: none;
+    z-index: 5;
+  }
+  :root.side-panel .side-empty p {
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  :root.side-panel[data-theme="dark"] .detail {
+    border-color: #223a50;
+  }
+  :root.side-panel .detail:has(.side-empty) .close {
+    display: none;
+  }
+  :root.side-panel #rows .train-row.selected {
+    background: #eaf2fb;
+    box-shadow: inset 3px 0 0 #2563a8;
+  }
+  :root.side-panel[data-theme="dark"] #rows .train-row.selected {
+    background: #15324b;
+    box-shadow: inset 3px 0 0 #6fb0f0;
+  }
+}
+.side-empty h2 {
+  margin: 2px 0 14px;
+}
+.side-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.side-stat {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f3f6f9;
+}
+.side-stat b {
+  display: block;
+  font-size: 24px;
+  line-height: 28px;
+}
+.side-stat span {
+  font-size: 12px;
+  color: #6b7782;
+}
+.side-stat.warn b {
+  color: #8a6200;
+}
+.side-stat.bad b {
+  color: #b4232c;
+}
+.side-next {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #e1e6eb;
+}
+.side-next span,
+.side-next small {
+  display: block;
+  font-size: 12px;
+  color: #6b7782;
+}
+.side-next strong {
+  display: block;
+  margin: 2px 0;
+  font-size: 15px;
+}
+:root[data-theme="dark"] .side-stat {
+  background: #12283b;
+}
+:root[data-theme="dark"] .side-next {
+  border-color: #223a50;
+}
+:root[data-theme="dark"] .side-stat span,
+:root[data-theme="dark"] .side-next span,
+:root[data-theme="dark"] .side-next small {
+  color: #94a7b8;
 }

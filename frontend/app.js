@@ -24,6 +24,15 @@ const hiddenCategories = new Set();
 const hiddenTracks = new Set();
 let lastOperationalNotices = [];
 
+// Prototype: bred visning basert på mobilkortene. Velges med ?visning=a|b|c.
+//  a: kortliste med ekstra kolonner, b: ankomst og avgang side om side,
+//  c: kortliste med fast rutepanel til høyre.
+const requestedLayout = new URLSearchParams(window.location.search).get('visning');
+const wideLayout = ['a','b','c'].includes(requestedLayout) ? requestedLayout : '';
+if (wideLayout) document.documentElement.dataset.layout = wideLayout;
+const sidePanelQuery = window.matchMedia?.('(min-width: 1100px)');
+let selectedTrainKey = null;
+
 const noticeDateFmt = new Intl.DateTimeFormat('nb-NO', {
   timeZone:'Europe/Oslo', weekday:'short', day:'numeric', month:'short',
 });
@@ -258,15 +267,38 @@ function mobileStatus(x) {
   return status(label, forecastNote(x) || (x.graph_fallback ? 'Fra rutegraf' : ''), label !== 'I rute');
 }
 
+// «om 8 min» for dagens tog som ikke har gått ennå.
+function countdownLabel(x) {
+  if (/Innstilt|Passert|Ankommet/.test(String(x.status || ''))) return '';
+  const now = new Date();
+  if ($('date').value !== localDate(now) || x.day_offset) return '';
+  const [h, m] = String(x.time || '').split(':').map(Number);
+  const [nh, nm] = localTime(now).split(':').map(Number);
+  if (![h, m, nh, nm].every(Number.isFinite)) return '';
+  const diff = h * 60 + m - (nh * 60 + nm);
+  if (diff < 0 || diff > 180) return '';
+  if (diff === 0) return 'Nå';
+  return diff < 60 ? `om ${diff} min` : `om ${Math.floor(diff / 60)} t ${diff % 60} min`;
+}
+
+function lastSeenLabel(x) {
+  return x.current_location && !x.graph_only ? `Sist registrert: ${x.current_location}` : '';
+}
+
 function mobileCard(x) {
   const cancelled = String(x.status || '').includes('Innstilt');
   const time = cancelled ? (x.planned_time || x.time) : x.time;
   const event = boardMode === 'both' ? `<small>${x.event_type === 'arrival' ? 'Ankomst' : 'Avgang'}</small>` : '';
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const platform = String(x.platform || '').trim();
+  const when = countdownLabel(x);
+  const seen = lastSeenLabel(x);
+  const eventType = x.event_type === 'arrival' ? 'arrival' : x.event_type === 'graph' ? 'graph' : 'departure';
+  const eventChip = boardMode === 'both' && eventType !== 'graph' ? `<span class="event-kind ${eventType}">${eventType === 'arrival' ? 'Ankomst' : 'Avgang'}</span>` : '';
   return `<td class="mcard">
-      <div class="mc-time"><b>${esc(time)}</b>${event}</div>
-      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
+      <div class="mc-time"><b>${esc(time)}</b>${event}${when ? `<small class="mc-when">${esc(when)}</small>` : ''}</div>
+      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${seen ? `<div class="mc-seen">${esc(seen)}</div>` : ''}${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
+      <div class="mc-info"><div class="mc-chips">${eventChip}<span class="mc-chip">${esc(filterCategory(x))}</span></div>${seen ? `<small>${esc(seen)}</small>` : ''}</div>
       <div class="mc-status">${mobileStatus(x)}</div>
       <div class="mc-track"><small>Spor</small><b>${esc(platform || '–')}</b>${x.passing ? '<em>Passerer</em>' : ''}</div>
     </td>`;
@@ -343,10 +375,16 @@ function renderTrainRows() {
   $('show-more').hidden = !remaining;
   $('show-more-btn').textContent = `Vis flere tog (${remaining} til)`;
   $('next-day').classList.toggle('waiting', remaining > 0);
-  $('rows').innerHTML = items.slice(0, visibleRowCount).map(x => {
+  const split = wideLayout === 'b' && boardMode === 'both';
+  $('table-panel').classList.toggle('split', split);
+  const shown = items.slice(0, visibleRowCount);
+  const count = type => shown.filter(x => (x.event_type === 'arrival') === (type === 'arrival')).length;
+  const splitHeads = split ? `<tr class="split-head arrival"><td>Ankomst <span>${count('arrival')}</span></td></tr><tr class="split-head departure"><td>Avgang <span>${count('departure')}</span></td></tr>` : '';
+  $('rows').innerHTML = splitHeads + shown.map(x => {
     const operator=String(x.operator || '').trim();
     const platform=String(x.platform || '').trim();
-    return `<tr class="train-row ${rowClass(x)}" tabindex="0" data-id="${esc(trainItemKey(x))}">
+    const key = trainItemKey(x);
+    return `<tr class="train-row ${rowClass(x)}${split ? ` ev-${x.event_type === 'arrival' ? 'arrival' : 'departure'}` : ''}${key === selectedTrainKey ? ' selected' : ''}" tabindex="0" data-id="${esc(key)}">
     <td class="time time-cell">${timeCell(x)}</td>
     <td class="trainno train-cell">${esc(x.train_no)}${x.line && x.line !== '-' ? `<small>${esc(x.line)}</small>` : ''}</td>
     <td class="track-cell">${platform ? `<span class="track-value"><span class="track-label">Spor </span>${esc(platform)}</span>` : ''}${x.passing ? '<span class="passing-label">Passerende</span>' : ''}</td>
@@ -359,7 +397,40 @@ function renderTrainRows() {
   }).join('');
   bindTrainRows();
   updateFilterSummary();
+  syncSidePanel();
 }
+
+// Visning c: på brede skjermer vises togdetaljene i et fast panel til høyre.
+function useSidePanel() {
+  return wideLayout === 'c' && Boolean(sidePanelQuery?.matches);
+}
+
+function boardOverview() {
+  const items = filteredTrainItems();
+  const has = text => items.filter(x => String(x.status || '').includes(text)).length;
+  const next = items.find(x => countdownLabel(x));
+  const stat = (value, label, cls='') => `<div class="side-stat ${cls}"><b>${value}</b><span>${label}</span></div>`;
+  return `<div class="side-empty">
+    <div class="kicker">Oversikt</div>
+    <h2>${esc($('location').value.trim() || 'Valgt sted')}</h2>
+    <div class="side-stats">${stat(items.length, 'tog i listen')}${stat(has('Forsinket'), 'forsinket', 'warn')}${stat(has('Innstilt'), 'innstilt', 'bad')}</div>
+    ${next ? `<div class="side-next"><span>Neste tog</span><strong>${esc(next.time)} · ${esc(next.origin)} → ${esc(next.destination)}</strong><small>Tog ${esc(next.train_no)}${next.platform ? ` · spor ${esc(next.platform)}` : ''} · ${esc(countdownLabel(next))}</small></div>` : ''}
+    <p class="muted">Velg et tog i listen for å se hele ruten, siste registrerte punkt og spor underveis.</p>
+  </div>`;
+}
+
+function syncSidePanel() {
+  if (wideLayout !== 'c') return;
+  const dialog = $('detail');
+  const want = useSidePanel() && !$('results').hidden && !$('overview-view').hidden && !$('table-panel').hidden;
+  document.documentElement.classList.toggle('side-panel', want);
+  if (want && !selectedTrainKey) $('detail-content').innerHTML = boardOverview();
+  if (want && !dialog.open) dialog.show();
+  if (!want && dialog.open && !dialog.matches(':modal')) dialog.close();
+}
+// Hold «om X min» oppdatert i de brede visningene.
+if (wideLayout) setInterval(() => { if (!$('results').hidden && lastTrainItems.length) renderTrainRows(); }, 60000);
+sidePanelQuery?.addEventListener?.('change', () => { if (!useSidePanel()) selectedTrainKey = null; syncSidePanel(); });
 
 function updateFilterSummary() {
   const count = hiddenCategories.size + hiddenTracks.size;
@@ -521,7 +592,11 @@ function routeTime(stop) {
 async function openDetail(itemKey, force=false) {
   const dialog = $('detail');
   $('detail-content').innerHTML = '<div class="detail-loading"><span class="spinner"></span> Henter togrute …</div>';
-  if (!dialog.open) dialog.showModal();
+  if (useSidePanel()) {
+    selectedTrainKey = itemKey;
+    $('rows').querySelectorAll('.train-row').forEach(row => row.classList.toggle('selected', row.dataset.id === itemKey));
+    if (!dialog.open) dialog.show();
+  } else if (!dialog.open) dialog.showModal();
   try {
     const item = lastTrainItems.find(x => trainItemKey(x) === itemKey) || null;
     const journeyId = item?.journey_id || itemKey;
@@ -683,8 +758,11 @@ $('date').value = localDate(new Date());
 $('from').value = localTime(new Date());
 $('to').value = '23:59';
 syncPickerButtons();
-$('close-detail').addEventListener('click', () => $('detail').close());
-$('detail').addEventListener('click', e => { if (e.target === $('detail')) $('detail').close(); });
+$('close-detail').addEventListener('click', () => {
+  if (useSidePanel()) { selectedTrainKey = null; $('rows').querySelectorAll('.train-row.selected').forEach(row => row.classList.remove('selected')); syncSidePanel(); return; }
+  $('detail').close();
+});
+$('detail').addEventListener('click', e => { if (e.target === $('detail') && $('detail').matches(':modal')) $('detail').close(); });
 
 async function useMyLocation() {
   const btn = $('locate');
@@ -756,6 +834,7 @@ function showTrainMap() {
   if (!trainMapFrame.src) trainMapFrame.src = trainMapFrame.dataset.src;
   history.replaceState(null, '', '#togkart');
   $('close-train-map').focus();
+  syncSidePanel();
 }
 
 function hideTrainMap() {
@@ -763,6 +842,7 @@ function hideTrainMap() {
   $('overview-view').hidden = false;
   history.replaceState(null, '', `${location.pathname}${location.search}`);
   menuToggle.focus();
+  syncSidePanel();
 }
 
 menuToggle.addEventListener('click', () => setMenuOpen(siteMenuPanel.hidden));
