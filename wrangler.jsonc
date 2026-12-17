@@ -3,6 +3,11 @@
   "name": "togoversikt",
   "main": "src/index.js",
   "compatibility_date": "2026-09-26",
+  // Workers Paid: CPU time per invocation (default 30 s). Parsing one graph
+  // part takes about a second; the margin covers the largest sheets.
+  "limits": {
+    "cpu_ms": 60000
+  },
   "triggers": {
     "crons": ["* * * * *"]
   },
