@@ -198,7 +198,7 @@ function renderGraphSourceNotice(items) {
   const times = graphItems.map(x => new Date(x.graph_checked_at || '')).filter(d => !Number.isNaN(d.getTime()));
   const latest = times.length ? new Date(Math.max(...times)) : null;
   const when = latest ? `${localDate(latest) === localDate(new Date()) ? '' : `${osloDayMonthFmt.format(latest)} `}kl. ${localTime(latest)}` : '';
-  notice.innerHTML = `<span class="graph-source-icon" aria-hidden="true">i</span><span>Rutegraf-tog er hentet${when ? ` <span class="nowrap">${esc(when)}</span>` : ' fra Bane NOR'} · <span class="nowrap">ingen sanntidsdata</span></span>`;
+  notice.innerHTML = `<span class="graph-source-icon" aria-hidden="true">i</span><span>Rutegraf-tog er hentet${when ? ` <span class="nowrap">${esc(when)}</span>` : ' fra Bane NOR'} · <span class="nowrap">disse har ingen sanntidsdata</span></span>`;
 }
 
 function mobileStatus(x) {

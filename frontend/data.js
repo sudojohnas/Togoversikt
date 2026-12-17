@@ -84,10 +84,12 @@ function editDistance(a, b) {
 }
 export function locationSearchRank(item, q) {
   const needle=searchKey(String(q).trim()), nk=searchKey(item?.name), ck=searchKey(item?.code);
+  // Older or everyday names, such as Gardermoen for Oslo lufthavn.
+  const aliases=(Array.isArray(item?.aliases) ? item.aliases : []).map(searchKey);
   if(!needle) return {rank:0,distance:0};
-  if(nk.startsWith(needle)) return {rank:0,distance:0};
+  if(nk.startsWith(needle) || aliases.some(alias=>alias.startsWith(needle))) return {rank:0,distance:0};
   if(ck.startsWith(needle)) return {rank:1,distance:0};
-  if(nk.includes(needle) || ck.includes(needle)) return {rank:2,distance:0};
+  if(nk.includes(needle) || ck.includes(needle) || aliases.some(alias=>alias.includes(needle))) return {rank:2,distance:0};
   if(needle.length<5) return null;
   const distance=editDistance(nk,needle), allowed=needle.length>=10?2:1;
   return distance<=allowed ? {rank:3,distance} : null;

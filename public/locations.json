@@ -770,11 +770,6 @@
     "kind": "Stasjon"
   },
   {
-    "name": "Gardermoen",
-    "code": "GAR",
-    "kind": "Stasjon"
-  },
-  {
     "name": "Gardsenden Bp",
     "code": "GAE",
     "kind": "Blokkpost"
@@ -1126,11 +1121,6 @@
   },
   {
     "name": "Holmlia",
-    "code": "HLM",
-    "kind": "Stasjon"
-  },
-  {
-    "name": "Holmlia",
     "code": "HMA",
     "kind": "Stoppested"
   },
@@ -1165,6 +1155,11 @@
     "kind": "Blokkpost"
   },
   {
+    "name": "Horten",
+    "code": "HTN",
+    "kind": "Stasjon"
+  },
+  {
     "name": "Hovdmoen Ind.Sp.",
     "code": "HIS",
     "kind": "Stoppested"
@@ -1178,11 +1173,6 @@
     "name": "Hovin",
     "code": "HOI",
     "kind": "Stasjon"
-  },
-  {
-    "name": "HSRSAD",
-    "code": "HSRSAD",
-    "kind": "Stoppested"
   },
   {
     "name": "Hunder Bp",
@@ -2085,6 +2075,14 @@
     "kind": "Stasjon"
   },
   {
+    "name": "Oslo lufthavn",
+    "code": "GAR",
+    "kind": "Stasjon",
+    "aliases": [
+      "Gardermoen"
+    ]
+  },
+  {
     "name": "Oslo S",
     "code": "OSL",
     "kind": "Stasjon"
@@ -2380,11 +2378,6 @@
     "kind": "Stasjon"
   },
   {
-    "name": "Sandnes",
-    "code": "SAS",
-    "kind": "Stasjon"
-  },
-  {
     "name": "Sandnes sentrum",
     "code": "SSE",
     "kind": "Stoppested"
@@ -2493,6 +2486,11 @@
     "name": "Skaugum Bp.",
     "code": "SUM",
     "kind": "Blokkpost"
+  },
+  {
+    "name": "Skeiane",
+    "code": "SAS",
+    "kind": "Stasjon"
   },
   {
     "name": "Skeievoll Bp",
@@ -3068,11 +3066,6 @@
     "name": "Vatnamot Bp",
     "code": "VTN",
     "kind": "Blokkpost"
-  },
-  {
-    "name": "Vaulen",
-    "code": "VLU",
-    "kind": "Stasjon"
   },
   {
     "name": "Vaulen Bp",
