@@ -159,6 +159,22 @@ test('visningsvalg gir farge på hele raden og svart skrift på PC', async t => 
   assert.deepEqual(errors, []);
 });
 
+test('liten telefon i landskap får samme visning som PC', async t => {
+  const trains = [{...BASE_TRAINS[0], arrival: '12:08'}, BASE_TRAINS[1], BASE_TRAINS[2]];
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  const {page, errors} = await openBoard(t, {api, viewport: {width: 667, height: 375}});
+  assert.deepEqual(await page.locator('#table-panel thead th').allTextContents(), ['Ankomst', 'Avgang', 'Tog', 'Status', 'Spor']);
+  assert.equal(await page.locator('#rows .train-row').count(), 3);
+  assert.ok(await page.locator('#view-options-toggle').isVisible());
+  assert.equal((await page.locator('#date-display').innerText()).trim(), 'Man. 15. juni');
+  // Snudd til stående blir det mobilkort igjen.
+  await page.setViewportSize({width: 375, height: 667});
+  await page.waitForFunction(() => document.querySelectorAll('#rows .train-row').length === 4);
+  assert.ok(await page.locator('#view-options-toggle').isHidden());
+  assert.equal((await page.locator('#date-display').innerText()).trim(), 'Mandag 15. juni 2026');
+  assert.deepEqual(errors, []);
+});
+
 test('åpner togdetaljer og lukker dem igjen', async t => {
   const {page, errors} = await openBoard(t);
   await page.locator('#rows .train-row', {hasText: '823'}).click();

@@ -226,7 +226,8 @@ function mobileStatus(x) {
 // Landskap og PC: tabell med samme innhold som mobilkortet. Når «Begge» er
 // valgt, står ankomst og avgang for samme tog på én rad. Mobilen viser fortsatt
 // ett kort per ankomst og avgang.
-const wideScreen = window.matchMedia?.('(min-width: 721px)');
+// Samme grense som i style.css: minst 721 px, eller minst 540 px i landskap (mobil liggende).
+const wideScreen = window.matchMedia?.('(min-width: 721px), (min-width: 540px) and (orientation: landscape)');
 const PAIR_ROWS_STORAGE_KEY = 'togoversikt-pair-rows';
 let pairSameTrain = true;
 try { pairSameTrain = localStorage.getItem(PAIR_ROWS_STORAGE_KEY) !== 'off'; } catch {}
@@ -690,7 +691,10 @@ $('next-day-btn').addEventListener('click', () => {
 });
 
 function syncPickerButtons() {
-  $('date-display').textContent = formatDateButton($('date').value);
+  // Kort variant brukes når telefonen ligger og det er trangt om plassen.
+  const [y,m,d] = $('date').value.split('-').map(Number);
+  const shortDate = `${dayNames[new Date(y,m-1,d).getDay()].slice(0,3)}. ${d}. ${monthNames[m-1]}`;
+  $('date-display').innerHTML = `<span class="date-long">${formatDateButton($('date').value)}</span><span class="date-short">${shortDate}</span>`;
   $('from-display').textContent = $('from').value;
   $('to-display').textContent = $('to').value;
 }

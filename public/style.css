@@ -405,7 +405,7 @@ th {
 .muted {
   color: #66727f;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .topbar {
     align-items: center;
   }
@@ -473,7 +473,7 @@ th {
 [hidden] {
   display: none !important;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .welcome-grid {
     grid-template-columns: 1fr;
   }
@@ -499,7 +499,7 @@ th {
   background: #244d70;
   border-color: #244d70;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .update-notice {
     position: sticky;
     top: 6px;
@@ -537,7 +537,7 @@ th {
   color: #687581;
   font-size: 12px;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .train-loading {
     min-height: 128px;
     margin-top: 7px;
@@ -597,7 +597,7 @@ th {
   line-height: 16px;
   white-space: nowrap;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .theme-btn {
     padding: 0 11px;
     font-size: 12px;
@@ -786,7 +786,7 @@ th {
 .train-map-loading.loaded {
   display: none;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .header-actions {
     gap: 5px;
   }
@@ -859,7 +859,7 @@ th {
   min-width: 0;
   padding: 0 8px;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .filters {
     width: 100%;
   }
@@ -903,7 +903,7 @@ th {
   max-width: 100%;
   width: 100%;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .filters input[type="date"],
   .filters input[type="time"] {
     display: block;
@@ -977,7 +977,7 @@ th {
   min-width: 0;
   text-align: center;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .filters {
     display: grid !important;
     grid-template-columns: 1fr !important;
@@ -1121,7 +1121,7 @@ th {
   background: #17202a;
   color: #fff;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .custom-filter-row {
     grid-template-columns: 1.8fr 0.7fr 0.7fr !important;
     gap: 6px !important;
@@ -1166,7 +1166,7 @@ th {
   padding-right: 4px;
   white-space: nowrap;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .welcome-warning p {
     font-size: 11px;
     line-height: 1.5;
@@ -1217,7 +1217,7 @@ th {
   margin-top: 5px;
   color: #7c2d12;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .operational-notices {
     margin-top: 8px;
   }
@@ -1334,7 +1334,7 @@ th {
   background: #fff;
   color: #17202a;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .filter-dialog {
     margin: auto 10px 12px;
     width: calc(100vw - 20px);
@@ -1397,7 +1397,7 @@ th {
   outline: 3px solid rgba(40, 102, 169, 0.18);
   outline-offset: 1px;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .board-mode {
     gap: 5px;
   }
@@ -1550,7 +1550,7 @@ th {
   border: 1px solid #c5ced5;
   background: #fff;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .route-graphs {
     display: block;
   }
@@ -1636,7 +1636,7 @@ th {
   outline: 3px solid rgba(18, 103, 164, 0.25);
   outline-offset: 2px;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .detail-head {
     padding-right: 38px;
     gap: 10px;
@@ -1661,7 +1661,7 @@ th {
   letter-spacing: 0;
   vertical-align: 2px;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .passing-badge {
     margin-left: 5px;
     font-size: 8px;
@@ -2395,12 +2395,12 @@ td {
   border-radius: var(--r-md);
   padding: 0 14px;
 }
-@media (max-width: 1000px) and (min-width: 721px) {
+@media (min-width: 721px) and (max-width: 1000px), (min-width: 540px) and (max-width: 720px) and (orientation: landscape) {
   td {
     padding: 10px 8px;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .topbar {
     gap: 10px;
   }
@@ -2570,7 +2570,7 @@ td {
   background: #3b8f5a;
   border-color: #3b8f5a;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .locate-inline {
     font-size: 13px;
   }
@@ -2659,7 +2659,7 @@ td {
   margin-top: 14px;
   padding: 11px 14px;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .wrap {
     padding: 10px 10px 36px;
   }
@@ -2765,7 +2765,7 @@ th {
 .blockpost-notice {
   border-left: 1px solid #d8e2ec;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .operational-notice {
     border-left-width: 1px;
   }
@@ -2779,13 +2779,16 @@ th {
 .mcard {
   display: none;
 }
+.date-short {
+  display: none;
+}
 .train-row.cancelled td.mcard {
   color: #70272d;
 }
 :root[data-theme="dark"] .train-row.cancelled td.mcard {
   color: #f3c8cc;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   #table-panel {
     background: #fff;
     border: 1px solid #e1e6eb;
@@ -2977,7 +2980,7 @@ th {
     line-height: 11px;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .mcard .mc-st.neutral {
     color: var(--ink);
   }
@@ -3135,7 +3138,7 @@ th {
 :root[data-theme="dark"] .next-day-btn:hover {
   background: #c6d8e6;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .next-day-btn {
     width: 100%;
   }
@@ -3210,14 +3213,14 @@ th {
 .next-day.waiting {
   display: none;
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .show-more-btn {
     width: 100%;
   }
 }
 
 /* Landskap og PC: tabell med samme innhold og farger som mobilkortene. */
-@media (min-width: 721px) {
+@media (min-width: 721px), (min-width: 540px) and (orientation: landscape) {
   #rows .train-row {
     --ink: #17202a;
     --mute: #6b7782;
@@ -3385,6 +3388,45 @@ th {
     .filters .time-filter-row {
       grid-column: 2 !important;
     }
+    .filters .picker-trigger {
+      font-size: 14px;
+    }
+  }
+  @media (orientation: landscape) and (max-height: 520px) and (max-width: 760px) {
+    .date-long {
+      display: none;
+    }
+    .date-short {
+      display: inline;
+    }
+  }
+
+  /* Smale, brede skjermer (små telefoner liggende og små nettbrett): tettere tabell. */
+  @media (max-width: 860px) {
+    #table-panel th {
+      padding: 0 8px;
+    }
+    #rows .train-row > td {
+      padding: 9px 8px;
+    }
+    #table-panel th.col-time {
+      width: 14%;
+    }
+    #table-panel th.col-status {
+      width: 16%;
+    }
+    #table-panel th.col-track {
+      width: 10%;
+    }
+    #rows .train-row > td.track-cell {
+      padding: 6px 4px;
+    }
+    .tt b {
+      font-size: 17px;
+    }
+    .tt small {
+      white-space: normal;
+    }
   }
 }
 .sr-only {
@@ -3396,7 +3438,7 @@ th {
   white-space: nowrap;
 }
 
-@media (min-width: 721px) {
+@media (min-width: 721px), (min-width: 540px) and (orientation: landscape) {
   #table-panel th.col-event {
     width: 11%;
   }
@@ -3411,7 +3453,7 @@ th {
 .view-options {
   display: none;
 }
-@media (min-width: 721px) {
+@media (min-width: 721px), (min-width: 540px) and (orientation: landscape) {
   .board-row {
     display: flex;
     align-items: stretch;
@@ -3548,7 +3590,7 @@ th {
 
 /* Farge på hele raden etter status (valg i Visningsvalg), som den gamle visningen.
    Bare på landskap og PC, der Visningsvalg finnes. */
-@media (min-width: 721px) {
+@media (min-width: 721px), (min-width: 540px) and (orientation: landscape) {
   :root.row-colors #rows .train-row.ontime {
     background: #e9f6ee;
   }
