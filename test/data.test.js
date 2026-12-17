@@ -1152,3 +1152,54 @@ test('warns that real-time data is missing when Stop Monitoring, Togkart and ET 
     globalThis.fetch=originalFetch;
   }
 });
+
+function smVisit({train,code,aimedArrival,expectedArrival,aimedDeparture='',atStop}) {
+  return `<MonitoredStopVisit><MonitoringRef>${code}</MonitoringRef><MonitoredVehicleJourney><LineRef>F4</LineRef><FramedVehicleJourneyRef><DatedVehicleJourneyRef>${train}:2026-12-17</DatedVehicleJourneyRef></FramedVehicleJourneyRef><OperatorRef>VYT</OperatorRef><ProductCategoryRef>Rt</ProductCategoryRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><OriginName>Oslo S</OriginName><DestinationName>Bergen</DestinationName><VehicleRef>${train}</VehicleRef><MonitoredCall><VehicleAtStop>${atStop}</VehicleAtStop><AimedArrivalTime>${aimedArrival}</AimedArrivalTime><ExpectedArrivalTime>${expectedArrival}</ExpectedArrivalTime><ArrivalStatus>noReport</ArrivalStatus><ArrivalPlatformName>3</ArrivalPlatformName>${aimedDeparture?`<AimedDepartureTime>${aimedDeparture}</AimedDepartureTime><ExpectedDepartureTime>${aimedDeparture}</ExpectedDepartureTime>`:''}</MonitoredCall></MonitoredVehicleJourney></MonitoredStopVisit>`;
+}
+function stubSmBoard(locationCode,visits) {
+  const sm=`<Siri xmlns="http://www.siri.org.uk/siri"><ServiceDelivery><ResponseTimestamp>2026-12-17T23:41:00+01:00</ResponseTimestamp><Status>true</Status><StopMonitoringDelivery><Status>yes</Status>${visits.join('')}</StopMonitoringDelivery></ServiceDelivery></Siri>`;
+  return async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    if(path.startsWith('/api/sm')) return new Response(sm,{status:200});
+    if(path.startsWith('/api/togkart')) return new Response('<html>503</html>',{status:503});
+    if(path.startsWith('/api/et')) return new Response('<Siri><ServiceDelivery><EstimatedTimetableDelivery></EstimatedTimetableDelivery></ServiceDelivery></Siri>',{status:200});
+    if(path.startsWith('/api/pt')) return new Response('<Siri><ServiceDelivery><ProductionTimetableDelivery></ProductionTimetableDelivery></ServiceDelivery></Siri>',{status:200});
+    if(path.startsWith('/api/daily-graph-lines')) return Response.json({location:locationCode,lines:[]});
+    if(path.startsWith('/api/daily-graphs')) return Response.json({trains:[],possible_work_trains:[],graphs_loaded:0,graphs_expected:0});
+    throw new Error(`Uventet kall: ${path}`);
+  };
+}
+
+test('a train reported at the platform of its final stop counts as arrived, not delayed', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T23:41:00+01:00')});
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=stubSmBoard('BRG',[smVisit({train:'67',code:'BRG',aimedArrival:'2026-12-17T23:18:00+01:00',
+    expectedArrival:'2026-12-17T23:20:09+01:00',atStop:true})]);
+  try {
+    // Seen from now the train is no longer shown as overdue.
+    const now=await queryTrains({locationCode:'BRG',location:'Bergen',date:'2026-12-17',today:'2026-12-17',fromTime:'23:41',toTime:'23:59'});
+    assert.equal(now.items.some(item=>item.train_no==='67'),false);
+    // Like any arrived train it leaves the live board at once, also in a window
+    // that includes its arrival time.
+    const window=await queryTrains({locationCode:'BRG',location:'Bergen',date:'2026-12-17',today:'2026-12-17',fromTime:'23:15',toTime:'23:59'});
+    assert.equal(window.items.some(item=>item.train_no==='67'),false);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('a train at the platform of an intermediate stop stays active until it departs', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T23:41:00+01:00')});
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=stubSmBoard('VSS',[smVisit({train:'65',code:'VSS',aimedArrival:'2026-12-17T23:38:00+01:00',
+    expectedArrival:'2026-12-17T23:39:00+01:00',aimedDeparture:'2026-12-17T23:45:00+01:00',atStop:true})]);
+  try {
+    const result=await queryTrains({locationCode:'VSS',location:'Voss',date:'2026-12-17',today:'2026-12-17',fromTime:'23:41',toTime:'23:59',eventType:'departure'});
+    const train=result.items.find(item=>item.train_no==='65');
+    assert.ok(train);
+    assert.notEqual(train.status,'Passert');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});

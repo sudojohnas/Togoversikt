@@ -66,3 +66,13 @@ test('frontend resolves the API station code without fuzzy name matching',async(
     assert.equal(location.name,'Melvoll Bp.');
   } finally {globalThis.fetch=original;}
 });
+
+test('finds stations whose coordinates came from Entur', () => {
+  for(const [lat,lon,code] of [[63.4365,10.4003,'TND'],[59.3757,10.3947,'HTN'],[58.8524,5.7366,'SSE'],[59.8352,10.7973,'HMA'],[63.2845,10.2767,'MSK']]) {
+    assert.equal(nearestFeatures(lat,lon,[])[0].properties.code,code);
+  }
+});
+
+test('every station with passenger traffic in the list has coordinates', () => {
+  for(const code of ['TND','VÆR','SSE','HMA','LJA','MYV','LAN','HTN']) assert.ok(COORDINATES[code],`${code} mangler koordinater`);
+});

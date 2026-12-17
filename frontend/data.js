@@ -1042,6 +1042,10 @@ function parseSmRoot(root, locationCode, date, fromTime, toTime, includeOverdue=
   const delivery=service.StopMonitoringDelivery || {}; const items=[];
   for(const visit of arr(delivery.MonitoredStopVisit)) {
     const j=visit?.MonitoredVehicleJourney || {}, c=parseCall(j.MonitoredCall || {},'estimated');
+    // Bane NOR often reports a train at its final stop only as VehicleAtStop,
+    // without an actual arrival time. The train has then arrived; no arrival
+    // time is invented. At a stop with a departure the train is still active.
+    if(String(j.MonitoredCall?.VehicleAtStop).toLowerCase()==='true' && !callHasDeparture(c)) c.reached=true;
     c.code=locationCode; const window=callWindowState(c,date,fromTime,toTime,includeOverdue,eventType); if(!window.include) continue;
     const clock=window.clock;
     const operator=j.OperatorRef || '', product=j.ProductCategoryRef || '', feature=j.ServiceFeatureRef || '';
