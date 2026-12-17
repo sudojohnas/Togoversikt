@@ -3407,19 +3407,35 @@ th {
   }
 }
 
-/* Visningsvalg: meny under Begge/Ankomst/Avgang. */
+/* Visningsvalg: egen pille til høyre for Begge/Ankomst/Avgang, bare på landskap og PC. */
 .view-options {
-  position: relative;
-  display: flex;
-  justify-content: flex-end;
-  margin: -2px 0 8px;
+  display: none;
+}
+@media (min-width: 721px) {
+  .board-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin: 0 0 8px;
+  }
+  .board-row .board-mode {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+  }
+  .view-options {
+    position: relative;
+    display: block;
+    flex: 0 0 auto;
+  }
 }
 .view-options-btn {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 30px;
-  padding: 0 11px;
+  height: 100%;
+  min-height: 34px;
+  padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
@@ -3529,48 +3545,42 @@ th {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-@media (max-width: 720px) {
-  .view-option.pair-option {
-    display: none;
-  }
-}
 
-/* Farge på hele raden etter status (valg i Visningsvalg), som den gamle visningen. */
-:root.row-colors #rows .train-row.ontime {
-  background: #e9f6ee;
-}
-:root.row-colors #rows .train-row.delayed {
-  background: #fff5d2;
-}
-:root.row-colors #rows .train-row.cancelled {
-  background: #ffecee;
-}
-:root.row-colors[data-theme="dark"] #rows .train-row.ontime {
-  background: #123630;
-}
-:root.row-colors[data-theme="dark"] #rows .train-row.delayed {
-  background: #3a331a;
-}
-:root.row-colors[data-theme="dark"] #rows .train-row.cancelled {
-  background: #3c2130;
-}
-:root.row-colors #rows .train-row {
-  border-bottom-color: rgba(20, 32, 44, 0.1);
-}
-:root.row-colors #rows .train-row:hover {
-  filter: brightness(0.97);
-}
-:root.row-colors[data-theme="dark"] #rows .train-row:hover {
-  filter: brightness(1.12);
-}
-/* Med farge på hele raden er all skrift svart (hvit i mørk modus). */
-:root.row-colors #rows .train-row,
-:root.row-colors .mcard {
-  --ok: var(--ink);
-  --warn: var(--ink);
-  --bad: var(--ink);
-  --pass: var(--ink);
-}
-:root.row-colors .train-row.cancelled td.mcard {
-  color: var(--ink);
+/* Farge på hele raden etter status (valg i Visningsvalg), som den gamle visningen.
+   Bare på landskap og PC, der Visningsvalg finnes. */
+@media (min-width: 721px) {
+  :root.row-colors #rows .train-row.ontime {
+    background: #e9f6ee;
+  }
+  :root.row-colors #rows .train-row.delayed {
+    background: #fff5d2;
+  }
+  :root.row-colors #rows .train-row.cancelled {
+    background: #ffecee;
+  }
+  :root.row-colors[data-theme="dark"] #rows .train-row.ontime {
+    background: #123630;
+  }
+  :root.row-colors[data-theme="dark"] #rows .train-row.delayed {
+    background: #3a331a;
+  }
+  :root.row-colors[data-theme="dark"] #rows .train-row.cancelled {
+    background: #3c2130;
+  }
+  :root.row-colors #rows .train-row {
+    border-bottom-color: rgba(20, 32, 44, 0.1);
+  }
+  :root.row-colors #rows .train-row:hover {
+    filter: brightness(0.97);
+  }
+  :root.row-colors[data-theme="dark"] #rows .train-row:hover {
+    filter: brightness(1.12);
+  }
+  /* Med farge på hele raden er all skrift svart (hvit i mørk modus). */
+  :root.row-colors #rows .train-row {
+    --ok: var(--ink);
+    --warn: var(--ink);
+    --bad: var(--ink);
+    --pass: var(--ink);
+  }
 }

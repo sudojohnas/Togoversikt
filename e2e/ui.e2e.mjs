@@ -119,39 +119,45 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   assert.deepEqual(errors, []);
 });
 
-for (const viewport of [{width: 390, height: 844}, {width: 1280, height: 800}]) {
-  test(`visningsvalg gir farge på hele raden og svart skrift (${viewport.width} px)`, async t => {
-    const {page, errors} = await openBoard(t, {viewport});
-    const delayed = page.locator('#rows .train-row', {hasText: '823'});
-    const status = viewport.width > 720 ? delayed.locator('.status-cell .mc-st') : delayed.locator('.mc-status .mc-st');
-    const color = locator => locator.evaluate(el => getComputedStyle(el).color);
-    // Radene har en kort fargeovergang, så vent til bakgrunnen er ferdig byttet.
-    const background = async expected => {
-      await delayed.evaluate((el, value) => new Promise((resolve, reject) => {
-        const until = Date.now() + 2000;
-        const check = () => getComputedStyle(el).backgroundColor === value ? resolve()
-          : Date.now() > until ? reject(new Error(`bakgrunn ${getComputedStyle(el).backgroundColor}`)) : requestAnimationFrame(check);
-        check();
-      }), expected);
-      return expected;
-    };
-    assert.equal(await color(status), 'rgb(138, 98, 0)');
-    assert.ok(await page.locator('#view-options-panel').isHidden());
-    await page.click('#view-options-toggle');
-    assert.ok(await page.locator('#view-options-panel').isVisible());
-    await page.locator('label', {has: page.locator('#row-colors')}).click();
-    assert.equal(await background('rgb(255, 245, 210)'), 'rgb(255, 245, 210)');
-    assert.equal(await color(status), 'rgb(23, 32, 42)');
-    await page.mouse.click(5, 5);
-    assert.ok(await page.locator('#view-options-panel').isHidden());
-    await page.reload();
-    await page.fill('#location', 'Oslo S');
-    await page.locator('.suggestion').first().click();
-    await page.waitForSelector('#rows .train-row');
-    assert.equal(await background('rgb(255, 245, 210)'), 'rgb(255, 245, 210)');
-    assert.deepEqual(errors, []);
-  });
-}
+test('visningsvalg gir farge på hele raden og svart skrift på PC', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 1280, height: 800}});
+  const delayed = page.locator('#rows .train-row', {hasText: '823'});
+  const status = delayed.locator('.status-cell .mc-st');
+  const color = locator => locator.evaluate(el => getComputedStyle(el).color);
+  // Radene har en kort fargeovergang og tegnes på nytt ved ny skjermbredde, så
+  // hent raden på nytt til bakgrunnen er ferdig byttet.
+  const background = async expected => {
+    let value = '';
+    for (let tries = 0; tries < 80 && value !== expected; tries++) {
+      if (tries) await page.waitForTimeout(25);
+      value = await delayed.evaluate(el => getComputedStyle(el).backgroundColor);
+    }
+    return value;
+  };
+  assert.equal(await color(status), 'rgb(138, 98, 0)');
+  // Visningsvalg står på samme linje som Begge/Ankomst/Avgang.
+  const [mode, pill] = await Promise.all([page.locator('.board-mode').boundingBox(), page.locator('#view-options-toggle').boundingBox()]);
+  assert.ok(Math.abs(mode.y - pill.y) < 2 && pill.x > mode.x + mode.width);
+  assert.ok(await page.locator('#view-options-panel').isHidden());
+  await page.click('#view-options-toggle');
+  assert.ok(await page.locator('#view-options-panel').isVisible());
+  await page.locator('label', {has: page.locator('#row-colors')}).click();
+  assert.equal(await background('rgb(255, 245, 210)'), 'rgb(255, 245, 210)');
+  assert.equal(await color(status), 'rgb(23, 32, 42)');
+  await page.mouse.click(5, 5);
+  assert.ok(await page.locator('#view-options-panel').isHidden());
+  await page.reload();
+  await page.fill('#location', 'Oslo S');
+  await page.locator('.suggestion').first().click();
+  await page.waitForSelector('#rows .train-row');
+  assert.equal(await background('rgb(255, 245, 210)'), 'rgb(255, 245, 210)');
+  // Mobilen har ikke Visningsvalg, og radene er uten farge selv om valget er på.
+  await page.setViewportSize({width: 390, height: 844});
+  assert.ok(await page.locator('#view-options-toggle').isHidden());
+  assert.equal(await background('rgb(255, 255, 255)'), 'rgb(255, 255, 255)');
+  assert.equal(await color(delayed.locator('.mc-status .mc-st')), 'rgb(138, 98, 0)');
+  assert.deepEqual(errors, []);
+});
 
 test('åpner togdetaljer og lukker dem igjen', async t => {
   const {page, errors} = await openBoard(t);
