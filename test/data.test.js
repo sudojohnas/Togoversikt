@@ -1087,3 +1087,47 @@ test('applies the selected SIRI board track and ET tracks to the matching route 
   assert.deepEqual(preferSiriRoutePlatforms({route},siri,'LBG',{...board,siri_platform:''}).route.map(c=>c.platform),['2','3','7','6']);
   assert.deepEqual(preferSiriRoutePlatforms({route},null,'LBG',{planned_time:'09:37',platform:'1',source:board.source}).route.map(c=>c.platform),['1','4','5','6']);
 });
+
+function stubRealtimeSources({locationCode,et,smCalls}) {
+  const pt='<Siri><ServiceDelivery><ProductionTimetableDelivery></ProductionTimetableDelivery></ServiceDelivery></Siri>';
+  return async url=>{
+    const path=String(url);
+    if(path.startsWith('/api/sm')) { smCalls.push(path); return new Response('<html>502 Bad Gateway</html>',{status:502}); }
+    if(path.startsWith('/api/togkart')) return new Response('<html>503</html>',{status:503});
+    if(path.startsWith('/api/et')) return et?new Response(et,{status:200}):new Response('utilgjengelig',{status:502});
+    if(path.startsWith('/api/pt')) return new Response(pt,{status:200});
+    if(path.startsWith('/api/daily-graph-lines')) return Response.json({location:locationCode,lines:[]});
+    if(path.startsWith('/api/daily-graphs')) return Response.json({trains:[],possible_work_trains:[],graphs_loaded:0,graphs_expected:0});
+    throw new Error(`Uventet kall: ${path}`);
+  };
+}
+
+test('falls back to the station ET when Stop Monitoring and Togkart both fail', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T19:47:00+01:00')});
+  const originalFetch=globalThis.fetch, smCalls=[];
+  const et='<Siri><ServiceDelivery><EstimatedTimetableDelivery><ResponseTimestamp>2026-12-17T19:47:00+01:00</ResponseTimestamp><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><LineRef>R60</LineRef><DirectionRef>ROS</DirectionRef><DatedVehicleJourneyRef>2391:2026-12-17</DatedVehicleJourneyRef><OriginName>Hamar</OriginName><DestinationName>Røros</DestinationName><OperatorRef>SJN</OperatorRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><VehicleRef>2391</VehicleRef><EstimatedCalls><EstimatedCall><StopPointRef>ROS</StopPointRef><StopPointName>Røros</StopPointName><AimedArrivalTime>2026-12-17T21:43:00+01:00</AimedArrivalTime><ExpectedArrivalTime>2026-12-17T21:48:00+01:00</ExpectedArrivalTime><ArrivalPlatformName>2</ArrivalPlatformName></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney></EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>';
+  globalThis.fetch=stubRealtimeSources({locationCode:'ROS',et,smCalls});
+  try {
+    const result=await queryTrains({locationCode:'ROS',location:'Røros',date:'2026-12-17',today:'2026-12-17',fromTime:'19:47',toTime:'23:59'});
+    assert.equal(smCalls.length,2,'Stop Monitoring is asked once more before giving up');
+    assert.equal(result.realtime_unavailable,false);
+    assert.deepEqual(result.items.map(item=>item.train_no),['2391']);
+    assert.equal(result.items[0].expected_time,'21:48');
+    assert.equal(result.source_time,'2026-12-17T19:47:00+01:00');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('warns that real-time data is missing when Stop Monitoring, Togkart and ET all fail', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T19:47:00+01:00')});
+  const originalFetch=globalThis.fetch, smCalls=[];
+  globalThis.fetch=stubRealtimeSources({locationCode:'RRS',et:null,smCalls});
+  try {
+    const result=await queryTrains({locationCode:'RRS',location:'Test',date:'2026-12-17',today:'2026-12-17',fromTime:'19:47',toTime:'23:59'});
+    assert.equal(smCalls.length,2);
+    assert.equal(result.realtime_unavailable,true);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});

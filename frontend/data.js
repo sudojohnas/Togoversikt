@@ -1021,6 +1021,16 @@ function getSmRoot(url) {
   for(const [key,value] of smRootCache) if(Date.now()-value.ts>60000) smRootCache.delete(key);
   return entry.promise;
 }
+// Bane NOR's Stop Monitoring sometimes answers 502 for a minute. Ask once more
+// after a short pause before the board falls back to other sources.
+const SM_RETRY_DELAY_MS=1500;
+async function getSmRootWithRetry(url) {
+  try { return await getSmRoot(url); }
+  catch {
+    await new Promise(resolve=>setTimeout(resolve,SM_RETRY_DELAY_MS));
+    return getSmRoot(url);
+  }
+}
 function parseSm(xml, locationCode, date, fromTime, toTime, includeOverdue=false, eventType='arrival') {
   return parseSmRoot(parser.parse(xml),locationCode,date,fromTime,toTime,includeOverdue,eventType);
 }
@@ -1216,7 +1226,7 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
     const [graphResult,smResult,liveResult]=await Promise.all([
       getGraphItems(locationCode,date,fromTime,toTime,eventType,today),
       (async()=>{ try {
-        const sm=parseSmRoot(await getSmRoot(`/api/sm?${p}`),locationCode,date,fromTime,toTime,!strictStart,eventType);
+        const sm=parseSmRoot(await getSmRootWithRetry(`/api/sm?${p}`),locationCode,date,fromTime,toTime,!strictStart,eventType);
         return sm.unsupported ? {items:[],time:null,failed:true} : {items:await enrichSmItems(sm.items,locationCode,eventType),time:sm.source_time};
       } catch { return {items:[],time:null,failed:true}; } })(),
       (async()=>{ try {
@@ -1226,24 +1236,35 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
         return {items:await enrichTogkartMetadata(queryDataset(live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType),locationCode),time:live.source_time,live};
       } catch { return {items:[],time:null,failed:true}; } })(),
     ]);
-    const realtimeUnavailable=smResult.failed && liveResult.failed;
-    const smItems=smResult.items, liveItems=liveResult.items;
+    // When Stop Monitoring fails, the station's Estimated Timetable carries the
+    // same real-time calls. Only when that is missing too is there no real-time
+    // source left, and the board says so.
+    let locationEt=null, locationEtTried=false;
+    const loadLocationEt=async()=>{
+      if(!locationEtTried) { locationEtTried=true; try { locationEt=await getLocationEt(locationCode); } catch {} }
+      return locationEt;
+    };
+    let smItems=smResult.items, smTime=smResult.time;
+    if(smResult.failed) {
+      const et=await loadLocationEt();
+      if(et) { smItems=queryDataset(et,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType); smTime=et.source_time || null; }
+    }
+    const realtimeUnavailable=smResult.failed && liveResult.failed && !locationEt;
+    const liveItems=liveResult.items;
     if(graphResult.items.length || smItems.length || liveItems.length) {
       const merged=applyGraphCancellations(mergeLiveItems(graphResult.items,smItems,liveItems),graphResult,date,locationCode);
       const awaitingConfirmation=merged.some(item=>!item.actual_time && item.time && (Number(item.day_offset)<0 || item.time<fromTime) &&
         !['passert','ankommet','innstilt'].some(value=>String(item.status || '').toLowerCase().includes(value)));
-      let locationEt=null;
-      if(awaitingConfirmation) { try { locationEt=await getLocationEt(locationCode); } catch {} }
+      if(awaitingConfirmation) await loadLocationEt();
       const knownJourneys=[...(locationEt?.journeys || []),...(liveResult.live?.journeys || [])];
       const items=filterLiveItems(applyDownstreamConfirmations(merged,knownJourneys,locationCode),fromTime,toTime,!strictStart).sort(compareItems);
-      return {...base,items,operational_notices:graphResult.operational_notices,source_time:smResult.time || liveResult.time,mode:'live',
+      return {...base,items,operational_notices:graphResult.operational_notices,source_time:smTime || liveResult.time,mode:'live',
         ...sourceStatus(graphResult,realtimeUnavailable)};
     }
-    let et=null;
-    try { et=await getLocationEt(locationCode); } catch {}
+    const et=await loadLocationEt();
     const items=et?filterLiveItems(applyGraphCancellations(queryDataset(et,locationCode,date,fromTime,toTime,!strictStart,eventType),graphResult,date,locationCode),fromTime,toTime,!strictStart):[];
     return {...base,items,operational_notices:graphResult.operational_notices,source_time:et?.source_time || null,mode:'live',
-      ...sourceStatus(graphResult,realtimeUnavailable && !et)};
+      ...sourceStatus(graphResult,smResult.failed && liveResult.failed && !et)};
   }
   const graphResult=await getGraphItems(locationCode,date,fromTime,toTime,eventType,today);
   if(date===addDays(today,1)) {
