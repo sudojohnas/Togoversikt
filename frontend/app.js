@@ -740,6 +740,27 @@ $('date').value = localDate(new Date());
 $('from').value = localTime(new Date());
 $('to').value = '23:59';
 syncPickerButtons();
+// On mobile a swipe inside a dialog with nothing to scroll (a train with
+// one or two stops) scrolls the page behind it. Pin the page in place while
+// any dialog is open and put it back where it was when the last one closes.
+let lockedScrollY = null;
+function syncPageScrollLock() {
+  const open = Boolean(document.querySelector('dialog[open]'));
+  if (open && lockedScrollY === null) {
+    lockedScrollY = window.scrollY;
+    document.body.style.top = `-${lockedScrollY}px`;
+    document.body.classList.add('scroll-locked');
+  } else if (!open && lockedScrollY !== null) {
+    const y = lockedScrollY;
+    lockedScrollY = null;
+    document.body.classList.remove('scroll-locked');
+    document.body.style.top = '';
+    window.scrollTo({top: y, left: 0, behavior: 'instant'});
+  }
+}
+const dialogObserver = new MutationObserver(syncPageScrollLock);
+for (const dialog of document.querySelectorAll('dialog')) dialogObserver.observe(dialog, {attributes: true, attributeFilter: ['open']});
+
 $('close-detail').addEventListener('click', () => $('detail').close());
 $('detail').addEventListener('click', e => { if (e.target === $('detail')) $('detail').close(); });
 

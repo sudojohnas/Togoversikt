@@ -185,6 +185,28 @@ test('åpner togdetaljer og lukker dem igjen', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('siden bak togdetaljene står stille når man sveiper i dialogen', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 420}});
+  const maxScroll = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  assert.ok(maxScroll > 150, 'siden må kunne rulles for at testen skal gi mening');
+  const row = page.locator('#rows .train-row', {hasText: '823'});
+  await row.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  await row.click();
+  await page.waitForSelector('#detail[open] .detail-head');
+  assert.equal(await page.evaluate(() => document.body.classList.contains('scroll-locked')), true);
+  const box = await page.locator('#detail').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + 20);
+  await page.mouse.wheel(0, 600);
+  await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.body.style.top), `-${before}px`);
+  await page.click('#close-detail');
+  assert.equal(await page.evaluate(() => document.body.classList.contains('scroll-locked')), false);
+  assert.equal(await page.evaluate(() => scrollY), before);
+  assert.deepEqual(errors, []);
+});
+
 test('filteret skjuler valgte spor', async t => {
   const {page} = await openBoard(t);
   await page.click('#filter-open');
