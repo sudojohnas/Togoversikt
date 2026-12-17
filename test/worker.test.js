@@ -37,7 +37,7 @@ test('returns the configured graph lines without parsing PDFs', async () => {
   assert.deepEqual((await gjovikTrain.json()).matched_lines,[3]);
 });
 
-test('the scheduled job spreads graph checks over minutes and stays under the subrequest limit', async () => {
+test('the scheduled job checks every graph part of today and tomorrow every third minute', async () => {
   const originalFetch=globalThis.fetch;
   const fetches=[];
   let storeOps=0, changed=false;
@@ -57,35 +57,37 @@ test('the scheduled job spreads graph checks over minutes and stays under the su
     const pending=[];
     await worker.scheduled({scheduledTime:Date.parse(iso)},{ROUTE_GRAPHS:store},{waitUntil(promise){pending.push(promise);}});
     await Promise.all(pending);
-    return {heads:fetches.filter(call=>call.method==='HEAD').length,gets:fetches.filter(call=>call.method==='GET').length,
-      subrequests:fetches.length+storeOps};
+    const heads=fetches.filter(call=>call.method==='HEAD');
+    return {heads:heads.length,dates:[...new Set(heads.map(call=>new URL(call.url).searchParams.get('dateInput')))],
+      gets:fetches.filter(call=>call.method==='GET').length,storeOps,subrequests:fetches.length+storeOps};
   };
   try {
-    // Kvarterets første fire minutter: dagens grafer, ti deler hver gang.
-    for(const minute of ['00','01','02','03']) {
+    // Hvert tredje minutt: alle 40 delene for i dag, med én HEAD per graf
+    // (de 12 delene av linje 6 deler én PDF).
+    for(const minute of ['00','03','27']) {
       const result=await run(`2026-10-08T02:${minute}:00+02:00`);
-      assert.equal(result.heads,10);
-      assert.ok(result.subrequests<=50,`for mange delforespørsler: ${result.subrequests}`);
+      assert.equal(result.heads,25);
+      assert.deepEqual(result.dates,['2026-10-08']);
+      // 40 KV-lesinger og to skrivinger (markør og eventuell feil) er godt
+      // under grensen på 1000 KV-operasjoner per kjøring.
+      assert.ok(result.storeOps<=42,`for mange KV-operasjoner: ${result.storeOps}`);
     }
-    // Minutt 4–7 i hvert kvarter: morgendagens grafer.
-    assert.equal((await run('2026-10-08T02:04:00+02:00')).heads,10);
-    assert.equal((await run('2026-10-08T02:19:00+02:00')).heads,10);
-    // Minutt 10–13: én gruppe til, med to ekstra KV-lesinger for å velge dato.
-    const catchUp=await run('2026-10-08T02:25:00+02:00');
-    assert.equal(catchUp.heads,10);
-    assert.ok(catchUp.subrequests<=50,`for mange delforespørsler: ${catchUp.subrequests}`);
-    // Minutt 14: ingenting.
-    assert.deepEqual(await run('2026-10-08T02:29:00+02:00'),{heads:0,gets:0,subrequests:0});
+    // Minuttet etter: morgendagens grafer.
+    for(const minute of ['01','04','58']) assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,['2026-10-09']);
+    // Minutt 2, 17, 32 og 47: overmorgen, så den er klar ved midnatt.
+    for(const minute of ['02','17','32','47']) assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,['2026-10-10']);
+    // Andre minutter med rest 2: ingenting.
+    assert.deepEqual(await run('2026-10-08T02:11:00+02:00'),{heads:0,dates:[],gets:0,storeOps:0,subrequests:0});
     // Minutt 8 i hvert kvarter: togkart-arkivet.
     const archive=await run('2026-10-08T02:23:00+02:00');
     assert.equal(archive.heads,0);
     assert.equal(archive.gets,1);
-    // Verste tilfelle: alle delene i en gruppe er endret. Bare én PDF lastes ned
-    // og tolkes per kjøring; resten utsettes.
+    // Verste tilfelle uten tolkebindingen: alle delene er endret. Bare noen
+    // få PDF-er lastes ned og tolkes i selve kjøringen; resten utsettes.
     changed=true;
     const worst=await run('2026-10-08T02:30:00+02:00');
-    assert.ok(worst.subrequests<=50,`for mange delforespørsler i verste tilfelle: ${worst.subrequests}`);
-    assert.equal(worst.gets,1);
+    assert.equal(worst.gets,4);
+    assert.ok(worst.subrequests<200,`for mange delforespørsler i verste tilfelle: ${worst.subrequests}`);
   } finally {
     globalThis.fetch=originalFetch;
   }
@@ -301,56 +303,7 @@ test('the bundle serves an old parse rather than none when no check is recent', 
   assert.deepEqual(data.stale,[{line:7,part:2,parts:2}]);
 });
 
-test('the scheduled job uses its idle minutes for today when parts are pending, otherwise tomorrow or the day after', async () => {
-  const originalFetch=globalThis.fetch;
-  const heads=[];
-  globalThis.fetch=async (url,options)=>{
-    if(options?.method==='HEAD') heads.push(String(url));
-    return String(url).includes('getongoing') ? Response.json({Fares:[]}) : new Response(null,{status:200,headers:{ETag:'"same"'}});
-  };
-  const writes=[];
-  let pending=null;
-  const store={
-    async get(key){
-      if(key.startsWith('daily-graph:')) return {possible_work_trains:[],operational_sections:[],checked_at:'2026-10-08T01:59:59+02:00',remote_version:'etag:"same"'};
-      if(key.startsWith('graph-check:')) return {checked_at:'2026-10-08T00:15:00.000Z'};
-      if(key.startsWith('graph-check-failed:') && key.endsWith(':2026-10-08:1')) return pending;
-      return null;
-    },
-    async put(key,value){ writes.push({key,value}); },
-    async list(){ return {keys:[],list_complete:true}; },
-  };
-  const run=async(at='2026-10-08T00:26:00Z')=>{
-    heads.length=0;
-    const waits=[];
-    await worker.scheduled({scheduledTime:Date.parse(at)},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
-    await Promise.all(waits);
-    return heads;
-  };
-  try {
-    // Dagens gruppe er à jour: bruk minuttet på grafene for i overmorgen
-    // annethvert kvarter, så de er klare ved midnatt, ellers på morgendagens.
-    let checked=await run();
-    assert.equal(checked.length,10);
-    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-10')));
-    checked=await run('2026-10-08T00:41:00Z');
-    assert.equal(checked.length,10);
-    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-09')));
-    // Dagens gruppe har deler som ble utsatt i siste runde: ta dem først.
-    pending={at:'2026-10-08T00:15:00.000Z',failed:['6:12']};
-    checked=await run();
-    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-08')));
-    // En utsettelse fra før siste fullførte runde gjelder ikke lenger.
-    pending={at:'2026-10-08T00:00:00.000Z',failed:['6:12']};
-    checked=await run();
-    assert.ok(checked.every(url=>url.includes('dateInput=2026-10-10')));
-    assert.equal(writes.length,0);
-  } finally {
-    globalThis.fetch=originalFetch;
-  }
-});
-
-test('the scheduled job keeps KV writes within the free daily limit', async () => {
+test('the scheduled job writes one check marker per round and nothing else without changes', async () => {
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>String(url).includes('getongoing')
     ? Response.json({Fares:[]})
@@ -370,14 +323,19 @@ test('the scheduled job keeps KV writes within the free daily limit', async () =
       await Promise.all(pending);
     }
     const markers=writes.filter(write=>write.key.startsWith('graph-check:'));
-    // Én markør per runde for i dag (fire), og én i timen for i morgen, stemplet med rundens start.
-    assert.equal(markers.length,5);
+    // Én markør per runde: 20 for i dag, 20 for i morgen og fire for i
+    // overmorgen, hver stemplet med minuttet runden startet.
+    assert.equal(markers.length,44);
+    assert.equal(markers.filter(write=>write.key.endsWith(':2026-10-08')).length,20);
+    assert.equal(markers.filter(write=>write.key.endsWith(':2026-10-09')).length,20);
+    assert.equal(markers.filter(write=>write.key.endsWith(':2026-10-10')).length,4);
     assert.ok(markers.every(write=>JSON.parse(write.value).checked_at.endsWith(':00.000Z')));
     assert.equal(JSON.parse(markers[0].value).checked_at,'2026-10-08T00:00:00.000Z');
     assert.equal(writes.filter(write=>write.key.startsWith('graph-check-failed:')).length,0);
     assert.equal(writes.filter(write=>write.key==='cron-status:last-archive').length,1);
-    // Uten endringer: under 15 skrivinger i timen, altså under 360 i døgnet.
-    assert.ok(writes.length<15,`for mange KV-skrivinger i timen: ${writes.length}`);
+    // Ellers bare togkart-arkivet: to datoer fire ganger i timen.
+    assert.equal(writes.filter(write=>write.key.startsWith('togkart-archive:')).length,8);
+    assert.equal(writes.length,53);
   } finally {
     globalThis.fetch=originalFetch;
   }
@@ -421,14 +379,15 @@ test('the scheduled job records which graph parts wait for parsing', async () =>
   };
   try {
     const waits=[];
-    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:01:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
+    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:00:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
     await Promise.all(waits);
-    const failure=writes.get('graph-check-failed:v9:2026-10-08:1');
-    // Den første endrede delen lastes ned (og feiler her fordi svaret ikke er en
-    // PDF); resten venter på en senere kjøring.
-    assert.equal(failure.failed.length,10);
-    assert.equal(failure.pending.length,9);
-    assert.ok(!failure.pending.includes(failure.failed[0]));
+    const failure=writes.get('graph-check-failed:v9:2026-10-08');
+    // Uten tolkebindingen lastes noen få endrede deler ned (og feiler her fordi
+    // svaret ikke er en PDF); resten venter på en senere kjøring.
+    assert.equal(failure.at,'2026-10-08T00:00:00.000Z');
+    assert.equal(failure.failed.length,40);
+    assert.equal(failure.pending.length,36);
+    assert.deepEqual(writes.get('graph-check:v9:2026-10-08'),{checked_at:'2026-10-08T00:00:00.000Z'});
   } finally {
     globalThis.fetch=originalFetch;
   }
@@ -450,22 +409,21 @@ test('the scheduled job parses every changed graph part in parallel through the 
   }};
   const run=async()=>{
     const waits=[];
-    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:01:00Z')},{ROUTE_GRAPHS:store,GRAPH_PARSER:parser},{waitUntil(promise){waits.push(promise);}});
+    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:00:00Z')},{ROUTE_GRAPHS:store,GRAPH_PARSER:parser},{waitUntil(promise){waits.push(promise);}});
     await Promise.all(waits);
   };
   try {
     await run();
-    // Ingen tolking i selve cron-kallet: alle ti endrede deler sendes videre.
-    assert.equal(calls.length,10);
+    // Ingen tolking i selve cron-kallet: alle 40 endrede deler sendes videre.
+    assert.equal(calls.length,40);
     assert.ok(calls.every(url=>url.hostname==='graph-parser.internal' && url.pathname==='/parse' && url.searchParams.get('date')==='2026-10-08'));
-    assert.equal(writes.has('graph-check-failed:v9:2026-10-08:1'),false);
+    assert.equal(writes.has('graph-check-failed:v9:2026-10-08'),false);
     // En del som ikke ble tolket nå, venter på neste runde.
-    // Gruppe 2 er linje 6 del 6–12, linje 7 og linje 8.
     calls.length=0; writes.clear();
     failLine=8;
     await run();
-    assert.equal(calls.length,10);
-    assert.deepEqual(writes.get('graph-check-failed:v9:2026-10-08:1'),{at:'2026-10-08T00:00:00.000Z',failed:['8:1'],pending:['8:1']});
+    assert.equal(calls.length,40);
+    assert.deepEqual(writes.get('graph-check-failed:v9:2026-10-08'),{at:'2026-10-08T00:00:00.000Z',failed:['8:1'],pending:['8:1']});
   } finally {
     globalThis.fetch=originalFetch;
   }
@@ -503,9 +461,10 @@ test('the scheduled job does not alert when the graphs for the day after tomorro
   const store={async get(){ return null; },async put(key){ writes.push(key); }};
   try {
     const waits=[];
-    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:26:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
+    await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:32:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
     await Promise.all(waits);
-    assert.deepEqual(writes,[]);
+    // Rundens markør og feilnøkkel lagres, men ingen feilstatus eller varsel.
+    assert.deepEqual(writes.sort(),['graph-check-failed:v9:2026-10-10','graph-check:v9:2026-10-10']);
   } finally {
     globalThis.fetch=originalFetch;
   }
