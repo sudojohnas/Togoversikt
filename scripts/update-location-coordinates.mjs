@@ -1,94 +1,110 @@
-// Rebuild the checked-in WGS84 coordinates from Bane NOR's public Banekart.
-// Optional first argument: a directory containing stations.json, km.json and tracks.json.
+// Fill in WGS84 coordinates for railway stations from Entur's national stop
+// register (NSR), through the Journey Planner API.
+//
+//   node scripts/update-location-coordinates.mjs            add stations that lack coordinates
+//   node scripts/update-location-coordinates.mjs --refresh  also replace existing station coordinates
+//   node scripts/update-location-coordinates.mjs --dry-run  only report, write nothing
+//
+// Bane NOR's Banekart, the earlier source, moved to a new map solution in
+// December 2026 and no longer serves its data. Block posts are not stops and
+// are not in NSR; their coordinates, calculated earlier along the track from
+// src/blockpost-chainages.json, are kept as they are.
 import { readFile, writeFile } from 'node:fs/promises';
-import LOCATIONS from '../public/locations.json' with { type:'json' };
-import BLOCKPOSTS from '../src/blockpost-chainages.json' with { type:'json' };
-const site='https://banekart.banenor.no/Geocortex/Essentials/REST/sites/Innsynslsning_413_Prod/map';
-async function json(url) {
-  const response=await fetch(url,{signal:AbortSignal.timeout(60000)});
-  if(!response.ok) throw new Error(`Kartdata: HTTP ${response.status}`);
-  const data=await response.json();
-  if(data.error) throw new Error(data.error.message);
-  return data;
-}
-async function sourceData() {
-  if(process.argv[2]) {
-    return Promise.all(['stations','km','tracks'].map(async name=>JSON.parse(await readFile(`${process.argv[2]}/${name}.json`,'utf8'))));
-  }
-  const service=(await json(`${site}?f=json`)).mapServices.find(item=>item.id==='43');
-  const connection=Object.fromEntries(service.connectionString.split(';').map(item=>{
-    const split=item.indexOf('='); return [item.slice(0,split),item.slice(split+1)];
-  }));
-  async function layer(number) {
-    const features=[];
-    for(;;) {
-      const query=new URLSearchParams({f:'json',where:'1=1',outFields:'*',outSR:'4326',
-        returnGeometry:'true',token:connection.token || '',resultOffset:String(features.length),resultRecordCount:'1000'});
-      const data=await json(`${connection.url}/${number}/query?${query}`);
-      if(!Array.isArray(data.features) || !data.features.length) throw new Error('Tomt kartlag');
-      features.push(...data.features);
-      if(!data.exceededTransferLimit) return features;
+
+const ENDPOINT='https://api.entur.io/journey-planner/v3/graphql';
+// Entur asks every client to identify itself.
+const CLIENT_NAME=process.env.ENTUR_CLIENT_NAME || 'johnas-togoversikt';
+const COORDINATES_FILE='src/location-coordinates.json';
+// Norway and the Swedish stations served by trains to and from Norway. Entur
+// answers 502 for very large boxes, so the area is read in tiles.
+const AREA={minLat:55,maxLat:71.5,minLon:4,maxLon:25}, TILE={lat:1,lon:2};
+// Names that differ between the location list and NSR. Code -> NSR stop place.
+const NSR_IDS={};
+
+const args=new Set(process.argv.slice(2));
+const refresh=args.has('--refresh'), dryRun=args.has('--dry-run');
+
+async function railStopsInTile(minLat,minLon) {
+  const query=`{ stopPlacesByBbox(minimumLatitude:${minLat},minimumLongitude:${minLon},maximumLatitude:${minLat+TILE.lat},maximumLongitude:${minLon+TILE.lon},multiModalMode:child) { id name latitude longitude transportMode } }`;
+  let lastError;
+  for(let attempt=0;attempt<3;attempt++) {
+    try {
+      const response=await fetch(ENDPOINT,{method:'POST',signal:AbortSignal.timeout(60000),
+        headers:{'Content-Type':'application/json','ET-Client-Name':CLIENT_NAME},body:JSON.stringify({query})});
+      if(!response.ok) throw new Error(`Entur svarte HTTP ${response.status}`);
+      const data=await response.json();
+      if(data.errors?.length) throw new Error(data.errors[0].message);
+      return (data.data?.stopPlacesByBbox || []).filter(stop=>(stop.transportMode || []).includes('rail'));
+    } catch(error) {
+      lastError=error;
+      await new Promise(resolve=>setTimeout(resolve,2000*(attempt+1)));
     }
   }
-  return Promise.all([layer(3),layer(7),layer(13)]);
+  throw new Error(`Entur-ruten ${minLat},${minLon}: ${lastError.message}`);
 }
-const [stations,kilometres,tracks]=await sourceData();
-const normalName=name=>String(name).toLocaleLowerCase('no').replace(/[^a-zæøå0-9]/gu,'');
-const output={};
-for(const location of LOCATIONS) {
+
+async function railStops() {
+  const stops=new Map();
+  for(let lat=AREA.minLat;lat<AREA.maxLat;lat+=TILE.lat) {
+    for(let lon=AREA.minLon;lon<AREA.maxLon;lon+=TILE.lon) {
+      for(const stop of await railStopsInTile(lat,lon)) stops.set(stop.id,stop);
+    }
+  }
+  return [...stops.values()];
+}
+
+// «Horten stasjon» and «Horten», «Göteborg Centralstation» and «Göteborg C».
+function normalName(name) {
+  return String(name).toLocaleLowerCase('no')
+    .replace(/\s+(stasjon|station|holdeplass)$/u,'')
+    .replace(/centralstation$/u,'c')
+    .replace(/[^a-zæøåäö0-9]/gu,'');
+}
+
+function distanceKm(a,b) {
+  return Math.hypot((a[0]-b[0])*111.2,(a[1]-b[1])*111.2*Math.cos(a[0]*Math.PI/180));
+}
+
+const locations=JSON.parse(await readFile('public/locations.json','utf8'));
+const blockposts=JSON.parse(await readFile('src/blockpost-chainages.json','utf8'));
+const existing=JSON.parse(await readFile(COORDINATES_FILE,'utf8'));
+const stops=await railStops();
+if(stops.length<300) throw new Error(`Fant bare ${stops.length} jernbanestopp hos Entur; avbryter`);
+
+const byName=new Map(), byId=new Map(stops.map(stop=>[stop.id,stop]));
+for(const stop of stops) {
+  const key=normalName(stop.name);
+  byName.set(key,[...(byName.get(key) || []),stop]);
+}
+
+const codes=new Set(locations.map(location=>location.code));
+const output={}, added=[], moved=[], unmatched=[], ambiguous=[];
+// Keep what is there for codes still in the list; drop codes that were removed.
+for(const [code,value] of Object.entries(existing)) if(codes.has(code)) output[code]=value;
+for(const location of locations) {
   if(location.kind==='Blokkpost') continue;
-  const matches=stations.filter(station=>normalName(station.attributes.navn)===normalName(location.name));
-  if(matches.length===1) output[location.code]=[matches[0].geometry.y,matches[0].geometry.x];
-}
-// Locate each kilometre marker on the track, then interpolate along that track.
-// Straight interpolation between markers would cut across curves and tunnels.
-const distance=(a,b)=>Math.hypot((b[0]-a[0])*Math.cos((a[1]+b[1])*Math.PI/360),b[1]-a[1])*111195;
-function pathData(points) {
-  const cumulative=[0];
-  for(let i=1;i<points.length;i++) cumulative.push(cumulative[i-1]+distance(points[i-1],points[i]));
-  function project(point) {
-    let best={error:Infinity};
-    const scale=Math.cos(point[1]*Math.PI/180);
-    for(let i=1;i<points.length;i++) {
-      const a=points[i-1],b=points[i],dx=(b[0]-a[0])*scale,dy=b[1]-a[1];
-      const denominator=dx*dx+dy*dy;
-      const fraction=denominator ? Math.max(0,Math.min(1,((point[0]-a[0])*scale*dx+(point[1]-a[1])*dy)/denominator)) : 0;
-      const candidate=[a[0]+fraction*(b[0]-a[0]),a[1]+fraction*(b[1]-a[1])];
-      const error=distance(point,candidate);
-      if(error<best.error) best={error,position:cumulative[i-1]+fraction*(cumulative[i]-cumulative[i-1])};
-    }
-    return best;
+  const matches=NSR_IDS[location.code] ? [byId.get(NSR_IDS[location.code])].filter(Boolean) : byName.get(normalName(location.name)) || [];
+  if(matches.length>1) { ambiguous.push(`${location.code} ${location.name}`); continue; }
+  if(!matches.length) { if(!output[location.code]) unmatched.push(`${location.code} ${location.name}`); continue; }
+  const point=[Number(matches[0].latitude.toFixed(7)),Number(matches[0].longitude.toFixed(7))];
+  const before=output[location.code];
+  if(!before) { output[location.code]=point; added.push(`${location.code} ${location.name}`); }
+  else if(refresh) {
+    const km=distanceKm(before,point);
+    if(km>0.5) moved.push(`${location.code} ${location.name}: ${km.toFixed(1)} km`);
+    output[location.code]=point;
   }
-  function at(position) {
-    const i=cumulative.findIndex((value,index)=>index>0 && value>=position);
-    if(i<0) return points.at(-1);
-    const fraction=(position-cumulative[i-1])/(cumulative[i]-cumulative[i-1] || 1);
-    return points[i-1].map((value,axis)=>value+fraction*(points[i][axis]-value));
-  }
-  return {project,at};
 }
-const paths=new Map();
-for(const [code,blockpost] of Object.entries(BLOCKPOSTS)) {
-  if(!LOCATIONS.some(location=>location.code===code)) throw new Error(`Ukjent stedskode: ${code}`);
-  const markers=kilometres.filter(item=>item.attributes.banekortnavn===blockpost.track)
-    .sort((a,b)=>a.attributes.sporkilometer-b.attributes.sporkilometer);
-  const lower=markers.findLast(item=>item.attributes.sporkilometer<=blockpost.km);
-  const upper=markers.find(item=>item.attributes.sporkilometer>=blockpost.km);
-  if(!lower || !upper || upper.attributes.sporkilometer-lower.attributes.sporkilometer>1.1) throw new Error(`Mangler kilometerdata: ${code}`);
-  if(!paths.has(blockpost.track)) paths.set(blockpost.track,tracks.filter(item=>item.attributes.banekortnavn===blockpost.track)
-    .flatMap(item=>item.geometry.paths).map(pathData));
-  const a=[lower.geometry.x,lower.geometry.y],b=[upper.geometry.x,upper.geometry.y];
-  const candidates=paths.get(blockpost.track).map(path=>({path,a:path.project(a),b:path.project(b)}))
-    .sort((left,right)=>left.a.error+left.b.error-right.a.error-right.b.error);
-  const chosen=candidates[0];
-  if(!chosen || chosen.a.error>150 || chosen.b.error>150) throw new Error(`Kilometerpunkt utenfor banen: ${code}`);
-  const range=upper.attributes.sporkilometer-lower.attributes.sporkilometer;
-  const fraction=range ? (blockpost.km-lower.attributes.sporkilometer)/range : 0;
-  const [lon,lat]=chosen.path.at(chosen.a.position+fraction*(chosen.b.position-chosen.a.position));
-  output[code]=[lat,lon];
+const blockpostsWithout=Object.keys(blockposts).filter(code=>codes.has(code) && !output[code]);
+
+const sorted=Object.fromEntries(Object.entries(output).sort(([a],[b])=>a.localeCompare(b,'no')));
+console.log(`${stops.length} jernbanestopp fra Entur. ${Object.keys(sorted).length} steder med koordinater.`);
+if(added.length) console.log(`Nye koordinater (${added.length}): ${added.join(', ')}`);
+if(moved.length) console.log(`Flyttet mer enn 500 m, kontroller (${moved.length}): ${moved.join(', ')}`);
+if(ambiguous.length) console.log(`Flere treff hos Entur, legg inn i NSR_IDS (${ambiguous.length}): ${ambiguous.join(', ')}`);
+if(blockpostsWithout.length) console.log(`Blokkposter uten koordinater (${blockpostsWithout.length}): ${blockpostsWithout.join(', ')}`);
+console.log(`Stasjoner og stoppesteder uten treff hos Entur: ${unmatched.length}`);
+if(!dryRun) {
+  await writeFile(COORDINATES_FILE,`${JSON.stringify(sorted,null,2)}\n`);
+  console.log(`Lagret ${COORDINATES_FILE}.`);
 }
-if(!output.MVB || Object.keys(output).length<500) throw new Error('Ufullstendig koordinatgrunnlag');
-const sorted=Object.fromEntries(Object.entries(output).sort(([a],[b])=>a.localeCompare(b,'no'))
-  .map(([code,values])=>[code,values.map(value=>Number(value.toFixed(7)))]));
-await writeFile('src/location-coordinates.json',`${JSON.stringify(sorted,null,2)}\n`);
-console.log(`Lagret ${Object.keys(output).length} jernbanesteder, inkludert ${Object.keys(BLOCKPOSTS).length} blokkposter.`);
