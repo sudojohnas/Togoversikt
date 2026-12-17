@@ -75,15 +75,17 @@ printf '%s' 'https://ntfy.sh/topic' | npx wrangler secret put NTFY_TOPIC_URL
   Gul og lysebrun strek markerer innstilling per stopp, blå strek Bane NORs egne tog.
 - Min posisjon: sammenligner avstand til kartfestede jernbanesteder fra Bane NOR
   og eksakte stasjonsnavn fra Entur Geocoder. Blokkposter er med i samme søk.
-- `src/location-coordinates.json` inneholder WGS84-koordinater fra Banekarts
-  Banenettverk (stasjonslag 3, kilometerpunktlag 7 og sporgeometri i lag 13).
-  Blokkpostenes kilometer og banetilhørighet ligger i `src/blockpost-chainages.json`,
-  med kildefil fra [Bane NORs grafiske togruter R26](https://www.banenor.no/for-deg-i-bransjen/togselskap/kapasitetsfordeling/grafiske-togruter/).
-  Koordinatene beregnes langs sporet mellom de to nærmeste kilometerpunktene.
-  Ved parallelle baner må banetilhørighet kontrolleres før nye punkter legges til.
-  Kjør `node scripts/update-location-coordinates.mjs` for å oppdatere kartgrunnlaget.
-  Steder uten dokumenterte koordinater beholdes i tekstsøket. Entur supplerer
-  passasjerstasjoner og kan falle ut uten å stoppe det lokale posisjonssøket.
+- `src/location-coordinates.json` inneholder WGS84-koordinater. Stasjoner og
+  stoppesteder hentes fra Enturs nasjonale stoppestedsregister (NSR) gjennom
+  Journey Planner-API-et, matchet på navn. Blokkpostene finnes ikke i NSR; de ble
+  beregnet langs sporet fra Banekart ut fra kilometer og banetilhørighet i
+  `src/blockpost-chainages.json`, med kildefil fra [Bane NORs grafiske togruter R26](https://www.banenor.no/for-deg-i-bransjen/togselskap/kapasitetsfordeling/grafiske-togruter/),
+  og beholdes som de er. Banekart leverer ikke lenger data etter at Bane NOR byttet kartløsning.
+  Kjør `node scripts/update-location-coordinates.mjs` for å legge til stasjoner
+  som mangler koordinater (`--refresh` erstatter også eksisterende, `--dry-run`
+  skriver ingenting). Navn som ikke matcher, legges inn i `NSR_IDS` i skriptet.
+  Steder uten dokumenterte koordinater beholdes i tekstsøket. Entur Geocoder
+  supplerer passasjerstasjoner og kan falle ut uten å stoppe det lokale posisjonssøket.
 
 Ved feil: kontroller `/health`, Workers Logs/Issues, siste deploy og ntfy. Alle
 datakilder behandles som informative; løsningen er ikke sikkerhetskritisk.
