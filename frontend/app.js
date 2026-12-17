@@ -24,22 +24,6 @@ const hiddenCategories = new Set();
 const hiddenTracks = new Set();
 let lastOperationalNotices = [];
 
-// Prototype: bred visning basert på mobilkortene. Velges med ?visning=a|b|c.
-//  a: kortliste med ekstra kolonner, b: ankomst og avgang side om side,
-//  c: kortliste med fast rutepanel til høyre.
-const requestedLayout = new URLSearchParams(window.location.search).get('visning');
-const wideLayout = ['a','b','c'].includes(requestedLayout) ? requestedLayout : '';
-if (wideLayout) document.documentElement.dataset.layout = wideLayout;
-//  d: dagens tabell, men med hvite rader, spor til høyre og ankomst/avgang i egen kolonne.
-//  e: ren tabell med fem kolonner, f: som e, men ankomst og avgang for samme tog på én rad.
-const tableLayout = ['d','e','f'].includes(requestedLayout) ? requestedLayout : '';
-if (tableLayout) document.documentElement.dataset.tableLayout = tableLayout;
-if (tableLayout === 'd') {
-  document.querySelector('#table-panel thead').innerHTML = '<tr><th id="time-heading" class="c-time">Tid</th><th class="c-event">Ank./avg.</th><th class="c-train">Tog</th><th class="c-type">Type</th><th class="c-operator">Operatør</th><th class="c-route">Retning</th><th class="c-status">Status</th><th class="c-track">Spor</th></tr>';
-}
-const sidePanelQuery = window.matchMedia?.('(min-width: 1100px)');
-let selectedTrainKey = null;
-
 const noticeDateFmt = new Intl.DateTimeFormat('nb-NO', {
   timeZone:'Europe/Oslo', weekday:'short', day:'numeric', month:'short',
 });
@@ -185,41 +169,6 @@ async function updateSuggestions() {
   activeSuggestion = -1;
   drawSuggestions();
 }
-function timeCell(x) {
-  const delayed = String(x.status || '').toLowerCase().includes('forsinket');
-  const eventType = x.event_type === 'arrival' ? 'arrival' : 'departure';
-  const event = boardMode === 'both' ? `<small class="event-kind ${eventType}">${eventType === 'arrival' ? 'Ankomst' : 'Avgang'}</small>` : '';
-  if (String(x.status || '').includes('Innstilt')) return `<span class="main-time cancelled-time">${esc(x.planned_time || x.time)}</span>${event}`;
-  const sub = delayed && x.planned_time ? `<small>Planlagt ${esc(x.planned_time)}</small>` : '';
-  return `<span class="main-time">${esc(x.time)}</span>${event}${sub}`;
-}
-
-function statusCell(x) {
-  const s = String(x.status || '');
-  const passing = x.passing ? '<span class="desktop-passing">Passerende</span>' : '';
-  const fetched = new Date(x.graph_checked_at || '');
-  const fetchedLabel = Number.isNaN(fetched.getTime()) ? ''
-    : `kl. ${localTime(fetched)} ${localDate(fetched) === localDate(new Date()) ? 'i dag' : osloShortDateFmt.format(fetched)}`;
-  if (s.includes('Innstilt') && shouldApplyGraphCancellationDetail(x)) {
-    return `<strong>Innstilt</strong><small>Funnet innstilt i rutegraf${fetchedLabel ? ` · ${esc(fetchedLabel)}` : ''}</small>`;
-  }
-  if (x.graph_only) {
-    return `${passing}<strong class="neutral-status">Hentet fra rutegraf</strong><small>${fetchedLabel ? `${esc(fetchedLabel)} · ` : ''}Ingen sanntidsdata</small>`;
-  }
-  const graph = x.graph_fallback ? '<small>Hentet fra rutegraf</small>' : '';
-  if (s.includes('Innstilt')) return `${passing}<strong>Innstilt</strong>`;
-  if (s.includes('Forsinket')) {
-    const match = s.match(/\+(\d+) min/);
-    const delay = match ? `+${match[1]} min` : 'Forsinket';
-    return `${passing}<strong>${esc(delay)}</strong>`;
-  }
-  if (s.includes('Passert')) return `${passing}<strong>Passert</strong>`;
-  if (s.includes('Ankommet')) return `${passing}<strong>Ankommet</strong>`;
-  const label = s || 'I rute';
-  const forecast = forecastNote(x);
-  return `${passing}<strong${label !== 'I rute' ? ' class="neutral-status"' : ''}>${esc(label)}</strong>${forecast ? `<small>${esc(forecast)}</small>` : graph}`;
-}
-
 // Bane NORs prognose for tog som ikke har startet ennå (ikke en faktisk forsinkelse).
 function forecastNote(x) {
   const delay = Number(x.forecast_delay_minutes);
@@ -274,68 +223,50 @@ function mobileStatus(x) {
   return status(label, forecastNote(x) || (x.graph_fallback ? 'Fra rutegraf' : ''), label !== 'I rute');
 }
 
-// «om 8 min» for dagens tog som ikke har gått ennå.
-function countdownLabel(x) {
-  if (/Innstilt|Passert|Ankommet/.test(String(x.status || ''))) return '';
-  const now = new Date();
-  if ($('date').value !== localDate(now) || x.day_offset) return '';
-  const [h, m] = String(x.time || '').split(':').map(Number);
-  const [nh, nm] = localTime(now).split(':').map(Number);
-  if (![h, m, nh, nm].every(Number.isFinite)) return '';
-  const diff = h * 60 + m - (nh * 60 + nm);
-  if (diff < 0 || diff > 180) return '';
-  if (diff === 0) return 'Nå';
-  return diff < 60 ? `om ${diff} min` : `om ${Math.floor(diff / 60)} t ${diff % 60} min`;
+// Landskap og PC: tabell med samme innhold som mobilkortet. Når «Begge» er
+// valgt, står ankomst og avgang for samme tog på én rad. Mobilen viser fortsatt
+// ett kort per ankomst og avgang.
+const wideScreen = window.matchMedia?.('(min-width: 721px)');
+const pairedRows = () => boardMode === 'both' && Boolean(wideScreen?.matches);
+wideScreen?.addEventListener?.('change', () => {
+  if (!$('results').hidden && !$('table-panel').hidden && lastTrainItems.length) renderTrainRows();
+  else renderTableHead();
+});
+
+function renderTableHead() {
+  const times = pairedRows() ? '<th class="col-time">Ankomst</th><th class="col-time">Avgang</th>'
+    : `<th class="col-time">${boardMode === 'arrival' ? 'Ankomst' : 'Avgang'}</th>`;
+  document.querySelector('#table-panel thead').innerHTML = `<tr>${times}<th class="col-train">Tog</th><th class="col-status">Status</th><th class="col-track">Spor</th></tr>`;
 }
 
-function lastSeenLabel(x) {
-  return x.current_location && !x.graph_only ? `Sist registrert: ${x.current_location}` : '';
-}
-
-// Visning e og f: rolig tabell med samme innhold som mobilkortet.
-const cleanLayout = tableLayout === 'e' || tableLayout === 'f';
-const pairedRows = () => tableLayout === 'f' && boardMode === 'both';
-
-function renderCleanHead() {
-  const time = boardMode === 'arrival' ? 'Ankomst' : boardMode === 'departure' ? 'Avgang' : 'Tid';
-  const first = pairedRows() ? '<th class="k-time">Ankomst</th><th class="k-time">Avgang</th>'
-    : `<th id="time-heading" class="k-time">${time}</th>${boardMode === 'both' ? '<th class="k-event"></th>' : ''}`;
-  document.querySelector('#table-panel thead').innerHTML = `<tr>${first}<th class="k-train">Tog</th><th class="k-status">Status</th><th class="k-track">Spor</th></tr>`;
-}
-
-function cleanTime(x) {
-  if (!x) return '<span class="ct-none">–</span>';
+function tableTime(x) {
+  if (!x) return '<span class="tt-none" aria-label="Ingen">–</span>';
   const cancelled = String(x.status || '').includes('Innstilt');
   const delayed = String(x.status || '').includes('Forsinket');
   const time = cancelled ? (x.planned_time || x.time) : x.time;
   const planned = delayed && x.planned_time && x.planned_time !== x.time ? `<small>Planlagt ${esc(x.planned_time)}</small>` : '';
-  return `<span class="ct ${rowClass(x)}"><b>${esc(time)}</b>${planned}</span>`;
+  return `<span class="tt ${rowClass(x)}"><b>${esc(time)}</b>${planned}</span>`;
 }
 
-function cleanTrain(x) {
+function tableTrain(x) {
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const category = filterCategory(x);
-  const type = category && category !== 'Persontog' ? ` · ${esc(category)}` : '';
-  return `<div class="cr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="cr-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}${type}</div>${unconfirmedNote(x)}`;
+  const type = category !== 'Persontog' ? ` · ${esc(category)}` : '';
+  return `<div class="tr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="tr-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}${type}</div>${unconfirmedNote(x)}`;
 }
 
-function cleanRow(primary, key, timeCells) {
+function tableRow(primary, timeCells) {
   const platform = String(primary.platform || '').trim();
-  return `<tr class="train-row ${rowClass(primary)}${key === selectedTrainKey ? ' selected' : ''}" tabindex="0" data-id="${esc(key)}">
+  return `<tr class="train-row ${rowClass(primary)}" tabindex="0" data-id="${esc(trainItemKey(primary))}">
     ${timeCells}
-    <td class="k-train-cell">${cleanTrain(primary)}</td>
-    <td class="k-status-cell"><div class="mc-status">${mobileStatus({...primary, planned_time: ''})}</div></td>
-    <td class="d-track"><b>${esc(platform || '–')}</b>${primary.passing ? '<small>Passerer</small>' : ''}</td>
+    <td class="train-cell">${tableTrain(primary)}</td>
+    <td class="status-cell">${mobileStatus({...primary, planned_time: ''})}</td>
+    <td class="track-cell"><b>${esc(platform || '–')}</b>${primary.passing ? '<small>Passerer</small>' : ''}</td>
     ${mobileCard(primary)}
   </tr>`;
 }
 
-function cleanRowE(x, key) {
-  const event = boardMode === 'both' ? `<td class="k-event-cell">${x.event_type === 'arrival' ? 'Ankomst' : x.event_type === 'graph' ? 'Rutegraf' : 'Avgang'}</td>` : '';
-  return cleanRow(x, key, `<td class="k-time-cell">${cleanTime(x)}</td>${event}`);
-}
-
-// Slår sammen ankomst og avgang for samme tog og samme besøk til én rad.
+// Slår sammen ankomst og avgang for samme tog og samme besøk.
 function pairEvents(items) {
   const pairs = [], open = new Map();
   for (const x of items) {
@@ -348,34 +279,8 @@ function pairEvents(items) {
   return pairs;
 }
 
-function cleanRowF(pair) {
-  const primary = pair.dep || pair.arr;
-  const mainCard = pair.dep || pair.arr;
-  return cleanRow(primary, trainItemKey(mainCard), `<td class="k-time-cell">${cleanTime(pair.arr)}</td><td class="k-time-cell">${cleanTime(pair.dep)}</td>`);
-}
-
-// Visning d: tabellrad med egen kolonne for ankomst/avgang og spor helt til høyre.
-function tableRowD(x, key) {
-  const cancelled = String(x.status || '').includes('Innstilt');
-  const delayed = String(x.status || '').includes('Forsinket');
-  const time = cancelled ? (x.planned_time || x.time) : x.time;
-  const planned = delayed && x.planned_time && x.planned_time !== x.time ? `<small>Planlagt ${esc(x.planned_time)}</small>` : '';
-  const eventType = x.event_type === 'arrival' ? 'arrival' : x.event_type === 'graph' ? 'graph' : 'departure';
-  const eventLabel = eventType === 'arrival' ? 'Ankomst' : eventType === 'graph' ? 'Rutegraf' : 'Avgang';
-  const operator = String(x.operator || '').trim();
-  const platform = String(x.platform || '').trim();
-  const seen = lastSeenLabel(x);
-  return `<tr class="train-row ${rowClass(x)}${key === selectedTrainKey ? ' selected' : ''}" tabindex="0" data-id="${esc(key)}">
-    <td class="d-time"><span class="main-time">${esc(time)}</span>${planned}</td>
-    <td class="d-event"><span class="event-kind ${eventType}">${eventLabel}</span></td>
-    <td class="trainno train-cell">${esc(x.train_no)}${x.line && x.line !== '-' ? `<small>${esc(x.line)}</small>` : ''}</td>
-    <td class="type-text type-cell">${esc(filterCategory(x))}</td>
-    <td class="operator-cell">${esc(operator)}</td>
-    <td class="direction route-cell">${esc(x.origin)} <span>→</span> ${esc(x.destination)}${seen ? `<small class="d-seen">${esc(seen)}</small>` : ''}${unconfirmedNote(x)}</td>
-    <td class="status-text status-cell">${statusCell(x)}</td>
-    <td class="d-track"><b>${esc(platform || '–')}</b></td>
-    ${mobileCard(x)}
-  </tr>`;
+function pairRow(pair) {
+  return tableRow(pair.dep || pair.arr, `<td class="time-cell">${tableTime(pair.arr)}</td><td class="time-cell">${tableTime(pair.dep)}</td>`);
 }
 
 function mobileCard(x) {
@@ -384,14 +289,9 @@ function mobileCard(x) {
   const event = boardMode === 'both' ? `<small>${x.event_type === 'arrival' ? 'Ankomst' : 'Avgang'}</small>` : '';
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const platform = String(x.platform || '').trim();
-  const when = countdownLabel(x);
-  const seen = lastSeenLabel(x);
-  const eventType = x.event_type === 'arrival' ? 'arrival' : x.event_type === 'graph' ? 'graph' : 'departure';
-  const eventChip = boardMode === 'both' && eventType !== 'graph' ? `<span class="event-kind ${eventType}">${eventType === 'arrival' ? 'Ankomst' : 'Avgang'}</span>` : '';
   return `<td class="mcard">
-      <div class="mc-time"><b>${esc(time)}</b>${event}${when ? `<small class="mc-when">${esc(when)}</small>` : ''}</div>
-      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${seen ? `<div class="mc-seen">${esc(seen)}</div>` : ''}${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
-      <div class="mc-info"><div class="mc-chips">${eventChip}<span class="mc-chip">${esc(filterCategory(x))}</span></div>${seen ? `<small>${esc(seen)}</small>` : ''}</div>
+      <div class="mc-time"><b>${esc(time)}</b>${event}</div>
+      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
       <div class="mc-status">${mobileStatus(x)}</div>
       <div class="mc-track"><small>Spor</small><b>${esc(platform || '–')}</b>${x.passing ? '<em>Passerer</em>' : ''}</div>
     </td>`;
@@ -453,7 +353,7 @@ function bindTrainRows() {
 
 function renderTrainRows() {
   const items = filteredTrainItems();
-  if (cleanLayout) renderCleanHead();
+  renderTableHead();
   if (!items.length) {
     renderGraphSourceNotice([]);
     const noTrains = boardMode === 'arrival' ? 'Ingen ankomster funnet i valgt tidsrom.'
@@ -465,79 +365,16 @@ function renderTrainRows() {
     return;
   }
   renderGraphSourceNotice(items);
-  if (cleanLayout) {
-    const units = pairedRows() ? pairEvents(items) : items;
-    const left = Math.max(0, units.length - visibleRowCount);
-    $('show-more').hidden = !left;
-    $('show-more-btn').textContent = `Vis flere tog (${left} til)`;
-    $('next-day').classList.toggle('waiting', left > 0);
-    $('rows').innerHTML = units.slice(0, visibleRowCount).map(unit => pairedRows() ? cleanRowF(unit) : cleanRowE(unit, trainItemKey(unit))).join('');
-    bindTrainRows();
-    updateFilterSummary();
-    return;
-  }
-  const remaining = Math.max(0, items.length - visibleRowCount);
+  const rows = pairedRows() ? pairEvents(items) : items;
+  const remaining = Math.max(0, rows.length - visibleRowCount);
   $('show-more').hidden = !remaining;
   $('show-more-btn').textContent = `Vis flere tog (${remaining} til)`;
   $('next-day').classList.toggle('waiting', remaining > 0);
-  const split = wideLayout === 'b' && boardMode === 'both';
-  $('table-panel').classList.toggle('split', split);
-  $('table-panel').classList.toggle('no-event', boardMode !== 'both');
-  const shown = items.slice(0, visibleRowCount);
-  const count = type => shown.filter(x => (x.event_type === 'arrival') === (type === 'arrival')).length;
-  const splitHeads = split ? `<tr class="split-head arrival"><td>Ankomst <span>${count('arrival')}</span></td></tr><tr class="split-head departure"><td>Avgang <span>${count('departure')}</span></td></tr>` : '';
-  $('rows').innerHTML = splitHeads + shown.map(x => {
-    const operator=String(x.operator || '').trim();
-    const platform=String(x.platform || '').trim();
-    const key = trainItemKey(x);
-    if (tableLayout) return tableRowD(x, key);
-    return `<tr class="train-row ${rowClass(x)}${split ? ` ev-${x.event_type === 'arrival' ? 'arrival' : 'departure'}` : ''}${key === selectedTrainKey ? ' selected' : ''}" tabindex="0" data-id="${esc(key)}">
-    <td class="time time-cell">${timeCell(x)}</td>
-    <td class="trainno train-cell">${esc(x.train_no)}${x.line && x.line !== '-' ? `<small>${esc(x.line)}</small>` : ''}</td>
-    <td class="track-cell">${platform ? `<span class="track-value"><span class="track-label">Spor </span>${esc(platform)}</span>` : ''}${x.passing ? '<span class="passing-label">Passerende</span>' : ''}</td>
-    <td class="type-text type-cell">${esc(filterCategory(x))}${operator ? `<span class="mobile-operator"> · ${esc(operator)}</span>` : ''}</td>
-    <td class="operator-cell">${esc(operator)}</td>
-    <td class="direction route-cell">${esc(x.origin)} <span>→</span> ${esc(x.destination)}${unconfirmedNote(x)}</td>
-    <td class="status-text status-cell">${statusCell(x)}</td>
-    ${mobileCard(x)}
-  </tr>`;
-  }).join('');
+  $('rows').innerHTML = rows.slice(0, visibleRowCount)
+    .map(row => pairedRows() ? pairRow(row) : tableRow(row, `<td class="time-cell">${tableTime(row)}</td>`)).join('');
   bindTrainRows();
   updateFilterSummary();
-  syncSidePanel();
 }
-
-// Visning c: på brede skjermer vises togdetaljene i et fast panel til høyre.
-function useSidePanel() {
-  return wideLayout === 'c' && Boolean(sidePanelQuery?.matches);
-}
-
-function boardOverview() {
-  const items = filteredTrainItems();
-  const has = text => items.filter(x => String(x.status || '').includes(text)).length;
-  const next = items.find(x => countdownLabel(x));
-  const stat = (value, label, cls='') => `<div class="side-stat ${cls}"><b>${value}</b><span>${label}</span></div>`;
-  return `<div class="side-empty">
-    <div class="kicker">Oversikt</div>
-    <h2>${esc($('location').value.trim() || 'Valgt sted')}</h2>
-    <div class="side-stats">${stat(items.length, 'tog i listen')}${stat(has('Forsinket'), 'forsinket', 'warn')}${stat(has('Innstilt'), 'innstilt', 'bad')}</div>
-    ${next ? `<div class="side-next"><span>Neste tog</span><strong>${esc(next.time)} · ${esc(next.origin)} → ${esc(next.destination)}</strong><small>Tog ${esc(next.train_no)}${next.platform ? ` · spor ${esc(next.platform)}` : ''} · ${esc(countdownLabel(next))}</small></div>` : ''}
-    <p class="muted">Velg et tog i listen for å se hele ruten, siste registrerte punkt og spor underveis.</p>
-  </div>`;
-}
-
-function syncSidePanel() {
-  if (wideLayout !== 'c') return;
-  const dialog = $('detail');
-  const want = useSidePanel() && !$('results').hidden && !$('overview-view').hidden && !$('table-panel').hidden;
-  document.documentElement.classList.toggle('side-panel', want);
-  if (want && !selectedTrainKey) $('detail-content').innerHTML = boardOverview();
-  if (want && !dialog.open) dialog.show();
-  if (!want && dialog.open && !dialog.matches(':modal')) dialog.close();
-}
-// Hold «om X min» oppdatert i de brede visningene.
-if (wideLayout) setInterval(() => { if (!$('results').hidden && lastTrainItems.length) renderTrainRows(); }, 60000);
-sidePanelQuery?.addEventListener?.('change', () => { if (!useSidePanel()) selectedTrainKey = null; syncSidePanel(); });
 
 function updateFilterSummary() {
   const count = hiddenCategories.size + hiddenTracks.size;
@@ -699,11 +536,7 @@ function routeTime(stop) {
 async function openDetail(itemKey, force=false) {
   const dialog = $('detail');
   $('detail-content').innerHTML = '<div class="detail-loading"><span class="spinner"></span> Henter togrute …</div>';
-  if (useSidePanel()) {
-    selectedTrainKey = itemKey;
-    $('rows').querySelectorAll('.train-row').forEach(row => row.classList.toggle('selected', row.dataset.id === itemKey));
-    if (!dialog.open) dialog.show();
-  } else if (!dialog.open) dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   try {
     const item = lastTrainItems.find(x => trainItemKey(x) === itemKey) || null;
     const journeyId = item?.journey_id || itemKey;
@@ -865,11 +698,8 @@ $('date').value = localDate(new Date());
 $('from').value = localTime(new Date());
 $('to').value = '23:59';
 syncPickerButtons();
-$('close-detail').addEventListener('click', () => {
-  if (useSidePanel()) { selectedTrainKey = null; $('rows').querySelectorAll('.train-row.selected').forEach(row => row.classList.remove('selected')); syncSidePanel(); return; }
-  $('detail').close();
-});
-$('detail').addEventListener('click', e => { if (e.target === $('detail') && $('detail').matches(':modal')) $('detail').close(); });
+$('close-detail').addEventListener('click', () => $('detail').close());
+$('detail').addEventListener('click', e => { if (e.target === $('detail')) $('detail').close(); });
 
 async function useMyLocation() {
   const btn = $('locate');
@@ -941,7 +771,6 @@ function showTrainMap() {
   if (!trainMapFrame.src) trainMapFrame.src = trainMapFrame.dataset.src;
   history.replaceState(null, '', '#togkart');
   $('close-train-map').focus();
-  syncSidePanel();
 }
 
 function hideTrainMap() {
@@ -949,7 +778,6 @@ function hideTrainMap() {
   $('overview-view').hidden = false;
   history.replaceState(null, '', `${location.pathname}${location.search}`);
   menuToggle.focus();
-  syncSidePanel();
 }
 
 menuToggle.addEventListener('click', () => setMenuOpen(siteMenuPanel.hidden));
@@ -1029,7 +857,7 @@ function updateBoardModeControls() {
     $(id).classList.toggle('active',active);
     $(id).setAttribute('aria-pressed',String(active));
   }
-  if ($('time-heading')) $('time-heading').textContent = boardMode === 'arrival' ? 'Ankomst' : boardMode === 'departure' ? 'Avgang' : 'Tid';
+  renderTableHead();
 }
 
 function setBoardMode(mode) {

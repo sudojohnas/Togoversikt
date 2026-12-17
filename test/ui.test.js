@@ -20,7 +20,7 @@ test('loads the saved or system theme before the stylesheet is painted', () => {
 });
 
 test('dark mode covers primary surfaces and status rows', () => {
-  for(const selector of ['body','.panel','.train-row.ontime','.train-row.delayed','.train-row.cancelled','.detail','.filter-sheet','.site-menu-panel']) {
+  for(const selector of ['body','.panel','.train-row','.detail','.filter-sheet','.site-menu-panel']) {
     assert.match(css,new RegExp(`data-theme="dark"[^\\n]*${selector.replace('.','\\.')}`));
   }
 });

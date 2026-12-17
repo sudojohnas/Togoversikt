@@ -4,12 +4,17 @@ export const DATE = '2026-06-15';
 export const NOW = new Date('2026-06-15T10:00:00Z');
 const at = time => `${DATE}T${time}:00+02:00`;
 
-function smVisit({no, line = '', operator = 'VY', origin, destination, aimed, expected, platform = '1'}) {
+// Valgfri ankomst (arrival/arrivalExpected) for tog som stopper og går videre.
+const arrivalCall = ({arrival, arrivalExpected, platform = '1'}) => arrival
+  ? `<AimedArrivalTime>${at(arrival)}</AimedArrivalTime><ExpectedArrivalTime>${at(arrivalExpected || arrival)}</ExpectedArrivalTime><ArrivalPlatformName>${platform}</ArrivalPlatformName>`
+  : '';
+
+function smVisit({no, line = '', operator = 'VY', origin, destination, aimed, expected, platform = '1', arrival, arrivalExpected}) {
   return `<MonitoredStopVisit><ItemIdentifier>${DATE}:${no}:OSL</ItemIdentifier><MonitoredVehicleJourney>`
     + `<LineRef>${line}</LineRef><FramedVehicleJourneyRef><DatedVehicleJourneyRef>${no}:${DATE}</DatedVehicleJourneyRef></FramedVehicleJourneyRef>`
     + `<OperatorRef>${operator}</OperatorRef><ProductCategoryRef>Lt</ProductCategoryRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef>`
     + `<OriginName>${origin}</OriginName><DestinationName>${destination}</DestinationName><VehicleRef>${no}</VehicleRef>`
-    + `<MonitoredCall><AimedDepartureTime>${at(aimed)}</AimedDepartureTime><ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime>`
+    + `<MonitoredCall>${arrivalCall({arrival, arrivalExpected, platform})}<AimedDepartureTime>${at(aimed)}</AimedDepartureTime><ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime>`
     + `<DepartureStatus>noReport</DepartureStatus><DeparturePlatformName>${platform}</DeparturePlatformName></MonitoredCall></MonitoredVehicleJourney></MonitoredStopVisit>`;
 }
 
@@ -27,13 +32,13 @@ export function smXml(trains = BASE_TRAINS) {
     + trains.map(smVisit).join('') + '</StopMonitoringDelivery></ServiceDelivery></Siri>';
 }
 
-function etJourney({no, line = '', origin, destination, aimed, expected, platform = '1', started}) {
+function etJourney({no, line = '', origin, destination, aimed, expected, platform = '1', started, arrival, arrivalExpected}) {
   const recorded = started
     ? `<RecordedCalls><RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName><AimedDepartureTime>${at('11:50')}</AimedDepartureTime><ActualDepartureTime>${at('11:50')}</ActualDepartureTime></RecordedCall></RecordedCalls>`
     : '';
   return `<EstimatedVehicleJourney><LineRef>${line}</LineRef><DatedVehicleJourneyRef>${no}:${DATE}</DatedVehicleJourneyRef><OperatorRef>VY</OperatorRef>`
     + `<ProductCategoryRef>Lt</ProductCategoryRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><OriginName>${origin}</OriginName><DestinationName>${destination}</DestinationName><VehicleRef>${no}</VehicleRef>`
-    + recorded + `<EstimatedCalls><EstimatedCall><StopPointRef>OSL</StopPointRef><StopPointName>Oslo S</StopPointName><AimedDepartureTime>${at(aimed)}</AimedDepartureTime>`
+    + recorded + `<EstimatedCalls><EstimatedCall><StopPointRef>OSL</StopPointRef><StopPointName>Oslo S</StopPointName>${arrivalCall({arrival, arrivalExpected, platform})}<AimedDepartureTime>${at(aimed)}</AimedDepartureTime>`
     + `<ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime><DeparturePlatformName>${platform}</DeparturePlatformName></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney>`;
 }
 

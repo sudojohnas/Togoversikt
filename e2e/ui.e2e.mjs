@@ -77,6 +77,33 @@ test('viser togkort med riktig status på mobil', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
+  const trains = [{...BASE_TRAINS[0], arrival: '12:08'}, {...BASE_TRAINS[1], arrival: '12:18', arrivalExpected: '12:23'}, BASE_TRAINS[2]];
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  const {page, errors} = await openBoard(t, {api, viewport: {width: 1280, height: 800}});
+  const heads = await page.locator('#table-panel thead th').allTextContents();
+  assert.deepEqual(heads, ['Ankomst', 'Avgang', 'Tog', 'Status', 'Spor']);
+  const rows = page.locator('#rows .train-row');
+  assert.equal(await rows.count(), 3);
+  const times = async no => page.locator('#rows .train-row', {hasText: no}).locator('.time-cell').allInnerTexts();
+  assert.deepEqual(await times('2150'), ['12:08', '12:10']);
+  // Planlagt tid står under tiden bare når toget er forsinket.
+  const [arrival, departure] = await times('823');
+  assert.match(arrival, /12:23\s+Planlagt 12:18/);
+  assert.match(departure, /12:25\s+Planlagt 12:20/);
+  assert.doesNotMatch((await times('2150')).join(' '), /Planlagt/);
+  assert.equal((await page.locator('#rows .train-row', {hasText: '823'}).locator('.status-cell').innerText()).trim(), '+5 min');
+  assert.deepEqual(await times('1175'), ['–', '12:40']);
+  // Mobilen viser fortsatt ett kort per ankomst og avgang.
+  await page.setViewportSize({width: 390, height: 844});
+  await page.waitForFunction(() => document.querySelectorAll('#rows .train-row').length === 5);
+  await page.setViewportSize({width: 1280, height: 800});
+  await page.click('#show-arrivals');
+  await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 4);
+  assert.deepEqual(await page.locator('#table-panel thead th').allTextContents(), ['Ankomst', 'Tog', 'Status', 'Spor']);
+  assert.deepEqual(errors, []);
+});
+
 test('åpner togdetaljer og lukker dem igjen', async t => {
   const {page, errors} = await openBoard(t);
   await page.locator('#rows .train-row', {hasText: '823'}).click();
