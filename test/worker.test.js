@@ -76,12 +76,13 @@ test('the scheduled job checks every graph part of today and tomorrow every thir
     for(const minute of ['01','04','58']) assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,['2026-10-09']);
     // Minutt 2, 17, 32 og 47: overmorgen, så den er klar ved midnatt.
     for(const minute of ['02','17','32','47']) assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,['2026-10-10']);
-    // Andre minutter med rest 2: ingenting.
-    assert.deepEqual(await run('2026-10-08T02:11:00+02:00'),{heads:0,dates:[],gets:0,storeOps:0,subrequests:0});
-    // Minutt 8 i hvert kvarter: togkart-arkivet.
+    // Andre minutter med rest 2: bare SIRI-arkivet (én nedlasting og to
+    // KV-lesinger; ingen skriving når feeden er tom).
+    assert.deepEqual(await run('2026-10-08T02:11:00+02:00'),{heads:0,dates:[],gets:1,storeOps:2,subrequests:3});
+    // Minutt 8 i hvert kvarter: togkart-arkivet i tillegg.
     const archive=await run('2026-10-08T02:23:00+02:00');
     assert.equal(archive.heads,0);
-    assert.equal(archive.gets,1);
+    assert.equal(archive.gets,2);
     // Verste tilfelle uten tolkebindingen: alle delene er endret. Bare noen
     // få PDF-er lastes ned og tolkes i selve kjøringen; resten utsettes.
     changed=true;
@@ -456,7 +457,7 @@ test('the graph parser endpoint is reachable only through the internal host and 
 
 test('the scheduled job does not alert when the graphs for the day after tomorrow are not published yet', async () => {
   const originalFetch=globalThis.fetch;
-  globalThis.fetch=async ()=>new Response('nei',{status:404});
+  globalThis.fetch=async url=>String(url).includes('EstimatedTimetable') ? new Response('<Siri/>') : new Response('nei',{status:404});
   const writes=[];
   const store={async get(){ return null; },async put(key){ writes.push(key); }};
   try {

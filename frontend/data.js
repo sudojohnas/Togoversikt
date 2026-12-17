@@ -277,6 +277,8 @@ function epochOsloIso(value) {
   return `${date}T${time}${offsetFor(date,`${parts.hour}:${parts.minute}`)}`;
 }
 function togkartCategory(fare) {
+  // Journeys archived from SIRI ET carry SIRI's own service feature.
+  if(fare?.service_feature) return category(fare.service_feature,fare.train_type || '',fare.company || '');
   if(fare?.company==='BN') return 'Bane NOR-bestilt';
   const kind=String(fare?.train_kind || '').toUpperCase();
   if(kind==='AT' || kind==='TRT') return 'Bane NOR-bestilt';
@@ -324,7 +326,7 @@ export async function parseTogkart(data) {
       origin:names.get(fare.origin) || fare.origin || route[0].name,
       destination:names.get(fare.destination) || fare.destination || route.at(-1).name,
       direction_ref:'', product:fare.train_type || '', feature:fare.train_kind || '', route,
-      source:'Bane NOR Togkart'
+      source:fare.source || 'Bane NOR Togkart'
     });
   }
   return {journeys,source_time:new Date().toISOString()};

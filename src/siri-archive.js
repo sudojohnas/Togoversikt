@@ -1,0 +1,151 @@
+// Archive of what actually happened, built from Bane NOR's SIRI ET feed.
+//
+// The feed only holds journeys that are running or still to run, and drops a
+// journey soon after it has arrived. The scheduled job therefore reads it every
+// few minutes and keeps every journey that touches a date in one KV value per
+// date. Journeys are stored in the same compact shape as the Togkart archive
+// ("fares" with epoch-second times per stop), so the browser reads both alike.
+
+export const SIRI_ARCHIVE_VERSION='v1';
+export const SIRI_ARCHIVE_SOURCE='Bane NOR SIRI ET';
+
+export function siriArchiveKey(date) {
+  return `siri-archive:${SIRI_ARCHIVE_VERSION}:${date}`;
+}
+
+function tag(xml, name) {
+  const match=xml.match(new RegExp(`<${name}>([^<]*)</${name}>`));
+  return match ? decodeXml(match[1].trim()) : '';
+}
+
+function decodeXml(value) {
+  return value.replace(/&(lt|gt|amp|quot|apos);/g,(_m,entity)=>({lt:'<',gt:'>',amp:'&',quot:'"',apos:"'"})[entity]);
+}
+
+function epoch(value) {
+  const time=Date.parse(value || '');
+  return Number.isFinite(time) ? Math.round(time/1000) : null;
+}
+
+const SERVICE_KINDS={passengerTrain:'PT',freightTrain:'GT'};
+
+function parseCall(xml) {
+  const stop={city:tag(xml,'StopPointRef')};
+  const track=tag(xml,'DeparturePlatformName') || tag(xml,'ArrivalPlatformName');
+  if(track) stop.track=track;
+  if(tag(xml,'Cancellation')==='true' || tag(xml,'ArrivalStatus')==='cancelled' || tag(xml,'DepartureStatus')==='cancelled') stop.cancel='Y';
+  for(const [field,name] of [['sta','AimedArrivalTime'],['std','AimedDepartureTime'],['eta','ExpectedArrivalTime'],
+    ['etd','ExpectedDepartureTime'],['ata','ActualArrivalTime'],['atd','ActualDepartureTime']]) {
+    const value=epoch(tag(xml,name));
+    if(value!=null) stop[field]=value;
+  }
+  return stop;
+}
+
+// Reads the journeys of a SIRI ET document without building a DOM: the
+// network-wide feed is about 15 MB.
+export function siriEtFares(xml) {
+  const fares=[];
+  for(const [,journey] of String(xml).matchAll(/<EstimatedVehicleJourney>([\s\S]*?)<\/EstimatedVehicleJourney>/g)) {
+    const callsStart=journey.search(/<(?:RecordedCalls|EstimatedCalls)>/);
+    const head=callsStart<0 ? journey : journey.slice(0,callsStart);
+    const stops=[...journey.matchAll(/<(RecordedCall|EstimatedCall)>([\s\S]*?)<\/\1>/g)].map(([,,call])=>parseCall(call)).filter(stop=>stop.city);
+    if(!stops.length) continue;
+    const id=tag(head,'DatedVehicleJourneyRef'), trainNo=tag(head,'VehicleRef') || id.split(':')[0];
+    if(!trainNo) continue;
+    if(tag(head,'Cancellation')==='true') for(const stop of stops) stop.cancel='Y';
+    const feature=tag(head,'ServiceFeatureRef'), product=tag(head,'ProductCategoryRef');
+    const fare={train_no:trainNo,train_id:`siri:${id || trainNo}`,origin:tag(head,'OriginRef') || stops[0].city,
+      destination:tag(head,'DestinationRef') || stops.at(-1).city,line_no:tag(head,'LineRef'),company:tag(head,'OperatorRef'),
+      train_type:product,train_kind:SERVICE_KINDS[feature] || '',service_feature:feature,source:SIRI_ARCHIVE_SOURCE,stops};
+    for(const key of Object.keys(fare)) if(fare[key]==='') delete fare[key];
+    fares.push(withStopIndex(fare));
+  }
+  return fares;
+}
+
+function withStopIndex(fare) {
+  let index=-1;
+  fare.stops.forEach((stop,position)=>{ if(stop.ata!=null || stop.atd!=null) index=position; });
+  if(index>=0) fare.stopindex=index; else delete fare.stopindex;
+  return fare;
+}
+
+function stopKey(stop) {
+  return `${stop.city}:${stop.sta ?? ''}:${stop.std ?? ''}`;
+}
+
+function stopTime(stop) {
+  return stop.std ?? stop.sta ?? stop.atd ?? stop.ata ?? stop.etd ?? stop.eta ?? 0;
+}
+
+// The newest snapshot wins, but an actual time once seen is never lost, and a
+// stop the feed no longer lists is kept.
+export function mergeFare(previous, next) {
+  if(!previous) return next;
+  const old=new Map(previous.stops.map(stop=>[stopKey(stop),stop]));
+  const stops=next.stops.map(stop=>{
+    const before=old.get(stopKey(stop));
+    old.delete(stopKey(stop));
+    if(!before) return stop;
+    const merged={...stop};
+    for(const field of ['ata','atd']) if(merged[field]==null && before[field]!=null) merged[field]=before[field];
+    return merged;
+  });
+  // A stop whose planned time changed has a new key; keep only stops the
+  // feed has dropped altogether.
+  for(const stop of [...old.values()].filter(stop=>!next.stops.some(item=>item.city===stop.city))) {
+    const at=stops.findIndex(item=>stopTime(item)>stopTime(stop));
+    stops.splice(at<0?stops.length:at,0,stop);
+  }
+  return withStopIndex({...previous,...next,stops});
+}
+
+export function fareDates(fare, dateOf) {
+  const dates=new Set();
+  for(const stop of fare.stops) for(const field of ['sta','std','eta','etd','ata','atd']) {
+    if(stop[field]!=null) { const date=dateOf(stop[field]); if(date) dates.add(date); }
+  }
+  return dates;
+}
+
+// Adds a snapshot of the feed to the archives of the given dates. Returns the
+// archives that changed.
+export function mergeSiriSnapshot(archives, fares, dates, dateOf, archivedAt) {
+  const changed=new Map();
+  for(const date of dates) {
+    const archive=archives.get(date) || {date,Fares:[]};
+    const byId=new Map(archive.Fares.map(fare=>[fare.train_id,fare]));
+    let dirty=false;
+    for(const fare of fares) {
+      if(!fareDates(fare,dateOf).has(date)) continue;
+      const before=byId.get(fare.train_id), after=mergeFare(before,fare);
+      if(!before || JSON.stringify(before)!==JSON.stringify(after)) { byId.set(fare.train_id,after); dirty=true; }
+    }
+    if(dirty) changed.set(date,{date,Fares:[...byId.values()],archived_at:archivedAt});
+  }
+  return changed;
+}
+
+function actualCount(fare) {
+  return (fare?.stops || []).reduce((count,stop)=>count+(stop.ata!=null)+(stop.atd!=null),0);
+}
+
+function fareIdentity(fare, dateOf) {
+  const first=fare?.stops?.[0];
+  const time=first ? (first.std ?? first.sta ?? first.etd ?? first.eta) : null;
+  return `${fare?.train_no}:${time!=null ? dateOf(time) : ''}`;
+}
+
+// Combines the Togkart and SIRI archives of a date: one fare per train and
+// departure date, the one with the most actual times (Togkart on a tie, since
+// it also covers trains SIRI does not).
+export function combineArchives(togkart, siri, dateOf) {
+  const fares=new Map();
+  for(const fare of togkart?.Fares || []) fares.set(fareIdentity(fare,dateOf),fare);
+  for(const fare of siri?.Fares || []) {
+    const key=fareIdentity(fare,dateOf), existing=fares.get(key);
+    if(!existing || actualCount(fare)>actualCount(existing)) fares.set(key,fare);
+  }
+  return [...fares.values()];
+}

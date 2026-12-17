@@ -2,6 +2,7 @@ import { DAILY_GRAPH_COUNT, extractDailyGraphData, graphResponseVersion, graphUr
 import STATION_GRAPH_LINES from './station-graph-map.json' with { type: 'json' };
 import LOCATIONS from '../public/locations.json' with { type: 'json' };
 import { nearestFeatures } from './nearest-locations.js';
+import { combineArchives, mergeSiriSnapshot, siriArchiveKey, siriEtFares } from './siri-archive.js';
 import { filterEstimatedTimetableByTrains, filterEstimatedTimetableXml, filterProductionTimetableXml } from './pt-filter.js';
 
 const SIRI = 'https://siri.banenor.no/jbv';
@@ -255,7 +256,7 @@ function storedDateFromKey(name) {
 export async function maintainKvRetention(store, now=new Date(), maxChanges=Infinity) {
   if(!store || typeof store.list!=='function') return {scanned:0,deleted:0,migrated:0};
   let scanned=0, deleted=0, migrated=0;
-  for(const prefix of ['daily-graph:','togkart-archive:']) {
+  for(const prefix of ['daily-graph:','togkart-archive:','siri-archive:']) {
     let cursor;
     do {
       const page=await store.list({prefix,cursor,limit:1000});
@@ -333,12 +334,43 @@ export async function archiveTogkart(scheduledAt, store) {
   return {dates:results,fares:incoming.length};
 }
 
+// Reads SIRI ET for the whole network and adds it to the archives of
+// yesterday and today. Journeys that have arrived leave the feed soon after,
+// so this runs every few minutes.
+export async function archiveSiri(scheduledAt, store) {
+  if(!store) return {dates:[],journeys:0};
+  const today=OSLO_DATE.format(scheduledAt), yesterday=addDateDays(today,-1);
+  const response=await fetchUpstream(`${SIRI}/et/EstimatedTimetable.xml`,{
+    cf:{cacheEverything:true,cacheTtl:30},headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(45000)
+  });
+  if(!response.ok) throw new Error(`SIRI ET svarte ${response.status}`);
+  const fares=siriEtFares(await response.text());
+  const dates=[yesterday,today], archives=new Map();
+  await Promise.all(dates.map(async date=>{
+    const archive=await store.get(siriArchiveKey(date),'json');
+    if(archive?.Fares) archives.set(date,archive);
+  }));
+  const changed=mergeSiriSnapshot(archives,fares,dates,osloDateFromEpoch,scheduledAt.toISOString());
+  for(const [date,archive] of changed) {
+    await store.put(siriArchiveKey(date),JSON.stringify(archive),{expiration:retentionExpiration(date)});
+  }
+  return {dates:dates.map(date=>({date,journeys:(changed.get(date) || archives.get(date))?.Fares?.length || 0,updated:changed.has(date)})),
+    journeys:fares.length};
+}
+
+// What actually happened on a date: the Togkart archive and the SIRI archive
+// combined, one journey per train.
 async function togkartArchive(request, store) {
   const date=new URL(request.url).searchParams.get('date') || '';
   if(!validCalendarDate(date)) return Response.json({detail:'Ugyldig dato'},{status:400});
-  const archive=store ? await store.get(archiveKey(date),'json') : null;
-  if(!archive) return Response.json({detail:'Ingen arkiverte sanntidsdata for datoen'},{status:404});
-  return Response.json(archive,{headers:{'Cache-Control':archive.complete?'public, max-age=86400':'public, max-age=60'}});
+  const [togkart,siri]=store ? await Promise.all([store.get(archiveKey(date),'json'),store.get(siriArchiveKey(date),'json')]) : [null,null];
+  if(!togkart && !siri) return Response.json({detail:'Ingen arkiverte sanntidsdata for datoen'},{status:404});
+  // Neither archive changes once the day before yesterday is over.
+  const settled=date<addDateDays(OSLO_DATE.format(new Date()),-1);
+  const complete=Boolean(togkart?.complete) || settled;
+  const archivedAt=[togkart?.archived_at,siri?.archived_at].filter(Boolean).sort().at(-1) || null;
+  const archive={date,Fares:combineArchives(togkart,siri,osloDateFromEpoch),archived_at:archivedAt,complete};
+  return Response.json(archive,{headers:{'Cache-Control':complete?'public, max-age=86400':'public, max-age=60'}});
 }
 
 async function graphContentHash(data) {
@@ -758,6 +790,7 @@ export default {
   //   minute 2, 17, 32 and 47     the day after tomorrow's, so it is ready at midnight
   //   minute 8, 23, 38 and 53     Togkart archive (success status saved once an hour)
   //   minute 5                    KV retention (once an hour)
+  //   every minute with rest 2    SIRI ET archive (also with the tasks above)
   // Bane NOR's HEAD answers are cached for two minutes, so checking more often
   // would not find new graphs sooner. Changed parts are parsed in parallel
   // through the GRAPH_PARSER binding (the Worker itself), one part per
@@ -771,6 +804,12 @@ export default {
     ctx.waitUntil((async()=>{
       const log={event:'scheduled_complete',date,minute};
       const problems=[];
+      // SIRI ET every third minute, in the minutes without a graph round for
+      // today or tomorrow.
+      if(minute%3===2) {
+        try { log.siri_archive=await archiveSiri(scheduledAt,env.ROUTE_GRAPHS); }
+        catch(error) { log.siri_archive_error=errorMessage(error); problems.push(`SIRI-arkiv: ${log.siri_archive_error}`); }
+      }
       if(days!=null) {
         const graphDate=addDateDays(date,days);
         const roundStart=new Date(scheduledAt);
@@ -788,7 +827,7 @@ export default {
       } else if(minute===5) {
         try { log.retention=await maintainKvRetention(env.ROUTE_GRAPHS,scheduledAt,30); }
         catch(error) { log.retention_error=errorMessage(error); problems.push(`KV-retention: ${log.retention_error}`); }
-      } else return;
+      } else if(minute%3!==2) return;
       console.log(JSON.stringify(log));
       // Siste status lagres så /health kan vise om cron-jobben virker; loggene
       // tar bare vare på et utvalg av kjøringene. Vellykket arkivering lagres
