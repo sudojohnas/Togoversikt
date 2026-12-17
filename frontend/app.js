@@ -227,7 +227,17 @@ function mobileStatus(x) {
 // valgt, står ankomst og avgang for samme tog på én rad. Mobilen viser fortsatt
 // ett kort per ankomst og avgang.
 const wideScreen = window.matchMedia?.('(min-width: 721px)');
-const pairedRows = () => boardMode === 'both' && Boolean(wideScreen?.matches);
+const PAIR_ROWS_STORAGE_KEY = 'togoversikt-pair-rows';
+let pairSameTrain = true;
+try { pairSameTrain = localStorage.getItem(PAIR_ROWS_STORAGE_KEY) !== 'off'; } catch {}
+$('pair-rows').checked = pairSameTrain;
+$('pair-rows').addEventListener('change', () => {
+  pairSameTrain = $('pair-rows').checked;
+  try { localStorage.setItem(PAIR_ROWS_STORAGE_KEY, pairSameTrain ? 'on' : 'off'); } catch {}
+  if (!$('results').hidden && !$('table-panel').hidden && lastTrainItems.length) renderTrainRows();
+  else renderTableHead();
+});
+const pairedRows = () => boardMode === 'both' && pairSameTrain && Boolean(wideScreen?.matches);
 wideScreen?.addEventListener?.('change', () => {
   if (!$('results').hidden && !$('table-panel').hidden && lastTrainItems.length) renderTrainRows();
   else renderTableHead();
@@ -235,6 +245,7 @@ wideScreen?.addEventListener?.('change', () => {
 
 function renderTableHead() {
   const times = pairedRows() ? '<th class="col-time">Ankomst</th><th class="col-time">Avgang</th>'
+    : boardMode === 'both' ? '<th class="col-time">Tid</th><th class="col-event"><span class="sr-only">Ankomst eller avgang</span></th>'
     : `<th class="col-time">${boardMode === 'arrival' ? 'Ankomst' : 'Avgang'}</th>`;
   document.querySelector('#table-panel thead').innerHTML = `<tr>${times}<th class="col-train">Tog</th><th class="col-status">Status</th><th class="col-track">Spor</th></tr>`;
 }
@@ -277,6 +288,11 @@ function pairEvents(items) {
     pair[kind] = x;
   }
   return pairs;
+}
+
+function singleRow(x) {
+  const event = boardMode === 'both' ? `<td class="event-cell">${x.event_type === 'arrival' ? 'Ankomst' : x.event_type === 'graph' ? 'Rutegraf' : 'Avgang'}</td>` : '';
+  return tableRow(x, `<td class="time-cell">${tableTime(x)}</td>${event}`);
 }
 
 function pairRow(pair) {
@@ -371,7 +387,7 @@ function renderTrainRows() {
   $('show-more-btn').textContent = `Vis flere tog (${remaining} til)`;
   $('next-day').classList.toggle('waiting', remaining > 0);
   $('rows').innerHTML = rows.slice(0, visibleRowCount)
-    .map(row => pairedRows() ? pairRow(row) : tableRow(row, `<td class="time-cell">${tableTime(row)}</td>`)).join('');
+    .map(row => pairedRows() ? pairRow(row) : singleRow(row)).join('');
   bindTrainRows();
   updateFilterSummary();
 }
@@ -857,6 +873,7 @@ function updateBoardModeControls() {
     $(id).classList.toggle('active',active);
     $(id).setAttribute('aria-pressed',String(active));
   }
+  $('pair-toggle').hidden = boardMode !== 'both';
   renderTableHead();
 }
 

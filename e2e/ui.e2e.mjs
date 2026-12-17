@@ -94,6 +94,20 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   assert.doesNotMatch((await times('2150')).join(' '), /Planlagt/);
   assert.equal((await page.locator('#rows .train-row', {hasText: '823'}).locator('.status-cell').innerText()).trim(), '+5 min');
   assert.deepEqual(await times('1175'), ['–', '12:40']);
+  // Bryteren gir én rad per ankomst og avgang, og valget huskes.
+  assert.ok(await page.locator('#pair-rows').isChecked());
+  await page.click('#pair-toggle');
+  assert.equal(await rows.count(), 5);
+  assert.equal((await page.locator('#table-panel thead th').first().textContent()), 'Tid');
+  assert.deepEqual(await page.locator('#rows .train-row', {hasText: '2150'}).locator('.event-cell').allInnerTexts(), ['Ankomst', 'Avgang']);
+  await page.reload();
+  await page.fill('#location', 'Oslo S');
+  await page.locator('.suggestion').first().click();
+  await page.waitForSelector('#rows .train-row');
+  assert.equal(await page.locator('#pair-rows').isChecked(), false);
+  assert.equal(await rows.count(), 5);
+  await page.click('#pair-toggle');
+  assert.equal(await rows.count(), 3);
   // Mobilen viser fortsatt ett kort per ankomst og avgang.
   await page.setViewportSize({width: 390, height: 844});
   await page.waitForFunction(() => document.querySelectorAll('#rows .train-row').length === 5);
@@ -101,6 +115,7 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   await page.click('#show-arrivals');
   await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 4);
   assert.deepEqual(await page.locator('#table-panel thead th').allTextContents(), ['Ankomst', 'Tog', 'Status', 'Spor']);
+  assert.ok(await page.locator('#pair-toggle').isHidden());
   assert.deepEqual(errors, []);
 });
 
