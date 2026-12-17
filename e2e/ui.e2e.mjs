@@ -77,6 +77,104 @@ test('viser togkort med riktig status på mobil', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
+  const trains = [{...BASE_TRAINS[0], arrival: '12:08'}, {...BASE_TRAINS[1], arrival: '12:18', arrivalExpected: '12:23'}, BASE_TRAINS[2]];
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  const {page, errors} = await openBoard(t, {api, viewport: {width: 1280, height: 800}});
+  const heads = await page.locator('#table-panel thead th').allTextContents();
+  assert.deepEqual(heads, ['Ankomst', 'Avgang', 'Tog', 'Status', 'Spor']);
+  const rows = page.locator('#rows .train-row');
+  assert.equal(await rows.count(), 3);
+  const times = async no => page.locator('#rows .train-row', {hasText: no}).locator('.time-cell').allInnerTexts();
+  assert.deepEqual(await times('2150'), ['12:08', '12:10']);
+  // Planlagt tid står under tiden bare når toget er forsinket.
+  const [arrival, departure] = await times('823');
+  assert.match(arrival, /12:23\s+Planlagt 12:18/);
+  assert.match(departure, /12:25\s+Planlagt 12:20/);
+  assert.doesNotMatch((await times('2150')).join(' '), /Planlagt/);
+  assert.equal((await page.locator('#rows .train-row', {hasText: '823'}).locator('.status-cell').innerText()).trim(), '+5 min');
+  assert.deepEqual(await times('1175'), ['–', '12:40']);
+  // Bryteren gir én rad per ankomst og avgang, og valget huskes.
+  assert.ok(await page.locator('#pair-rows').isChecked());
+  const togglePairs = async () => { await page.click('#view-options-toggle'); await page.locator('label', {has: page.locator('#pair-rows')}).click(); await page.keyboard.press('Escape'); };
+  await togglePairs();
+  assert.equal(await rows.count(), 5);
+  assert.equal((await page.locator('#table-panel thead th').first().textContent()), 'Tid');
+  assert.deepEqual(await page.locator('#rows .train-row', {hasText: '2150'}).locator('.event-cell').allInnerTexts(), ['Ankomst', 'Avgang']);
+  await page.reload();
+  await page.fill('#location', 'Oslo S');
+  await page.locator('.suggestion').first().click();
+  await page.waitForSelector('#rows .train-row');
+  assert.equal(await page.locator('#pair-rows').isChecked(), false);
+  assert.equal(await rows.count(), 5);
+  await togglePairs();
+  assert.equal(await rows.count(), 3);
+  // Mobilen viser fortsatt ett kort per ankomst og avgang.
+  await page.setViewportSize({width: 390, height: 844});
+  await page.waitForFunction(() => document.querySelectorAll('#rows .train-row').length === 5);
+  await page.setViewportSize({width: 1280, height: 800});
+  await page.click('#show-arrivals');
+  await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 4);
+  assert.deepEqual(await page.locator('#table-panel thead th').allTextContents(), ['Ankomst', 'Tog', 'Status', 'Spor']);
+  assert.deepEqual(errors, []);
+});
+
+test('visningsvalg gir farge på hele raden og svart skrift på PC', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 1280, height: 800}});
+  const delayed = page.locator('#rows .train-row', {hasText: '823'});
+  const status = delayed.locator('.status-cell .mc-st');
+  const color = locator => locator.evaluate(el => getComputedStyle(el).color);
+  // Radene har en kort fargeovergang og tegnes på nytt ved ny skjermbredde, så
+  // hent raden på nytt til bakgrunnen er ferdig byttet.
+  const background = async expected => {
+    let value = '';
+    for (let tries = 0; tries < 80 && value !== expected; tries++) {
+      if (tries) await page.waitForTimeout(25);
+      value = await delayed.evaluate(el => getComputedStyle(el).backgroundColor);
+    }
+    return value;
+  };
+  assert.equal(await color(status), 'rgb(138, 98, 0)');
+  // Visningsvalg står på samme linje som Begge/Ankomst/Avgang.
+  const [mode, pill] = await Promise.all([page.locator('.board-mode').boundingBox(), page.locator('#view-options-toggle').boundingBox()]);
+  assert.ok(Math.abs(mode.y - pill.y) < 2 && pill.x > mode.x + mode.width);
+  assert.ok(await page.locator('#view-options-panel').isHidden());
+  await page.click('#view-options-toggle');
+  assert.ok(await page.locator('#view-options-panel').isVisible());
+  await page.locator('label', {has: page.locator('#row-colors')}).click();
+  assert.equal(await background('rgb(255, 245, 210)'), 'rgb(255, 245, 210)');
+  assert.equal(await color(status), 'rgb(23, 32, 42)');
+  await page.mouse.click(5, 5);
+  assert.ok(await page.locator('#view-options-panel').isHidden());
+  await page.reload();
+  await page.fill('#location', 'Oslo S');
+  await page.locator('.suggestion').first().click();
+  await page.waitForSelector('#rows .train-row');
+  assert.equal(await background('rgb(255, 245, 210)'), 'rgb(255, 245, 210)');
+  // Mobilen har ikke Visningsvalg, og radene er uten farge selv om valget er på.
+  await page.setViewportSize({width: 390, height: 844});
+  assert.ok(await page.locator('#view-options-toggle').isHidden());
+  assert.equal(await background('rgb(255, 255, 255)'), 'rgb(255, 255, 255)');
+  assert.equal(await color(delayed.locator('.mc-status .mc-st')), 'rgb(138, 98, 0)');
+  assert.deepEqual(errors, []);
+});
+
+test('liten telefon i landskap får samme visning som PC', async t => {
+  const trains = [{...BASE_TRAINS[0], arrival: '12:08'}, BASE_TRAINS[1], BASE_TRAINS[2]];
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  const {page, errors} = await openBoard(t, {api, viewport: {width: 667, height: 375}});
+  assert.deepEqual(await page.locator('#table-panel thead th').allTextContents(), ['Ankomst', 'Avgang', 'Tog', 'Status', 'Spor']);
+  assert.equal(await page.locator('#rows .train-row').count(), 3);
+  assert.ok(await page.locator('#view-options-toggle').isVisible());
+  assert.equal((await page.locator('#date-display').innerText()).trim(), 'Man. 15. juni');
+  // Snudd til stående blir det mobilkort igjen.
+  await page.setViewportSize({width: 375, height: 667});
+  await page.waitForFunction(() => document.querySelectorAll('#rows .train-row').length === 4);
+  assert.ok(await page.locator('#view-options-toggle').isHidden());
+  assert.equal((await page.locator('#date-display').innerText()).trim(), 'Mandag 15. juni 2026');
+  assert.deepEqual(errors, []);
+});
+
 test('åpner togdetaljer og lukker dem igjen', async t => {
   const {page, errors} = await openBoard(t);
   await page.locator('#rows .train-row', {hasText: '823'}).click();
