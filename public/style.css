@@ -2333,6 +2333,19 @@ td {
 .value-picker[open] .picker-sheet {
   animation: pop-in 0.2s var(--ease);
 }
+/* Set while a dialog is open; see syncPageScrollLock in app.js. */
+body.scroll-locked {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+  overflow: hidden;
+}
+.detail,
+.filter-dialog,
+.value-picker {
+  overscroll-behavior: contain;
+}
 .detail::backdrop,
 .filter-dialog::backdrop,
 .value-picker::backdrop {
