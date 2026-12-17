@@ -1157,6 +1157,9 @@ th {
   font-size: 12px;
   letter-spacing: 0.08em;
 }
+.welcome .welcome-warning p + p {
+  margin-top: 6px;
+}
 .welcome-warning p {
   margin: 0;
   color: #596674;
