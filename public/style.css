@@ -67,6 +67,15 @@ body {
 .brand-link:hover h1 {
   color: #2b5f8a;
 }
+/* Same drawing as /logo.svg, coloured with the page accent so it follows dark mode. */
+.brand-logo {
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.28em;
+  vertical-align: -0.16em;
+  color: var(--accent, #2866a9);
+  flex: none;
+}
 .brand-link:focus-visible {
   outline: 3px solid rgba(40, 102, 169, 0.22);
   outline-offset: 4px;
