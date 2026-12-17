@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
+import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -476,6 +476,27 @@ test('ships the active stopping points in the searchable location list', () => {
   const byCode=new Map(locations.map(location=>[location.code,location]));
   assert.equal(byCode.get('NTH')?.name,'Nationaltheatret');
   for(const code of ['LIE','LSD','NBY','SDA','JÅT']) assert.ok(byCode.has(code),`${code} mangler`);
+  // Names as Bane NOR uses them in SIRI.
+  assert.equal(byCode.get('HTN')?.name,'Horten');
+  assert.equal(byCode.get('SAS')?.name,'Skeiane');
+  assert.equal(byCode.get('GAR')?.name,'Oslo lufthavn');
+  assert.equal(byCode.get('NK')?.name,'Narvik');
+  assert.equal(byCode.size,locations.length,'hver stedskode skal bare finnes én gang');
+});
+
+test('finds a location by its alias', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>String(url)==='/locations.json'
+    ? new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'))
+    : originalFetch(url);
+  try {
+    assert.equal((await searchLocations('Gardermoen'))[0]?.code,'GAR');
+    assert.equal((await searchLocations('Oslo lufthavn'))[0]?.code,'GAR');
+    assert.equal((await searchLocations('Skeiane'))[0]?.code,'SAS');
+    assert.equal((await searchLocations('Horten'))[0]?.code,'HTN');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
 });
 
 test('enriches a graph-only passing train with complete SIRI PT metadata', async () => {
