@@ -4,6 +4,7 @@ import LOCATIONS from '../public/locations.json' with { type: 'json' };
 import { nearestFeatures } from './nearest-locations.js';
 import { combineArchives, mergeSiriSnapshot, siriArchiveKey, siriEtFares } from './siri-archive.js';
 import { filterEstimatedTimetableByTrains, filterEstimatedTimetableXml, filterProductionTimetableXml } from './pt-filter.js';
+import { PT_SNAPSHOT_MAX_AGE_MS, addDays as addPtDays, ptSnapshotDateForWindow, readPtSnapshot, storePtSnapshot } from './pt-snapshot.js';
 
 const SIRI = 'https://siri.banenor.no/jbv';
 const ENTUR = 'https://api.entur.io/geocoder/v1/reverse';
@@ -149,7 +150,7 @@ function validateStopMonitoring(request) {
   return null;
 }
 
-async function proxyProductionTimetable(request, ctx) {
+async function proxyProductionTimetable(request, ctx, store) {
   const incoming=new URL(request.url), locationCode=String(incoming.searchParams.get('StopPointRef') || '').toUpperCase();
   const fullJourney=incoming.searchParams.get('IncludeFullJourney')==='true';
   if(!validLocationCode(locationCode)) return Response.json({detail:'Mangler gyldig stedskode'},{status:400});
@@ -169,6 +170,18 @@ async function proxyProductionTimetable(request, ctx) {
   const cache=typeof caches!=='undefined' ? caches.default : null;
   const cached=cache ? await cache.match(request) : null;
   if(cached) return cached;
+  const snapshot=await productionTimetableSnapshot(store,start,end);
+  if(snapshot) {
+    const result=new Response(filterProductionTimetableXml(snapshot.xml,locationCode,trainNumbers,!fullJourney),{headers:{
+      'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=600',
+      'X-Togoversikt-Upstream':'Bane NOR SIRI PT','X-Togoversikt-Snapshot':snapshot.fetched_at,
+    }});
+    if(cache) {
+      const stored=cache.put(request,result.clone());
+      if(ctx?.waitUntil) ctx.waitUntil(stored); else await stored;
+    }
+    return result;
+  }
   const upstream=new URL(`${SIRI}/pt/production-timetable.xml`);
   copyParams(incoming.searchParams,upstream.searchParams,['ValidityPeriod.StartTime','ValidityPeriod.EndTime']);
   // The production timetable for the whole network is about 15 MB and can take
@@ -185,6 +198,28 @@ async function proxyProductionTimetable(request, ctx) {
     if(ctx?.waitUntil) ctx.waitUntil(stored); else await stored;
   }
   return result;
+}
+
+// The scheduled job keeps today's and tomorrow's timetable in KV. Any other
+// window, a missing or old snapshot, or a KV error falls through to Bane NOR.
+async function productionTimetableSnapshot(store, start, end, now=new Date()) {
+  const date=ptSnapshotDateForWindow(start,end);
+  if(!date || !store) return null;
+  const today=OSLO_DATE.format(now);
+  const maxAge=date===today?PT_SNAPSHOT_MAX_AGE_MS.today:date===addPtDays(today,1)?PT_SNAPSHOT_MAX_AGE_MS.tomorrow:null;
+  if(maxAge==null) return null;
+  try { return await readPtSnapshot(store,date,maxAge,now); }
+  catch(error) {
+    console.error(JSON.stringify({event:'pt_snapshot_read_error',date,error:errorMessage(error)}));
+    return null;
+  }
+}
+
+function fetchProductionTimetable(start, end) {
+  const upstream=new URL(`${SIRI}/pt/production-timetable.xml`);
+  upstream.searchParams.set('ValidityPeriod.StartTime',start);
+  upstream.searchParams.set('ValidityPeriod.EndTime',end);
+  return fetchUpstream(upstream.toString(),{headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(45000)});
 }
 
 async function proxyEstimatedTimetable(request, ctx) {
@@ -756,7 +791,7 @@ export default {
             'OperatorRef', 'DestinationRef',
           ], 30);
       } else if (url.pathname === '/api/et') response=await proxyEstimatedTimetable(request,ctx);
-      else if (url.pathname === '/api/pt') response=await proxyProductionTimetable(request,ctx);
+      else if (url.pathname === '/api/pt') response=await proxyProductionTimetable(request,ctx,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/togkart') response=await proxyTogkart(request);
       else if (url.pathname === '/api/togkart-archive') response=await togkartArchive(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graphs') response=await dailyGraphMatches(request,ctx,env.ROUTE_GRAPHS);
@@ -801,9 +836,15 @@ export default {
     const date=OSLO_DATE.format(scheduledAt);
     const minute=scheduledAt.getUTCMinutes(), slot=minute%15;
     const days=minute%3===0 ? 0 : minute%3===1 ? 1 : slot===2 ? 2 : null;
+    // Production timetable snapshot: today's every 10 minutes, tomorrow's
+    // every 30. It runs alongside the other tasks of the minute.
+    const ptDays=minute%10===4 ? 0 : minute===19 || minute===49 ? 1 : null;
     ctx.waitUntil((async()=>{
       const log={event:'scheduled_complete',date,minute};
       const problems=[];
+      // A failed snapshot is only logged: /api/pt then asks Bane NOR directly.
+      const ptTask=ptDays==null ? null : storePtSnapshot(env.ROUTE_GRAPHS,addDateDays(date,ptDays),fetchProductionTimetable,scheduledAt)
+        .then(result=>{ log.pt_snapshot=result; },error=>{ log.pt_snapshot_error=errorMessage(error); });
       // SIRI ET every third minute, in the minutes without a graph round for
       // today or tomorrow.
       if(minute%3===2) {
@@ -827,7 +868,8 @@ export default {
       } else if(minute===5) {
         try { log.retention=await maintainKvRetention(env.ROUTE_GRAPHS,scheduledAt,30); }
         catch(error) { log.retention_error=errorMessage(error); problems.push(`KV-retention: ${log.retention_error}`); }
-      } else if(minute%3!==2) return;
+      } else if(minute%3!==2 && !ptTask) return;
+      if(ptTask) await ptTask;
       console.log(JSON.stringify(log));
       // Siste status lagres så /health kan vise om cron-jobben virker; loggene
       // tar bare vare på et utvalg av kjøringene. Vellykket arkivering lagres

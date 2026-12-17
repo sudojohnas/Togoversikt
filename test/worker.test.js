@@ -470,3 +470,118 @@ test('the scheduled job does not alert when the graphs for the day after tomorro
     globalThis.fetch=originalFetch;
   }
 });
+
+import { ptSnapshotDateForWindow, ptSnapshotKey, ptWindow, storePtSnapshot } from '../src/pt-snapshot.js';
+
+function memoryKv() {
+  const data=new Map();
+  return {data,
+    async put(key,value,options={}){ data.set(key,{value,metadata:options.metadata || null}); },
+    async get(key){ return data.get(key)?.value ?? null; },
+    async getWithMetadata(key){
+      const entry=data.get(key);
+      return entry ? {value:new Blob([entry.value]).stream(),metadata:entry.metadata} : {value:null,metadata:null};
+    },
+    async list(){ return {keys:[],list_complete:true}; },
+  };
+}
+const PT_FIXTURE='<Siri xmlns="http://www.siri.org.uk/siri"><ServiceDelivery><Status>true</Status><ProductionTimetableDelivery><Status>true</Status>'+
+  '<DatedTimetableVersionFrame><OperatorRef>SJN</OperatorRef><LineRef>R60</LineRef>'+
+  '<DatedVehicleJourney><DatedVehicleJourneyCode>2391</DatedVehicleJourneyCode><DatedCalls><DatedCall><StopPointRef>ROS</StopPointRef><AimedArrivalTime>2026-12-17T21:43:00+01:00</AimedArrivalTime></DatedCall></DatedCalls></DatedVehicleJourney>'+
+  '<DatedVehicleJourney><DatedVehicleJourneyCode>451</DatedVehicleJourneyCode><DatedCalls><DatedCall><StopPointRef>TND</StopPointRef><AimedArrivalTime>2026-12-17T20:14:00+01:00</AimedArrivalTime></DatedCall></DatedCalls></DatedVehicleJourney>'+
+  '</DatedTimetableVersionFrame></ProductionTimetableDelivery></ServiceDelivery></Siri>';
+
+test('maps the board PT window to its snapshot date, also across daylight saving changes', () => {
+  assert.deepEqual(ptWindow('2026-12-17'),{start:'2026-12-16T16:00:00+01:00',end:'2026-12-18T00:00:00+01:00'});
+  for(const date of ['2026-12-17','2026-03-29','2026-03-30','2026-10-25','2026-10-26','2026-07-01']) {
+    const {start,end}=ptWindow(date);
+    assert.equal(ptSnapshotDateForWindow(start,end),date);
+  }
+  // The same instants written with another offset still match.
+  assert.equal(ptSnapshotDateForWindow('2026-12-16T15:00:00Z','2026-12-17T23:00:00Z'),'2026-12-17');
+  assert.equal(ptSnapshotDateForWindow('2026-12-16T17:00:00+01:00','2026-12-18T00:00:00+01:00'),null);
+  assert.equal(ptSnapshotDateForWindow('2026-12-16T16:00:00+01:00','2026-12-19T00:00:00+01:00'),null);
+  assert.equal(ptSnapshotDateForWindow('tull',''),null);
+});
+
+test('the scheduled job stores today\'s PT every 10 minutes and tomorrow\'s every 30', async () => {
+  const originalFetch=globalThis.fetch;
+  const ptCalls=[];
+  globalThis.fetch=async url=>{
+    if(String(url).includes('/pt/production-timetable.xml')) {
+      const params=new URL(String(url)).searchParams;
+      ptCalls.push(`${params.get('ValidityPeriod.StartTime')}|${params.get('ValidityPeriod.EndTime')}`);
+      return new Response(PT_FIXTURE,{status:200});
+    }
+    if(String(url).includes('getongoing')) return Response.json({Fares:[]});
+    return new Response(null,{status:200,headers:{ETag:'"same"'}});
+  };
+  const store=memoryKv();
+  try {
+    const start=Date.parse('2026-12-17T10:00:00Z');
+    for(let minute=0;minute<60;minute++) {
+      const pending=[];
+      await worker.scheduled({scheduledTime:start+minute*60000},{ROUTE_GRAPHS:store},{waitUntil(promise){pending.push(promise);}});
+      await Promise.all(pending);
+    }
+    const today=ptWindow('2026-12-17'), tomorrow=ptWindow('2026-12-18');
+    assert.equal(ptCalls.filter(call=>call===`${today.start}|${today.end}`).length,6);
+    assert.equal(ptCalls.filter(call=>call===`${tomorrow.start}|${tomorrow.end}`).length,2);
+    assert.equal(ptCalls.length,8);
+    const stored=store.data.get(ptSnapshotKey('2026-12-17'));
+    assert.ok(stored.value.byteLength>0);
+    assert.equal(stored.metadata.bytes,new TextEncoder().encode(PT_FIXTURE).length);
+    assert.ok(store.data.has(ptSnapshotKey('2026-12-18')));
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('/api/pt answers today\'s board from the stored snapshot without asking Bane NOR', async () => {
+  const originalFetch=globalThis.fetch;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const store=memoryKv();
+  let upstreamCalls=0;
+  globalThis.fetch=async ()=>{ upstreamCalls++; return new Response(PT_FIXTURE,{status:200}); };
+  try {
+    await storePtSnapshot(store,today,async()=>new Response(PT_FIXTURE,{status:200}));
+    const {start,end}=ptWindow(today);
+    const params=new URLSearchParams({'ValidityPeriod.StartTime':start,'ValidityPeriod.EndTime':end,StopPointRef:'ROS'});
+    const response=await worker.fetch(new Request(`https://togoversikt.no/api/pt?${params}`),{ROUTE_GRAPHS:store},{});
+    assert.equal(response.status,200);
+    assert.ok(response.headers.get('x-togoversikt-snapshot'));
+    const xml=await response.text();
+    assert.match(xml,/<StopPointRef>ROS<\/StopPointRef>/);
+    assert.doesNotMatch(xml,/<StopPointRef>TND<\/StopPointRef>/);
+    assert.equal(upstreamCalls,0);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('/api/pt asks Bane NOR when the snapshot is too old', async () => {
+  const originalFetch=globalThis.fetch;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const store=memoryKv();
+  let upstreamCalls=0;
+  globalThis.fetch=async ()=>{ upstreamCalls++; return new Response(PT_FIXTURE,{status:200}); };
+  try {
+    await storePtSnapshot(store,today,async()=>new Response(PT_FIXTURE,{status:200}),new Date(Date.now()-60*60*1000));
+    const {start,end}=ptWindow(today);
+    const params=new URLSearchParams({'ValidityPeriod.StartTime':start,'ValidityPeriod.EndTime':end,StopPointRef:'ROS'});
+    const response=await worker.fetch(new Request(`https://togoversikt.no/api/pt?${params}`),{ROUTE_GRAPHS:store},{});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('x-togoversikt-snapshot'),null);
+    assert.equal(upstreamCalls,1);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('an incomplete or failed PT download never replaces the snapshot', async () => {
+  const store=memoryKv();
+  await assert.rejects(storePtSnapshot(store,'2026-12-17',async()=>new Response(PT_FIXTURE.slice(0,-40),{status:200})),/ufullstendig/);
+  await assert.rejects(storePtSnapshot(store,'2026-12-17',async()=>new Response('<html>502</html>',{status:502})),/502/);
+  await assert.rejects(storePtSnapshot(store,'2026-12-17',async()=>new Response('<Siri><ServiceDelivery><Status>false</Status><ProductionTimetableDelivery></ProductionTimetableDelivery></ServiceDelivery></Siri>',{status:200})),/ufullstendig/);
+  assert.equal(store.data.size,0);
+});
