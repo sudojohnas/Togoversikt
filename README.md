@@ -87,5 +87,9 @@ printf '%s' 'https://ntfy.sh/topic' | npx wrangler secret put NTFY_TOPIC_URL
   Steder uten dokumenterte koordinater beholdes i tekstsøket. Entur Geocoder
   supplerer passasjerstasjoner og kan falle ut uten å stoppe det lokale posisjonssøket.
 
+Logo, favikon og appikoner (tog i lupe, `#2866a9`) lages fra samme tegning med
+`node scripts/build-icons.mjs`, som skriver `public/logo.svg`, `public/favicon.svg`
+og PNG-ikonene i `public/icons/`. Tegningen står også direkte i `public/index.html`.
+
 Ved feil: kontroller `/health`, Workers Logs/Issues, siste deploy og ntfy. Alle
 datakilder behandles som informative; løsningen er ikke sikkerhetskritisk.

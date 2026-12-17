@@ -1,8 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#17202a"/>
-  <path d="M17 15h30v26a9 9 0 0 1-9 9H26a9 9 0 0 1-9-9V15Z" fill="#fff"/>
-  <path d="M22 20h20v12H22z" fill="#9dd7f2"/>
-  <circle cx="24" cy="40" r="4" fill="#17202a"/>
-  <circle cx="40" cy="40" r="4" fill="#17202a"/>
-  <path d="m22 50-5 7m25-7 5 7M17 36h30" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
-</svg>
+<svg role="img" aria-label="Togoversikt" xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2866a9"/><g transform="translate(4.48 4.48) scale(0.86)"><defs><mask id="icon-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><rect x="22.4" y="19.4" width="12" height="6.5" rx="1.6" fill="#000"/><circle cx="24" cy="31" r="1.7" fill="#000"/><circle cx="32.8" cy="31" r="1.7" fill="#000"/></mask></defs><g fill="none" stroke="#fff" stroke-linecap="round"><circle cx="28.4" cy="28.4" r="19" stroke-width="5.5"/><path d="M42.9 42.9 53.4 53.4" stroke-width="8"/><path d="M24.4 14.9h8a5 5 0 0 1 5 5v11.5a4 4 0 0 1-4 4h-10a4 4 0 0 1-4-4V19.9a5 5 0 0 1 5-5Z" fill="#fff" stroke="none" mask="url(#icon-cut)"/><path d="m22.9 35.4-3 5.5M33.9 35.4l3 5.5" stroke-width="3"/></g></g></svg>
