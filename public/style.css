@@ -69,10 +69,10 @@ body {
 }
 /* Same drawing as /logo.svg, coloured with the page accent so it follows dark mode. */
 .brand-logo {
-  width: 1.05em;
-  height: 1.05em;
-  margin-right: 0.28em;
-  vertical-align: -0.16em;
+  width: 1.2em;
+  height: 1.2em;
+  margin-right: 0.24em;
+  vertical-align: -0.22em;
   color: var(--accent, #2866a9);
   flex: none;
 }
@@ -86,11 +86,6 @@ h1 {
   color: #101820;
   font-weight: 700;
   letter-spacing: -0.035em;
-}
-.beta-label {
-  display: inline-block;
-  color: #c42d38;
-  line-height: 1;
 }
 .kicker {
   font-size: 12px;
@@ -1722,7 +1717,6 @@ th {
 :root[data-theme="dark"] .brand-link:hover h1 {
   color: #72a9d8;
 }
-:root[data-theme="dark"] .beta-label,
 :root[data-theme="dark"] .error {
   color: #ff7d88 !important;
 }
@@ -2052,15 +2046,6 @@ button:active:not(:disabled) {
 }
 .topbar {
   align-items: center;
-}
-.beta-label {
-  margin-left: 7px;
-  padding: 3px 6px 2px;
-  border-radius: 5px;
-  background: rgba(196, 45, 56, 0.09);
-  font-size: 11px;
-  vertical-align: 0.55em;
-  transform: none;
 }
 .menu-btn,
 .theme-btn {
@@ -2442,12 +2427,6 @@ body.scroll-locked {
     font-size: 26px;
     white-space: nowrap;
   }
-  .beta-label {
-    font-size: 9.5px;
-    padding: 2px 5px 1px;
-    margin-left: 5px;
-    vertical-align: 0.6em;
-  }
   .menu-btn,
   .theme-btn {
     height: 38px;
@@ -2526,9 +2505,6 @@ body.scroll-locked {
     width: 17px;
     height: 17px;
   }
-}
-:root[data-theme="dark"] .beta-label {
-  background: rgba(255, 125, 136, 0.12);
 }
 :root[data-theme="dark"] .locate-inline:hover,
 :root[data-theme="dark"] .native-time-field:hover .time-display,
@@ -2749,10 +2725,6 @@ td {
     margin-top: 12px;
     padding: 10px 12px;
   }
-}
-.beta-label {
-  font-weight: 950;
-  letter-spacing: 0.09em;
 }
 .board-mode button,
 .compact-picker-field label,
