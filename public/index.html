@@ -115,7 +115,13 @@
         <button id="show-arrivals" type="button" aria-pressed="false">Ankomst</button>
         <button id="show-departures" type="button" aria-pressed="false">Avgang</button>
       </div>
-      <label id="pair-toggle" class="pair-toggle"><input id="pair-rows" type="checkbox" role="switch" checked><span class="pair-switch" aria-hidden="true"></span><span>Ankomst og avgang for samme tog på én rad</span></label>
+      <div class="view-options">
+        <button id="view-options-toggle" class="view-options-btn" type="button" aria-expanded="false" aria-controls="view-options-panel"><span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span><span>Visningsvalg</span></button>
+        <div id="view-options-panel" class="view-options-panel" role="group" aria-label="Visningsvalg" hidden>
+          <label class="view-option pair-option"><span><strong>Ankomst og avgang på samme rad</strong><small>Samme tog står på én rad når «Begge» er valgt. Gjelder landskap og PC.</small></span><input id="pair-rows" type="checkbox" role="switch" checked><span class="view-switch" aria-hidden="true"></span></label>
+          <label class="view-option"><span><strong>Farge på hele raden</strong><small>Grønn, gul eller rød bakgrunn etter status, som i den gamle visningen. Av: bare teksten har farge.</small></span><input id="row-colors" type="checkbox" role="switch"><span class="view-switch" aria-hidden="true"></span></label>
+        </div>
+      </div>
       <p id="graph-source-notice" class="graph-source-notice" role="note" hidden></p>
       <p id="data-warning" class="data-warning" role="status" hidden></p>
 

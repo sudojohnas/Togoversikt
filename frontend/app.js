@@ -238,6 +238,28 @@ $('pair-rows').addEventListener('change', () => {
   else renderTableHead();
 });
 const pairedRows = () => boardMode === 'both' && pairSameTrain && Boolean(wideScreen?.matches);
+
+// Visningsvalg: farge på hele raden (som den gamle visningen) eller bare på teksten.
+const ROW_COLORS_STORAGE_KEY = 'togoversikt-row-colors';
+let rowColors = false;
+try { rowColors = localStorage.getItem(ROW_COLORS_STORAGE_KEY) === 'on'; } catch {}
+$('row-colors').checked = rowColors;
+document.documentElement.classList.toggle('row-colors', rowColors);
+$('row-colors').addEventListener('change', () => {
+  rowColors = $('row-colors').checked;
+  document.documentElement.classList.toggle('row-colors', rowColors);
+  try { localStorage.setItem(ROW_COLORS_STORAGE_KEY, rowColors ? 'on' : 'off'); } catch {}
+});
+
+function setViewOptionsOpen(open) {
+  $('view-options-panel').hidden = !open;
+  $('view-options-toggle').setAttribute('aria-expanded', String(open));
+}
+$('view-options-toggle').addEventListener('click', () => setViewOptionsOpen($('view-options-panel').hidden));
+document.addEventListener('click', e => { if (!e.target.closest('.view-options')) setViewOptionsOpen(false); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('view-options-panel').hidden) { setViewOptionsOpen(false); $('view-options-toggle').focus(); }
+});
 wideScreen?.addEventListener?.('change', () => {
   if (!$('results').hidden && !$('table-panel').hidden && lastTrainItems.length) renderTrainRows();
   else renderTableHead();
@@ -873,7 +895,6 @@ function updateBoardModeControls() {
     $(id).classList.toggle('active',active);
     $(id).setAttribute('aria-pressed',String(active));
   }
-  $('pair-toggle').hidden = boardMode !== 'both';
   renderTableHead();
 }
 

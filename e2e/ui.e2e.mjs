@@ -96,7 +96,8 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   assert.deepEqual(await times('1175'), ['–', '12:40']);
   // Bryteren gir én rad per ankomst og avgang, og valget huskes.
   assert.ok(await page.locator('#pair-rows').isChecked());
-  await page.click('#pair-toggle');
+  const togglePairs = async () => { await page.click('#view-options-toggle'); await page.locator('label', {has: page.locator('#pair-rows')}).click(); await page.keyboard.press('Escape'); };
+  await togglePairs();
   assert.equal(await rows.count(), 5);
   assert.equal((await page.locator('#table-panel thead th').first().textContent()), 'Tid');
   assert.deepEqual(await page.locator('#rows .train-row', {hasText: '2150'}).locator('.event-cell').allInnerTexts(), ['Ankomst', 'Avgang']);
@@ -106,7 +107,7 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   await page.waitForSelector('#rows .train-row');
   assert.equal(await page.locator('#pair-rows').isChecked(), false);
   assert.equal(await rows.count(), 5);
-  await page.click('#pair-toggle');
+  await togglePairs();
   assert.equal(await rows.count(), 3);
   // Mobilen viser fortsatt ett kort per ankomst og avgang.
   await page.setViewportSize({width: 390, height: 844});
@@ -115,9 +116,42 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   await page.click('#show-arrivals');
   await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 4);
   assert.deepEqual(await page.locator('#table-panel thead th').allTextContents(), ['Ankomst', 'Tog', 'Status', 'Spor']);
-  assert.ok(await page.locator('#pair-toggle').isHidden());
   assert.deepEqual(errors, []);
 });
+
+for (const viewport of [{width: 390, height: 844}, {width: 1280, height: 800}]) {
+  test(`visningsvalg gir farge på hele raden og svart skrift (${viewport.width} px)`, async t => {
+    const {page, errors} = await openBoard(t, {viewport});
+    const delayed = page.locator('#rows .train-row', {hasText: '823'});
+    const status = viewport.width > 720 ? delayed.locator('.status-cell .mc-st') : delayed.locator('.mc-status .mc-st');
+    const color = locator => locator.evaluate(el => getComputedStyle(el).color);
+    // Radene har en kort fargeovergang, så vent til bakgrunnen er ferdig byttet.
+    const background = async expected => {
+      await delayed.evaluate((el, value) => new Promise((resolve, reject) => {
+        const until = Date.now() + 2000;
+        const check = () => getComputedStyle(el).backgroundColor === value ? resolve()
+          : Date.now() > until ? reject(new Error(`bakgrunn ${getComputedStyle(el).backgroundColor}`)) : requestAnimationFrame(check);
+        check();
+      }), expected);
+      return expected;
+    };
+    assert.equal(await color(status), 'rgb(138, 98, 0)');
+    assert.ok(await page.locator('#view-options-panel').isHidden());
+    await page.click('#view-options-toggle');
+    assert.ok(await page.locator('#view-options-panel').isVisible());
+    await page.locator('label', {has: page.locator('#row-colors')}).click();
+    assert.equal(await background('rgb(255, 245, 210)'), 'rgb(255, 245, 210)');
+    assert.equal(await color(status), 'rgb(23, 32, 42)');
+    await page.mouse.click(5, 5);
+    assert.ok(await page.locator('#view-options-panel').isHidden());
+    await page.reload();
+    await page.fill('#location', 'Oslo S');
+    await page.locator('.suggestion').first().click();
+    await page.waitForSelector('#rows .train-row');
+    assert.equal(await background('rgb(255, 245, 210)'), 'rgb(255, 245, 210)');
+    assert.deepEqual(errors, []);
+  });
+}
 
 test('åpner togdetaljer og lukker dem igjen', async t => {
   const {page, errors} = await openBoard(t);
