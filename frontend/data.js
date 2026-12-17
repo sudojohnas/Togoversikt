@@ -592,10 +592,10 @@ function zonedIso(date,time) { return `${date}T${time}:00${offsetFor(date,time)}
 function addDays(date,days) { const d=new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }
 function minutes(hhmm) { const [h,m]=hhmm.split(':').map(Number); return h*60+m; }
 function fetchWithTimeout(url, options={}) {
-  const signal=options.signal || (typeof AbortSignal?.timeout==='function'?AbortSignal.timeout(15000):undefined);
+  const signal=options.signal || (typeof AbortSignal?.timeout==='function'?AbortSignal.timeout(options.timeout || 15000):undefined);
   return fetch(url,{...options,signal});
 }
-async function fetchText(url) { const r=await fetchWithTimeout(url); const text=await r.text(); if(!r.ok) throw new Error(`Datakilden svarte ${r.status}`); return text; }
+async function fetchText(url, options={}) { const r=await fetchWithTimeout(url,options); const text=await r.text(); if(!r.ok) throw new Error(`Datakilden svarte ${r.status}`); return text; }
 async function fetchJson(url) { const r=await fetchWithTimeout(url); const data=await r.json(); if(!r.ok) throw new Error(`Datakilden svarte ${r.status}`); return data; }
 async function getTogkart(locationCode='',force=false) {
   const key=String(locationCode || '').toUpperCase();
@@ -689,7 +689,7 @@ async function getPlan(date, locationCode, force=false, trainNumbers=[], fullJou
   if(fullJourney) p.set('IncludeFullJourney','true');
   const entry={ts:Date.now()};
   entry.promise=(async()=>{
-    const data=parsePt(await fetchText(`/api/pt?${p}`)); planCache.set(key,{ts:Date.now(),data}); return data;
+    const data=parsePt(await fetchText(`/api/pt?${p}`,{timeout:50000})); planCache.set(key,{ts:Date.now(),data}); return data;
   })();
   if(!force) planCache.set(key,entry);
   try { return await entry.promise; }

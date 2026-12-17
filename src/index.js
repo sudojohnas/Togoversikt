@@ -170,8 +170,10 @@ async function proxyProductionTimetable(request, ctx) {
   if(cached) return cached;
   const upstream=new URL(`${SIRI}/pt/production-timetable.xml`);
   copyParams(incoming.searchParams,upstream.searchParams,['ValidityPeriod.StartTime','ValidityPeriod.EndTime']);
+  // The production timetable for the whole network is about 15 MB and can take
+  // well over 15 seconds to download when Bane NOR is busy.
   const response=await fetchUpstream(upstream.toString(),{
-    cf:{cacheEverything:true,cacheTtl:600},headers:{'User-Agent':'Togoversikt.no/1.0'}
+    cf:{cacheEverything:true,cacheTtl:600},headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(45000)
   });
   const xml=await response.text();
   const result=new Response(response.ok?filterProductionTimetableXml(xml,locationCode,trainNumbers,!fullJourney):xml,{
