@@ -222,7 +222,8 @@ test('togvisningen har Lukk på høyde med Oppdater, og en Lukk-pille når man h
   await page.waitForFunction(() => document.getElementById('close-detail-pill').classList.contains('shown'));
   await pill.click();
   assert.equal(await page.locator('#detail').getAttribute('open'), null);
-  assert.equal(await pill.evaluate(el => el.classList.contains('shown')), false);
+  // Lukke-hendelsen kommer etter klikket, så pillen skjules et øyeblikk senere.
+  await page.waitForFunction(() => !document.getElementById('close-detail-pill').classList.contains('shown'), null, {timeout: 2000});
   assert.deepEqual(errors, []);
 });
 
