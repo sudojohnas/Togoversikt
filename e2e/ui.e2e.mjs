@@ -267,6 +267,34 @@ test('startsiden har tips-knapp under kortene og OBS etter den', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', async t => {
+  const {server, url} = await startServer();
+  const context = await browser.newContext({viewport: {width: 390, height: 844}});
+  const page = await context.newPage();
+  t.after(async () => { await context.close(); server.close(); });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(url);
+  const boxes = await page.evaluate(() => ['tips-open', 'support-open', 'feedback-link'].map(id => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return {top: r.top, bottom: r.bottom, width: r.width, height: r.height};
+  }));
+  const [tips, support, feedback] = boxes;
+  assert.ok(support.top >= tips.bottom && feedback.top >= tips.bottom, 'knappene skal ligge under tips-knappen');
+  assert.equal(Math.round(support.top), Math.round(feedback.top), 'knappene skal ligge ved siden av hverandre');
+  assert.equal(Math.round(support.width), Math.round(feedback.width));
+  assert.equal(Math.round(support.height), Math.round(feedback.height));
+  assert.equal(await page.getAttribute('#feedback-link', 'href'), 'mailto:johnasthorn@gmail.com?subject=FORSLAG%20TOGOVERSIKT');
+  const obsAfter = await page.evaluate(() => document.querySelector('.welcome-actions').compareDocumentPosition(document.querySelector('.welcome-warning')) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(obsAfter, 'OBS skal stå under knappene');
+  await page.click('#support-open');
+  await page.waitForSelector('#support-dialog[open]');
+  assert.match(await page.locator('#support-dialog').innerText(), /Vippsnummer/);
+  await page.click('#support-close');
+  assert.equal(await page.locator('#support-dialog').getAttribute('open'), null);
+  assert.deepEqual(errors, []);
+});
+
 test('filter og velgere har Lukk-knapp', async t => {
   const {page, errors} = await openBoard(t);
   await page.click('#filter-open');
