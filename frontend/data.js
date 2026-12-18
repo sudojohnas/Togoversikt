@@ -268,13 +268,18 @@ function parsePt(xml) {
   }
   return {journeys,source_time:delivery.ResponseTimestamp || service.ResponseTimestamp || null};
 }
+// Creating an Intl.DateTimeFormat is slow, and an archived day has some
+// hundred thousand times to convert, so the formatters are made once.
+const OSLO_PARTS_FORMAT=new Intl.DateTimeFormat('en-CA',{
+  timeZone:'Europe/Oslo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+});
+const OSLO_OFFSET_FORMAT=new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Oslo',timeZoneName:'longOffset'});
+const offsetCache=new Map();
 function epochOsloIso(value) {
   if(!value) return '';
   const d=new Date(Number(value)*1000);
   if(Number.isNaN(d.getTime())) return '';
-  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{
-    timeZone:'Europe/Oslo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
-  }).formatToParts(d).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));
+  const parts=Object.fromEntries(OSLO_PARTS_FORMAT.formatToParts(d).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));
   const date=`${parts.year}-${parts.month}-${parts.day}`, time=`${parts.hour}:${parts.minute}:${parts.second}`;
   return `${date}T${time}${offsetFor(date,`${parts.hour}:${parts.minute}`)}`;
 }
@@ -588,9 +593,15 @@ export function mergeLiveItems(plannedItems=[], smItems=[], togkartItems=[]) {
 }
 
 function offsetFor(date,time='12:00') {
-  const probe=new Date(`${date}T${time}:00Z`);
-  const value=new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Oslo',timeZoneName:'longOffset'}).formatToParts(probe).find(p=>p.type==='timeZoneName')?.value || 'GMT+01:00';
-  return value.replace('GMT','');
+  const key=`${date}T${time}`;
+  const cached=offsetCache.get(key);
+  if(cached) return cached;
+  const probe=new Date(`${key}:00Z`);
+  const value=OSLO_OFFSET_FORMAT.formatToParts(probe).find(p=>p.type==='timeZoneName')?.value || 'GMT+01:00';
+  const offset=value.replace('GMT','');
+  if(offsetCache.size>5000) offsetCache.clear();
+  offsetCache.set(key,offset);
+  return offset;
 }
 function zonedIso(date,time) { return `${date}T${time}:00${offsetFor(date,time)}`; }
 function addDays(date,days) { const d=new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }
