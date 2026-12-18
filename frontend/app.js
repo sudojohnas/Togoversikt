@@ -45,7 +45,7 @@ function noticeTimeSummary(notice) {
 
 function renderOperationalNotices() {
   const container = $('operational-notices');
-  const notices = operationalNoticesForLocation($('location').dataset.code,new Date(),lastOperationalNotices);
+  const notices = operationalNoticesForLocation($('station-search').dataset.code,new Date(),lastOperationalNotices);
   container.hidden = !notices.length;
   container.innerHTML = notices.map(notice => `
     <article class="operational-notice">
@@ -94,8 +94,8 @@ function dataSignature(data) {
 
 function currentTrainQuery(fromTime=$('from').value || '00:00') {
   return {
-    location: $('location').value.trim(),
-    locationCode: $('location').dataset.code || '',
+    location: $('station-search').value.trim(),
+    locationCode: $('station-search').dataset.code || '',
     date: $('date').value,
     fromTime,
     toTime: $('to').value || '23:59',
@@ -107,8 +107,8 @@ async function fetchLocations(q) { return searchLocationData(q); }
 
 function hideSuggestions() {
   $('suggestions').hidden = true;
-  $('location').setAttribute('aria-expanded','false');
-  $('location').removeAttribute('aria-activedescendant');
+  $('station-search').setAttribute('aria-expanded','false');
+  $('station-search').removeAttribute('aria-activedescendant');
   activeSuggestion = -1;
 }
 
@@ -116,7 +116,7 @@ function drawSuggestions() {
   if (!suggestions.length) {
     $('suggestions').innerHTML = '<div class="suggestion-empty">Ingen treff</div>';
     $('suggestions').hidden = false;
-    $('location').setAttribute('aria-expanded','true');
+    $('station-search').setAttribute('aria-expanded','true');
     return;
   }
   $('suggestions').innerHTML = suggestions.map((x, i) => `
@@ -125,9 +125,9 @@ function drawSuggestions() {
       <b>${esc(x.code)}</b>
     </button>`).join('');
   $('suggestions').hidden = false;
-  $('location').setAttribute('aria-expanded','true');
-  if(activeSuggestion>=0) $('location').setAttribute('aria-activedescendant',`suggestion-${activeSuggestion}`);
-  else $('location').removeAttribute('aria-activedescendant');
+  $('station-search').setAttribute('aria-expanded','true');
+  if(activeSuggestion>=0) $('station-search').setAttribute('aria-activedescendant',`suggestion-${activeSuggestion}`);
+  else $('station-search').removeAttribute('aria-activedescendant');
   $('suggestions').querySelectorAll('.suggestion').forEach(btn => {
     btn.addEventListener('mousedown', e => {
       e.preventDefault();
@@ -144,9 +144,9 @@ function resetFromToNow() {
 }
 
 function selectLocation(location) {
-  $('location').value = location.name;
-  $('location').dataset.code = location.code;
-  $('location').dataset.kind = location.kind;
+  $('station-search').value = location.name;
+  $('station-search').dataset.code = location.code;
+  $('station-search').dataset.kind = location.kind;
   $('blockpost-notice').hidden = location.kind !== 'Blokkpost';
 }
 
@@ -162,13 +162,13 @@ function chooseSuggestion(index) {
   // Close the on-screen keyboard and start the new board from the top. With
   // the field still focused, iPhone Safari kept the keyboard open while the
   // board was reloaded and could leave the page scrolled to the bottom.
-  $('location').blur();
+  $('station-search').blur();
   window.scrollTo({top: 0, left: 0, behavior: 'instant'});
   loadTrains();
 }
 
 async function updateSuggestions() {
-  const q = $('location').value.trim();
+  const q = $('station-search').value.trim();
   if (!q) { hideSuggestions(); return; }
   suggestions = await fetchLocations(q);
   activeSuggestion = -1;
@@ -452,8 +452,8 @@ function resetFilters() {
 function applyTrainData(d) {
   lastDataSignature = dataSignature(d);
   $('update-notice').hidden = true;
-  if (d.location_code) $('location').dataset.code = d.location_code;
-  if (d.location) $('location').value = d.location;
+  if (d.location_code) $('station-search').dataset.code = d.location_code;
+  if (d.location) $('station-search').value = d.location;
   if (activeLocationCode && d.location_code && activeLocationCode !== d.location_code) {
     hiddenCategories.clear();
     hiddenTracks.clear();
@@ -476,8 +476,8 @@ function applyTrainData(d) {
 }
 
 async function loadRouteGraphs(requestId) {
-  const locationCode=$('location').dataset.code || '';
-  const locationName=$('location').value.trim() || locationCode;
+  const locationCode=$('station-search').dataset.code || '';
+  const locationName=$('station-search').value.trim() || locationCode;
   if(!locationCode) { $('route-graphs').hidden=true; return; }
   $('route-graphs').hidden=false;
   $('route-graphs-title').textContent=`Rutegrafer for ${locationName}`;
@@ -512,7 +512,7 @@ async function loadTrains(allowModeFallback=true) {
     $('from').value = localTime(new Date());
     syncPickerButtons();
   }
-  const locationName = $('location').value.trim();
+  const locationName = $('station-search').value.trim();
   $('welcome').hidden = true;
   $('results').hidden = false;
   $('results').setAttribute('aria-busy','true');
@@ -587,8 +587,8 @@ async function openDetail(itemKey, force=false) {
     const x = await trainDetail({
       journeyId,
       date: $('date').value,
-      locationCode: $('location').dataset.code || '',
-      locationName: $('location').value.trim(),
+      locationCode: $('station-search').dataset.code || '',
+      locationName: $('station-search').value.trim(),
       today: localDate(new Date()),
       item,
       force,
@@ -607,7 +607,7 @@ async function openDetail(itemKey, force=false) {
       </div>`;
     }).join('');
     let graphLinks=[];
-    try { graphLinks=await trainGraphsForJourney($('location').dataset.code || '',$('date').value,x.route || []); } catch {}
+    try { graphLinks=await trainGraphsForJourney($('station-search').dataset.code || '',$('date').value,x.route || []); } catch {}
     const sourceUrl=x.source_url || item?.graph_url;
     if(sourceUrl) {
       const sourceLine=Number(new URL(sourceUrl).searchParams.get('selectLine'));
@@ -635,9 +635,9 @@ async function openDetail(itemKey, force=false) {
     $('detail-content').innerHTML = `<p class="error">${esc(e.message)}</p>`;
   }
 }
-$('location').addEventListener('input', () => {
-  $('location').dataset.code = '';
-  $('location').dataset.kind = '';
+$('station-search').addEventListener('input', () => {
+  $('station-search').dataset.code = '';
+  $('station-search').dataset.kind = '';
   $('blockpost-notice').hidden = true;
   lastOperationalNotices = [];
   renderOperationalNotices();
@@ -645,15 +645,16 @@ $('location').addEventListener('input', () => {
   searchTimer = setTimeout(updateSuggestions, 120);
 });
 
-$('location').addEventListener('focus', () => {
-  if ($('location').value.trim()) updateSuggestions();
+$('station-search').addEventListener('focus', () => {
+  if ($('station-search').value.trim()) updateSuggestions();
 });
 
-$('location').addEventListener('keydown', e => {
+$('station-search').addEventListener('keydown', e => {
   if ($('suggestions').hidden || !suggestions.length) return;
   if (e.key === 'ArrowDown') { e.preventDefault(); activeSuggestion = Math.min(activeSuggestion + 1, suggestions.length - 1); drawSuggestions(); }
   if (e.key === 'ArrowUp') { e.preventDefault(); activeSuggestion = Math.max(activeSuggestion - 1, 0); drawSuggestions(); }
-  if (e.key === 'Enter' && activeSuggestion >= 0) { e.preventDefault(); chooseSuggestion(activeSuggestion); }
+  // The keyboard's «Søk» key picks the highlighted suggestion, or the first one.
+  if (e.key === 'Enter') { e.preventDefault(); chooseSuggestion(Math.max(activeSuggestion, 0)); }
   if (e.key === 'Escape') hideSuggestions();
 });
 
@@ -676,7 +677,7 @@ function nextDateString(value) {
 }
 function updateNextDayButton() {
   const date = $('date').value;
-  if (!date || !$('location').dataset.code) { $('next-day').hidden = true; return; }
+  if (!date || !$('station-search').dataset.code) { $('next-day').hidden = true; return; }
   const [y,m,d] = nextDateString(date).split('-').map(Number);
   $('next-day-label').textContent = nextDayLabelFmt.format(new Date(Date.UTC(y, m - 1, d)));
   $('next-day').hidden = false;
@@ -729,7 +730,7 @@ function renderCalendar() {
     if ($('date').value===localDate(new Date())) { $('from').value=localTime(new Date()); autoFromNow=true; }
     else { $('from').value='00:00'; autoFromNow=false; }
     syncPickerButtons(); $('value-picker').close();
-    if ($('location').dataset.code) loadTrains();
+    if ($('station-search').dataset.code) loadTrains();
   });
 }
 $('date-display').onclick=openDatePicker;
@@ -737,7 +738,7 @@ for(const target of ['from','to']) $(target).addEventListener('change',()=>{
   if(!$(target).value) return;
   if(target==='from') autoFromNow=false;
   syncPickerButtons();
-  if($('location').dataset.code) loadTrains();
+  if($('station-search').dataset.code) loadTrains();
 });
 $('picker-close').onclick=()=>$('value-picker').close();
 $('value-picker').addEventListener('click',e=>{if(e.target===$('value-picker')) $('value-picker').close();});
@@ -895,15 +896,15 @@ document.addEventListener('keydown', e => {
 if (location.hash === '#togkart') showTrainMap();
 
 async function checkForUpdates() {
-  if (updateCheckRunning || $('results').hidden || !$('location').dataset.code) return;
+  if (updateCheckRunning || $('results').hidden || !$('station-search').dataset.code) return;
   if ($('date').value !== localDate(new Date()) || document.hidden) return;
   updateCheckRunning = true;
   try {
-    const requestedCode = $('location').dataset.code;
+    const requestedCode = $('station-search').dataset.code;
     const checkFrom = autoFromNow ? localTime(new Date()) : ($('from').value || '00:00');
     const d = await queryTrains(currentTrainQuery(checkFrom));
     const signature = dataSignature(d);
-    if ($('location').dataset.code !== requestedCode) return;
+    if ($('station-search').dataset.code !== requestedCode) return;
     if (lastDataSignature !== null && signature !== lastDataSignature) $('update-notice').hidden = false;
   } catch (_) {
     // Bakgrunnssjekk skal aldri forstyrre brukeren.
@@ -933,7 +934,7 @@ function setBoardMode(mode) {
   boardMode = mode;
   boardModeManuallySelected = true;
   updateBoardModeControls();
-  if ($('location').dataset.code) loadTrains(false);
+  if ($('station-search').dataset.code) loadTrains(false);
 }
 
 $('show-arrivals').addEventListener('click', () => setBoardMode('arrival'));

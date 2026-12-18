@@ -53,7 +53,7 @@ async function openBoard(t, {api, viewport = {width: 390, height: 844}} = {}) {
   page.on('pageerror', error => errors.push(error.message));
   await page.clock.setFixedTime(NOW);
   await page.goto(url);
-  await page.fill('#location', 'Oslo S');
+  await page.fill('#station-search', 'Oslo S');
   await page.locator('.suggestion').first().click();
   await page.waitForSelector('#table-panel:not([hidden])');
   t.after(async () => { await context.close(); server.close(); });
@@ -102,7 +102,7 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   assert.equal((await page.locator('#table-panel thead th').first().textContent()), 'Tid');
   assert.deepEqual(await page.locator('#rows .train-row', {hasText: '2150'}).locator('.event-cell').allInnerTexts(), ['Ankomst', 'Avgang']);
   await page.reload();
-  await page.fill('#location', 'Oslo S');
+  await page.fill('#station-search', 'Oslo S');
   await page.locator('.suggestion').first().click();
   await page.waitForSelector('#rows .train-row');
   assert.equal(await page.locator('#pair-rows').isChecked(), false);
@@ -147,7 +147,7 @@ test('visningsvalg gir farge på hele raden og svart skrift på PC', async t => 
   await page.mouse.click(5, 5);
   assert.ok(await page.locator('#view-options-panel').isHidden());
   await page.reload();
-  await page.fill('#location', 'Oslo S');
+  await page.fill('#station-search', 'Oslo S');
   await page.locator('.suggestion').first().click();
   await page.waitForSelector('#rows .train-row');
   assert.equal(await background('rgb(255, 245, 210)'), 'rgb(255, 245, 210)');
@@ -210,11 +210,25 @@ test('siden bak togdetaljene står stille når man sveiper i dialogen', async t 
 test('valg av ny stasjon lukker tastaturet og starter øverst på siden', async t => {
   const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 500}});
   await page.evaluate(() => scrollTo(0, 40));
-  await page.fill('#location', 'Oslo S');
+  await page.fill('#station-search', 'Oslo S');
   await page.locator('.suggestion').first().click();
   await page.waitForSelector('#table-panel:not([hidden])');
-  assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'location');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'station-search');
   assert.equal(await page.evaluate(() => scrollY), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('søkefeltet er et søkefelt uten autoutfylling, og Søk velger første forslag', async t => {
+  const {page, errors} = await openBoard(t);
+  const input = page.locator('#station-search');
+  assert.equal(await input.getAttribute('type'), 'search');
+  assert.equal(await input.getAttribute('autocomplete'), 'off');
+  await input.fill('Oslo S');
+  await page.waitForSelector('.suggestion');
+  await input.press('Enter');
+  await page.waitForSelector('#table-panel:not([hidden])');
+  assert.equal(await input.inputValue(), 'Oslo S');
+  assert.equal(await page.locator('#suggestions').isHidden(), true);
   assert.deepEqual(errors, []);
 });
 

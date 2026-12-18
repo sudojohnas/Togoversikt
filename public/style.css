@@ -842,6 +842,18 @@ th {
     border-radius: 8px;
   }
 }
+/* The station search is type="search" so iPhone Safari does not offer contact
+   AutoFill on it; keep the look of the other fields. */
+.location-input-row input[type="search"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.location-input-row input[type="search"]::-webkit-search-decoration,
+.location-input-row input[type="search"]::-webkit-search-cancel-button,
+.location-input-row input[type="search"]::-webkit-search-results-button {
+  -webkit-appearance: none;
+  display: none;
+}
 .location-input-row input {
   width: 100%;
   min-width: 0;
