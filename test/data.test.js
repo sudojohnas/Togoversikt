@@ -445,6 +445,27 @@ test('adds operational graph points to a SIRI detail route as passings', () => {
   assert.equal(merged.source,'Bane NOR SIRI PT + rutegraf');
 });
 
+test('takes only passings from the graph, never a station SIRI already has', () => {
+  // Train 2203: the graph for line 7 reads the dwell at Oslo S as an extra
+  // visit to Nationaltheatret, so it lists both stations twice.
+  const detail={source:'Bane NOR SIRI ET',route:[
+    {code:'ALA',name:'Alna',planned:'05:32',state:'recorded'},
+    {code:'BR',name:'Bryn',planned:'05:35',state:'recorded'},
+    {code:'OSL',name:'Oslo S',planned:'05:41',state:'estimated'},
+    {code:'NTH',name:'Nationaltheatret',planned:'05:43',state:'estimated'},
+    {code:'SKØ',name:'Skøyen',planned:'05:47',state:'estimated'},
+  ]};
+  const graphRoute=[
+    {code:'ALA',time:'05:32'},{code:'BRB',name:'Brobekk',time:'05:33'},{code:'BR',time:'05:35'},
+    {code:'OSL',time:'05:39'},{code:'NTH',time:'05:40'},{code:'OSL',time:'05:41'},{code:'NTH',time:'05:43'},
+    {code:'SKØ',time:'05:46'},
+  ];
+  const merged=mergeDetailRouteWithGraph(detail,graphRoute,'OSL');
+  assert.deepEqual(merged.route.map(stop=>stop.code),['ALA','BRB','BR','OSL','NTH','SKØ']);
+  assert.equal(merged.route.find(stop=>stop.code==='BRB').passing,true);
+  assert.equal(merged.route.filter(stop=>stop.graph_passing).length,1);
+});
+
 test('marks graph passings between SIRI-cancelled stops as cancelled', () => {
   const detail={source:'Bane NOR SIRI ET',route:[
     {code:'TBG',name:'Tønsberg',planned:'20:00',status:'Innstilt',state:'estimated'},

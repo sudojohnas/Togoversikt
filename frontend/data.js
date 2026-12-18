@@ -1304,17 +1304,24 @@ export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode=''
   if(!matches.length) return detail;
   const routeMatchByGraph=new Map(matches.map(match=>[match.graphIndex,match.routeIndex]));
   const firstRouteIndex=matches[0].routeIndex, lastRouteIndex=matches.at(-1).routeIndex;
-  const graphStops=graphRoute.map((point,index)=>{
+  // SIRI decides which stations the train calls at and in what order. The
+  // graph only adds the points SIRI leaves out (block posts and stations the
+  // train runs through), so a graph misread can never put a SIRI station in
+  // the route twice or out of order.
+  const inSiriRoute=point=>route.some(stop=>stop.code===point.code &&
+    clockDistance(stop.planned || stop.actual || stop.expected,point.time)<=30);
+  const graphStops=graphRoute.flatMap((point,index)=>{
     const routeIndex=routeMatchByGraph.get(index);
-    if(routeIndex!=null) return route[routeIndex];
-    return {
+    if(routeIndex!=null) return [route[routeIndex]];
+    if(inSiriRoute(point)) return [];
+    return [{
       code:point.code,name:point.name || point.code,planned:point.time,expected:null,actual:null,
       ...(point.date?{planned_date:point.date}:{}),
       planned_arrival:null,expected_arrival:null,actual_arrival:null,
       planned_departure:null,expected_departure:null,actual_departure:null,
       platform:'',passing:true,status:'Planlagt passering',state:'planned',
       selected:point.code===locationCode,graph_passing:true,
-    };
+    }];
   });
   const matchedRouteIndexes=new Set(matches.map(match=>match.routeIndex));
   const missingSiriStops=route.slice(firstRouteIndex,lastRouteIndex+1)
