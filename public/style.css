@@ -4117,3 +4117,9 @@ body {
 :root[data-theme="dark"] .tips-variants {
   color: #b4c4d2;
 }
+.tips-head {
+  align-items: center;
+}
+.tips-head h2 {
+  margin: 0;
+}
