@@ -3703,14 +3703,11 @@ th {
    (viewport-fit=cover) and lays a blur and fade over the top of the page that
    reaches roughly 40px below the status bar. Push the logo, the buttons and
    the menu clear of it, and keep clear of the notch and the home indicator.
-   --app-top-extra is zero in the browser and wherever there is no top inset. */
+   iOS does not report display-mode: standalone for these apps, so this keys
+   on the top inset alone: it is zero wherever the page is not under a status
+   bar, and --app-top-extra is then zero too. */
 :root {
-  --app-top-extra: 0px;
-}
-@media (display-mode: standalone), (display-mode: fullscreen) {
-  :root {
-    --app-top-extra: min(36px, env(safe-area-inset-top));
-  }
+  --app-top-extra: min(36px, env(safe-area-inset-top));
 }
 body {
   padding-top: calc(env(safe-area-inset-top) + var(--app-top-extra));
