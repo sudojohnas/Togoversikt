@@ -426,6 +426,24 @@ async function fetchEnturActuals() {
   return {journeys,errors};
 }
 
+// How many SIRI archive rounds in a row have failed, this one included. Only
+// failures are written, so a successful round costs nothing: a failure more
+// than one round after the last one starts a new count.
+const SIRI_ALERT_AFTER_FAILURES=3;
+const SIRI_FAILURE_KEY='cron-status:siri-failures';
+async function siriFailureStreak(store, scheduledAt) {
+  if(!store) return SIRI_ALERT_AFTER_FAILURES;
+  try {
+    const previous=await store.get(SIRI_FAILURE_KEY,'json');
+    const since=previous ? scheduledAt.getTime()-Date.parse(previous.at) : Infinity;
+    const count=since>0 && since<=4*60*1000 ? Number(previous.count || 0)+1 : 1;
+    await store.put(SIRI_FAILURE_KEY,JSON.stringify({count,at:scheduledAt.toISOString()}),{expirationTtl:60*60});
+    return count;
+  } catch {
+    return SIRI_ALERT_AFTER_FAILURES;
+  }
+}
+
 // What actually happened on a date: the Togkart archive and the SIRI archive
 // combined, one journey per train.
 async function togkartArchive(request, store) {
@@ -911,7 +929,15 @@ export default {
       // today or tomorrow.
       if(minute%3===2) {
         try { log.siri_archive=await archiveSiri(scheduledAt,env.ROUTE_GRAPHS); }
-        catch(error) { log.siri_archive_error=errorMessage(error); problems.push(`SIRI-arkiv: ${log.siri_archive_error}`); }
+        catch(error) {
+          log.siri_archive_error=errorMessage(error);
+          // Bane NOR answers slowly now and then; the next round three minutes
+          // later catches up. Only failures in a row are worth an alert.
+          log.siri_archive_failures=await siriFailureStreak(env.ROUTE_GRAPHS,scheduledAt);
+          if(log.siri_archive_failures>=SIRI_ALERT_AFTER_FAILURES) {
+            problems.push(`SIRI-arkiv: ${log.siri_archive_error} (${log.siri_archive_failures} ganger på rad)`);
+          }
+        }
       }
       if(days!=null) {
         const graphDate=addDateDays(date,days);

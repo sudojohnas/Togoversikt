@@ -593,3 +593,44 @@ test('an incomplete or failed PT download never replaces the snapshot', async ()
   await assert.rejects(storePtSnapshot(store,'2026-12-17',async()=>new Response('<Siri><ServiceDelivery><Status>false</Status><ProductionTimetableDelivery></ProductionTimetableDelivery></ServiceDelivery></Siri>',{status:200})),/ufullstendig/);
   assert.equal(store.data.size,0);
 });
+
+test('a single slow SIRI round gives no alert, three in a row do', async () => {
+  const originalFetch=globalThis.fetch;
+  const values=new Map(), notifications=[];
+  const store={
+    async get(key,type){ const value=values.get(key); return type==='json' && value ? JSON.parse(value) : value || null; },
+    async put(key,value){ values.set(key,value); },
+    async list(){ return {keys:[],list_complete:true}; },
+  };
+  let siriDown=true;
+  globalThis.fetch=async (url,options={})=>{
+    const href=String(url);
+    if(href.startsWith('https://ntfy.sh/')) { notifications.push(String(options.body)); return new Response('ok'); }
+    if(href.includes('EstimatedTimetable')) {
+      if(siriDown) throw new DOMException('The operation was aborted due to timeout','TimeoutError');
+      return new Response('<Siri></Siri>');
+    }
+    return new Response('<Siri></Siri>');
+  };
+  const env={NTFY_TOPIC_URL:'https://ntfy.sh/test-topic',ROUTE_GRAPHS:store};
+  const run=async iso=>{ const waits=[]; await worker.scheduled({scheduledTime:Date.parse(iso)},env,{waitUntil(p){waits.push(p);}}); await Promise.all(waits); };
+  try {
+    // Minutt 11 og 14: to feil på rad gir ikke varsel.
+    await run('2026-10-08T06:11:00+02:00');
+    await run('2026-10-08T06:14:00+02:00');
+    assert.equal(notifications.length,0);
+    // Minutt 17: tredje feil på rad gir varsel.
+    await run('2026-10-08T06:17:00+02:00');
+    assert.equal(notifications.length,1);
+    assert.match(notifications[0],/SIRI-arkiv: The operation was aborted due to timeout \(3 ganger på rad\)/);
+    // En vellykket runde imellom nullstiller tellingen.
+    siriDown=false;
+    await run('2026-10-08T06:20:00+02:00');
+    siriDown=true;
+    await run('2026-10-08T06:26:00+02:00');
+    assert.equal(JSON.parse(values.get('cron-status:siri-failures')).count,1);
+    assert.equal(notifications.length,1);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
