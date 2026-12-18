@@ -1,7 +1,7 @@
 {
   "name": "Togoversikt",
   "short_name": "Togoversikt",
-  "description": "Oppdaterte togtider for hele Norge. Gratis, reklamefritt og uten sporing.",
+  "description": "Oppdaterte togtider for hele Norge, gratis og reklamefritt.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f6f8",
