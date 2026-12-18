@@ -4123,3 +4123,16 @@ body {
 .tips-head h2 {
   margin: 0;
 }
+/* Platform labels and picture captions in the tips view: full-strength text,
+   so they are easy to find for everyone. */
+.tips-platform {
+  font-size: 12px;
+  color: #17202a;
+}
+.tips-shots figcaption {
+  color: #17202a;
+}
+:root[data-theme="dark"] .tips-platform,
+:root[data-theme="dark"] .tips-shots figcaption {
+  color: #e8eff6;
+}
