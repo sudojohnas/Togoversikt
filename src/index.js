@@ -194,12 +194,21 @@ async function proxyProductionTimetable(request, ctx, store) {
   // well over 15 seconds to download when Bane NOR is busy. With an older
   // snapshot to fall back on, the user does not wait that long.
   let response, failure;
-  try {
+  // After a failed answer, Bane NOR is left alone for two minutes, so every
+  // board in that time does not wait for it again.
+  const downKey=new Request('https://togoversikt.no/__bane-nor-pt-down');
+  const knownDown=cache ? await cache.match(downKey).catch(()=>null) : null;
+  if(knownDown) failure=new Error('Bane NOR PT svarer ikke');
+  else try {
     response=await fetchUpstream(upstream.toString(),{
       cf:{cacheEverything:true,cacheTtl:600},headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(snapshot?15000:45000)
     });
   } catch(error) { failure=error; }
   const xml=response ? await response.text() : '';
+  if(!knownDown && cache && !(response?.ok && xml.includes('<DatedVehicleJourney>'))) {
+    const marked=cache.put(downKey,new Response('1',{headers:{'Cache-Control':'public, max-age=120'}})).catch(()=>{});
+    if(ctx?.waitUntil) ctx.waitUntil(marked); else await marked;
+  }
   if(response?.ok && xml.includes('<DatedVehicleJourney>')) {
     const result=new Response(filterProductionTimetableXml(xml,locationCode,trainNumbers,!fullJourney),{
       status:200,headers:upstreamHeaders(response,'public, max-age=600','Bane NOR SIRI PT','application/xml; charset=utf-8')

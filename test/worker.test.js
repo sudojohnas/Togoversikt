@@ -757,3 +757,25 @@ test('an empty PT answer is never stored or served as a snapshot', async () => {
   await store.put(ptSnapshotKey('2026-12-19'),compressed,{metadata:{fetched_at:new Date().toISOString(),bytes:empty.length}});
   assert.equal(await readPtSnapshot(store,'2026-12-19',Number.POSITIVE_INFINITY),null);
 });
+
+test('/api/pt leaves Bane NOR alone for a while after it failed', async () => {
+  const originalFetch=globalThis.fetch, originalCaches=globalThis.caches;
+  const stored=new Map();
+  globalThis.caches={default:{
+    async match(request){ const hit=stored.get(request.url); return hit ? hit.clone() : undefined; },
+    async put(request,response){ stored.set(request.url,response.clone()); },
+  }};
+  let upstreamCalls=0;
+  globalThis.fetch=async ()=>{ upstreamCalls++; return new Response('Internal Server Error',{status:500}); };
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const {start,end}=ptWindow(today);
+  const ask=code=>worker.fetch(new Request(`https://togoversikt.no/api/pt?${new URLSearchParams({'ValidityPeriod.StartTime':start,'ValidityPeriod.EndTime':end,StopPointRef:code})}`),{ROUTE_GRAPHS:memoryKv()},{});
+  try {
+    assert.equal((await ask('OSL')).status,500);
+    assert.equal(upstreamCalls,1);
+    assert.ok((await ask('LLS')).status>=500);
+    assert.equal(upstreamCalls,1);
+  } finally {
+    globalThis.fetch=originalFetch; globalThis.caches=originalCaches;
+  }
+});
