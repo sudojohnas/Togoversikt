@@ -1,7 +1,7 @@
 {
   "name": "Togoversikt",
   "short_name": "Togoversikt",
-  "description": "Tog og togtider fra Bane NOR",
+  "description": "Oppdaterte togtider for hele Norge. Gratis, reklamefritt og uten sporing.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f6f8",
