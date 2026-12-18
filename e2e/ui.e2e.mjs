@@ -538,3 +538,35 @@ for (const siriTrack of ['4','']) {
     assert.deepEqual(errors,[]);
   });
 }
+
+// Tog som har passert planlagt tid uten å være meldt avgått: tavla viser
+// nyeste forventede tid og sier fra når heller ikke den er bekreftet.
+const OVERDUE_TRAINS = [
+  ...BASE_TRAINS,
+  {no: '477', line: 'F7', operator: 'SJN', origin: 'Trondheim S', destination: 'Mo i Rana', aimed: '11:40', expected: '11:52', platform: '3'},
+  {no: '478', line: 'F7', operator: 'SJN', origin: 'Trondheim S', destination: 'Mo i Rana', aimed: '11:45', expected: '12:10', platform: '3'},
+  {no: '479', line: 'F7', operator: 'SJN', origin: 'Trondheim S', destination: 'Mo i Rana', aimed: '11:50', platform: '3'},
+];
+const overdueApi = {
+  '/api/sm': () => [200, 'application/xml', smXml(OVERDUE_TRAINS)],
+  '/api/et': () => [200, 'application/xml', etXml(OVERDUE_TRAINS)],
+};
+
+for (const viewport of [{width: 390, height: 844}, {width: 1280, height: 800}]) {
+  test(`forsinket tog uten avgangsmelding viser ny forventet tid (${viewport.width} px)`, async t => {
+    const {page, errors} = await openBoard(t, {api: overdueApi, viewport});
+    const row = no => page.locator('.train-row', {has: page.locator(`b:text-is("${no}")`)}).first();
+    const visible = async (no, selector) => (await row(no).locator(selector).evaluateAll(nodes =>
+      nodes.filter(node => node.offsetParent).map(node => node.innerText.replace(/[\s\u00a0]+/g, ' ').trim()))).join(' | ');
+    await row('477').waitFor();
+    assert.equal(await visible('477', '.unconfirmed-note, .mc-note'), 'Forventet 11:52 · avgang ikke bekreftet');
+    assert.match(await visible('477', '.mc-status, .status-cell'), /\+12 min/);
+    assert.equal(await visible('478', '.unconfirmed-note, .mc-note'), 'Ny forventet avgang 12:10');
+    assert.match(await visible('478', '.mc-status, .status-cell'), /\+25 min/);
+    assert.equal(await visible('479', '.unconfirmed-note, .mc-note'), 'Avgang ikke bekreftet');
+    assert.doesNotMatch(await page.locator('#table-panel').innerText(), /Ingen ny info/);
+    // Tog som går som planlagt får ingen merknad.
+    assert.equal(await visible('1175', '.unconfirmed-note, .mc-note'), '');
+    assert.deepEqual(errors, []);
+  });
+}
