@@ -616,16 +616,19 @@ async function getTogkart(locationCode='',force=false) {
   finally { if(togkartPromises.get(key)===promise) togkartPromises.delete(key); }
 }
 async function getArchivedTogkart(date) {
+  // A finished day never changes; today's archive grows every few minutes.
   const cached=togkartArchiveCache.get(date);
-  if(cached) return cached;
-  const promise=(async()=>{
+  if(cached && (cached.complete || Date.now()-cached.ts<60000)) return cached.promise;
+  const entry={ts:Date.now(),complete:false};
+  entry.promise=(async()=>{
     const response=await fetchJson(`/api/togkart-archive?date=${encodeURIComponent(date)}`);
     const data=await parseTogkart(response);
+    entry.complete=Boolean(response.complete);
     return {...data,source_time:response.archived_at || data.source_time,archive_complete:Boolean(response.complete)};
   })();
-  togkartArchiveCache.set(date,promise);
-  try { return await promise; }
-  catch(error) { togkartArchiveCache.delete(date); throw error; }
+  togkartArchiveCache.set(date,entry);
+  try { return await entry.promise; }
+  catch(error) { if(togkartArchiveCache.get(date)===entry) togkartArchiveCache.delete(date); throw error; }
 }
 async function getLiveEt(force=false) {
   if(!force && liveEtCache && Date.now()-liveEtCache.ts<45000) return liveEtCache.data;
@@ -1420,6 +1423,26 @@ export function detailFromItem(item, locationCode, locationName='') {
     limited:true};
 }
 
+// The archived journey of a train: what actually happened, call by call.
+// The board item may carry the id of another feed, so fall back to the
+// train number at this location, nearest in time.
+async function archivedDetail(date,journeyId,item,locationCode) {
+  let archive;
+  try { archive=await getArchivedTogkart(date); } catch { return null; }
+  const journeys=archive?.journeys || [];
+  let journey=journeys.find(x=>x.journey_id===journeyId);
+  const trainNo=String(item?.train_no || '').trim();
+  if(!journey && trainNo) {
+    const target=item?.planned_time || item?.time;
+    journey=journeys
+      .filter(x=>String(x.train_no).trim()===trainNo && x.route?.some(call=>call.code===locationCode))
+      .map(x=>({x,distance:target?clockDistance(x.route.find(call=>call.code===locationCode)?.planned,target):0}))
+      .filter(({distance})=>distance<=90)
+      .sort((a,b)=>a.distance-b.distance)[0]?.x;
+  }
+  return journey?detailFromJourney(journey,locationCode,archive.source_time):null;
+}
+
 export async function trainDetail({journeyId,date,locationCode,locationName='',today,item,force=false}) {
   const withGraph=detail=>mergeDetailRouteWithGraph(detail,item?.graph_route || [],locationCode);
   if(item?.graph_only) {
@@ -1453,10 +1476,21 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
     try { dataset=item?.train_no ? await getTrainsEt([item.train_no],true) : await getLiveEt(true); } catch { dataset={journeys:[]}; }
     const liveJourney=dataset.journeys.find(x=>x.journey_id===journeyId);
     if(liveJourney) return withGraph(detailFromJourney(liveJourney,locationCode,dataset.source_time));
+    // A journey that ended earlier today has left the live feeds, but the
+    // archive still has its actual times.
+    const archived=await archivedDetail(date,journeyId,item,locationCode);
+    if(archived) return withGraph(archived);
     // A planned journey may be absent from every live feed, for example when
     // it is cancelled before Togkart starts publishing it.
     try { dataset=await getPlan(date,locationCode,force,item?.train_no?[item.train_no]:[],true); } catch { dataset=null; }
-  } else dataset=await getPlan(date,locationCode,force,item?.train_no?[item.train_no]:[],true);
+  } else {
+    // An earlier date: the archive has what actually happened.
+    if(date<today) {
+      const archived=await archivedDetail(date,journeyId,item,locationCode);
+      if(archived) return withGraph(archived);
+    }
+    dataset=await getPlan(date,locationCode,force,item?.train_no?[item.train_no]:[],true);
+  }
   const journey=dataset?.journeys?.find(x=>x.journey_id===journeyId);
   if(journey) return withGraph(detailFromJourney(journey,locationCode,dataset.source_time));
   return detailFromItem(item,locationCode,locationName);
