@@ -1465,6 +1465,16 @@ async function archivedDetail(date,journeyId,item,locationCode) {
   return journey?detailFromJourney(journey,locationCode,archive.source_time):null;
 }
 
+async function liveEtJourney(journeyId,item,force) {
+  for(const load of [()=>getFilteredEt(item,force),()=>getTrainsEt([item.train_no],true)]) {
+    try {
+      const dataset=await load(), journey=dataset.journeys.find(x=>x.journey_id===journeyId);
+      if(journey) return {journey,source_time:dataset.source_time};
+    } catch {}
+  }
+  return null;
+}
+
 export async function trainDetail({journeyId,date,locationCode,locationName='',today,item,force=false}) {
   const withGraph=detail=>mergeDetailRouteWithGraph(detail,item?.graph_route || [],locationCode);
   if(item?.graph_only) {
@@ -1510,6 +1520,12 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
     if(date<today) {
       const archived=await archivedDetail(date,journeyId,item,locationCode);
       if(archived) return withGraph(archived);
+    }
+    // After midnight on tomorrow's board: a train that set off today is
+    // still in the live feeds, which have the stations it has passed.
+    if(date>today && item?.train_no) {
+      const live=await liveEtJourney(journeyId,item,force);
+      if(live) return withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
     }
     dataset=await getPlan(date,locationCode,force,item?.train_no?[item.train_no]:[],true);
   }

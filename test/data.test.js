@@ -867,6 +867,26 @@ test('uses today\'s archive for a train that has left the live feeds', async () 
   });
 });
 
+test('shows the passed stations of a train after midnight that set off the day before', async () => {
+  const call=(code,name,aimed,actual)=>`<RecordedCall><StopPointRef>${code}</StopPointRef><StopPointName>${name}</StopPointName><AimedDepartureTime>${aimed}</AimedDepartureTime><ActualDepartureTime>${actual}</ActualDepartureTime></RecordedCall>`;
+  const et='<Siri><ServiceDelivery><EstimatedTimetableDelivery><ResponseTimestamp>2026-12-18T22:50:00+01:00</ResponseTimestamp><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><LineRef>F6</LineRef><DirectionRef>TND</DirectionRef><DatedVehicleJourneyRef>51:2026-12-18</DatedVehicleJourneyRef><OriginName>Oslo S</OriginName><DestinationName>Trondheim S</DestinationName><OperatorRef>SJN</OperatorRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><VehicleRef>51</VehicleRef><RecordedCalls>'
+    +call('DOM','Dombås','2026-12-18T22:10:00+01:00','2026-12-18T22:11:20+01:00')
+    +'</RecordedCalls><EstimatedCalls><EstimatedCall><StopPointRef>TND</StopPointRef><StopPointName>Trondheim S</StopPointName><AimedArrivalTime>2026-12-19T00:40:00+01:00</AimedArrivalTime><ExpectedArrivalTime>2026-12-19T00:40:00+01:00</ExpectedArrivalTime><ArrivalPlatformName>3</ArrivalPlatformName></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney></EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>';
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    if(path.startsWith('/api/et')) return new Response(et);
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const detail=await trainDetail({journeyId:'51:2026-12-18',date:'2026-12-19',locationCode:'TND',locationName:'Trondheim S',today:'2026-12-18',
+      item:{journey_id:'51:2026-12-18',train_no:'51',operator_code:'SJN',line:'F6',direction_ref:'TND',time:'00:40',planned_time:'00:40'}});
+    assert.match(detail.source,/SIRI ET/);
+    assert.equal(detail.route.find(stop=>stop.code==='DOM').actual_departure,'22:11');
+  } finally { globalThis.fetch=originalFetch; }
+});
+
 test('counts the archived days among the last 31 until the archive is full', () => {
   assert.equal(oldestArchiveDate('2026-12-18'),'2026-11-18');
   const dates=['2026-11-01','2026-12-02','2026-12-03','2026-12-16','2026-12-17','2026-12-18','2026-12-19'];
