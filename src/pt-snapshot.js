@@ -49,7 +49,10 @@ export function ptSnapshotKey(date) {
 function completeTimetable(bytes) {
   const decoder=new TextDecoder();
   const head=decoder.decode(bytes.subarray(0,2000)), tail=decoder.decode(bytes.subarray(Math.max(0,bytes.length-200)));
-  return head.includes('<ProductionTimetableDelivery>') && !/<Status>false<\/Status>/.test(head) && tail.trimEnd().endsWith('</Siri>');
+  // Bane NOR sometimes answers with an empty delivery; that is no timetable.
+  const start=decoder.decode(bytes.subarray(0,50000));
+  return head.includes('<ProductionTimetableDelivery>') && !/<Status>false<\/Status>/.test(head) && tail.trimEnd().endsWith('</Siri>') &&
+    start.includes('<DatedVehicleJourney>');
 }
 
 export async function storePtSnapshot(store, date, fetchTimetable, now=new Date()) {
@@ -67,6 +70,16 @@ export async function storePtSnapshot(store, date, fetchTimetable, now=new Date(
   return {date,bytes:bytes.length,compressed:compressed.byteLength};
 }
 
+// When the snapshot was fetched, without reading the timetable itself, or
+// null when there is none.
+export async function ptSnapshotFetchedAt(store, date) {
+  if(!store || typeof store.getWithMetadata!=='function') return null;
+  const {value,metadata}=await store.getWithMetadata(ptSnapshotKey(date),{type:'stream'});
+  await value?.cancel?.();
+  const fetchedAt=Date.parse(metadata?.fetched_at || '');
+  return value && Number.isFinite(fetchedAt) ? fetchedAt : null;
+}
+
 // Returns the snapshot's XML when it is fresh enough, otherwise null so the
 // caller asks Bane NOR directly.
 export async function readPtSnapshot(store, date, maxAgeMs, now=new Date()) {
@@ -76,5 +89,7 @@ export async function readPtSnapshot(store, date, maxAgeMs, now=new Date()) {
   const fetchedAt=Date.parse(metadata?.fetched_at || '');
   if(!Number.isFinite(fetchedAt) || now.getTime()-fetchedAt>maxAgeMs) { await value.cancel?.(); return null; }
   const xml=await new Response(value.pipeThrough(new DecompressionStream('gzip'))).text();
-  return {xml,fetched_at:metadata.fetched_at};
+  // An empty timetable stored before that was checked is no snapshot.
+  if(!xml.includes('<DatedVehicleJourney>')) return null;
+  return {xml,fetched_at:metadata.fetched_at,age_ms:now.getTime()-fetchedAt};
 }

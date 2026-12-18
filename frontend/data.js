@@ -701,7 +701,7 @@ async function getTrainsEt(trainNumbers=[], force=false) {
   try { return await entry.promise; }
   catch(error) { if(trainsEtCache.get(key)===entry) trainsEtCache.delete(key); throw error; }
 }
-async function getPlan(date, locationCode, force=false, trainNumbers=[], fullJourney=false) {
+async function getPlan(date, locationCode, force=false, trainNumbers=[], fullJourney=false, timeout=50000) {
   const requested=[...new Set(trainNumbers.map(String).filter(value=>/^\d{1,6}$/.test(value)))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const key=`${date}|${locationCode}|${requested.join(',')}|${fullJourney?'full':'compact'}`;
   const cached=planCache.get(key); if(!force && cached && Date.now()-cached.ts<600000) return cached.data || cached.promise;
@@ -711,7 +711,7 @@ async function getPlan(date, locationCode, force=false, trainNumbers=[], fullJou
   if(fullJourney) p.set('IncludeFullJourney','true');
   const entry={ts:Date.now()};
   entry.promise=(async()=>{
-    const data=parsePt(await fetchText(`/api/pt?${p}`,{timeout:50000})); planCache.set(key,{ts:Date.now(),data}); return data;
+    const data=parsePt(await fetchText(`/api/pt?${p}`,{timeout})); planCache.set(key,{ts:Date.now(),data}); return data;
   })();
   if(!force) planCache.set(key,entry);
   try { return await entry.promise; }
@@ -1007,8 +1007,10 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
   }).map(journey=>String(journey.train_no)));
   const missingNumbers=[...new Set(possibleWorkTrains.map(train=>String(train.train_no)).filter(number=>!siriCallNumbers.has(number)))];
   let metadataPlan={journeys:[]};
-  if(missingNumbers.length) {
-    try { metadataPlan=await getPlan(date,locationCode,false,missingNumbers); } catch {}
+  // When the timetable just failed, asking it again for a few trains would
+  // only make the board wait as long once more.
+  if(missingNumbers.length && !plan.failed) {
+    try { metadataPlan=await getPlan(date,locationCode,false,missingNumbers,false,today && date<today?PAST_PLAN_TIMEOUT_MS:50000); } catch {}
   }
   let cancelledNumbers=new Set();
   if(missingNumbers.length && (date===today || date===addDays(today,1))) {
@@ -1041,9 +1043,13 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
     cancelled_graph_trains:cancelledGraphTrains,checked_at:response.checked_at,graph_source_time:response.source_time,
     graphs_loaded:response.graphs_loaded || 0,graphs_expected:response.graphs_expected || 0,graphs_pending:response.graphs_pending || 0};
 }
+// For an earlier date the archive carries the board, and the timetable only
+// adds names, so a slow answer from Bane NOR must not hold the board up.
+const PAST_PLAN_TIMEOUT_MS=12000;
 async function getGraphItems(locationCode,date,fromTime,toTime,eventType,today) {
   let plan={journeys:[],source_time:null};
-  try { plan=await getPlan(date,locationCode); } catch {}
+  try { plan=await getPlan(date,locationCode,false,[],false,today && date<today?PAST_PLAN_TIMEOUT_MS:50000); }
+  catch { plan={journeys:[],source_time:null,failed:true}; }
   try { return await graphFallbackItems(plan,locationCode,date,fromTime,toTime,eventType,today); }
   catch {
     let expected=0;
@@ -1318,6 +1324,8 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
     return {...base,items,operational_notices:graphResult.operational_notices,source_time:et?.source_time || null,mode:'live',
       ...sourceStatus(graphResult,smResult.failed && liveResult.failed && !et)};
   }
+  // The archive of an earlier date is fetched alongside the graphs.
+  const archivePromise=date<today ? getArchivedTogkart(date).catch(()=>null) : null;
   const graphResult=await getGraphItems(locationCode,date,fromTime,toTime,eventType,today);
   if(date===addDays(today,1)) {
     let et=null;
@@ -1328,7 +1336,7 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
       ...sourceStatus(graphResult)};
   }
   let archive=null;
-  try { archive=await getArchivedTogkart(date); } catch {}
+  try { archive=await (archivePromise || getArchivedTogkart(date)); } catch {}
   const archivedItems=archive?queryDataset(archive,locationCode,date,fromTime,toTime,false,eventType):[];
   return {...base,items:mergeLiveItems(graphResult.items,[],archivedItems).sort(compareItems),
     operational_notices:graphResult.operational_notices,source_time:archive?.source_time || graphResult.source_time,

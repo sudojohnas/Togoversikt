@@ -4,7 +4,7 @@ import LOCATIONS from '../public/locations.json' with { type: 'json' };
 import { nearestFeatures } from './nearest-locations.js';
 import { ENTUR_ET_DATASETS, ENTUR_ET_URL, applyEnturActuals, combineArchives, enturActuals, mergeSiriSnapshot, siriArchiveKey, siriEtFares } from './siri-archive.js';
 import { filterEstimatedTimetableByTrains, filterEstimatedTimetableXml, filterProductionTimetableXml } from './pt-filter.js';
-import { PT_SNAPSHOT_MAX_AGE_MS, addDays as addPtDays, ptSnapshotDateForWindow, readPtSnapshot, storePtSnapshot } from './pt-snapshot.js';
+import { PT_SNAPSHOT_MAX_AGE_MS, addDays as addPtDays, ptSnapshotDateForWindow, ptSnapshotFetchedAt, readPtSnapshot, storePtSnapshot } from './pt-snapshot.js';
 
 const SIRI = 'https://siri.banenor.no/jbv';
 const ENTUR = 'https://api.entur.io/geocoder/v1/reverse';
@@ -171,33 +171,49 @@ async function proxyProductionTimetable(request, ctx, store) {
   const cached=cache ? await cache.match(request) : null;
   if(cached) return cached;
   const snapshot=await productionTimetableSnapshot(store,start,end);
-  if(snapshot) {
-    const result=new Response(filterProductionTimetableXml(snapshot.xml,locationCode,trainNumbers,!fullJourney),{headers:{
-      'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=600',
-      'X-Togoversikt-Upstream':'Bane NOR SIRI PT','X-Togoversikt-Snapshot':snapshot.fetched_at,
-    }});
-    if(cache) {
-      const stored=cache.put(request,result.clone());
-      if(ctx?.waitUntil) ctx.waitUntil(stored); else await stored;
-    }
+  const fromSnapshot=(snap,stale)=>{
+    const headers={'Content-Type':'application/xml; charset=utf-8','Cache-Control':stale?'public, max-age=60':'public, max-age=600',
+      'X-Togoversikt-Upstream':'Bane NOR SIRI PT','X-Togoversikt-Snapshot':snap.fetched_at};
+    if(stale) headers['X-Togoversikt-Stale']=snap.fetched_at;
+    return new Response(filterProductionTimetableXml(snap.xml,locationCode,trainNumbers,!fullJourney),{headers});
+  };
+  const store600=result=>{
+    if(!cache) return;
+    const stored=cache.put(request,result.clone());
+    if(ctx?.waitUntil) ctx.waitUntil(stored); else return stored;
+  };
+  const fresh=snapshot?.fresh ? await snapshot.read() : null;
+  if(fresh) {
+    const result=fromSnapshot(fresh,false);
+    await store600(result);
     return result;
   }
   const upstream=new URL(`${SIRI}/pt/production-timetable.xml`);
   copyParams(incoming.searchParams,upstream.searchParams,['ValidityPeriod.StartTime','ValidityPeriod.EndTime']);
   // The production timetable for the whole network is about 15 MB and can take
-  // well over 15 seconds to download when Bane NOR is busy.
-  const response=await fetchUpstream(upstream.toString(),{
-    cf:{cacheEverything:true,cacheTtl:600},headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(45000)
-  });
-  const xml=await response.text();
-  const result=new Response(response.ok?filterProductionTimetableXml(xml,locationCode,trainNumbers,!fullJourney):xml,{
-    status:response.status,headers:upstreamHeaders(response,'public, max-age=600','Bane NOR SIRI PT','application/xml; charset=utf-8')
-  });
-  if(cache && response.ok) {
-    const stored=cache.put(request,result.clone());
-    if(ctx?.waitUntil) ctx.waitUntil(stored); else await stored;
+  // well over 15 seconds to download when Bane NOR is busy. With an older
+  // snapshot to fall back on, the user does not wait that long.
+  let response, failure;
+  try {
+    response=await fetchUpstream(upstream.toString(),{
+      cf:{cacheEverything:true,cacheTtl:600},headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(snapshot?15000:45000)
+    });
+  } catch(error) { failure=error; }
+  const xml=response ? await response.text() : '';
+  if(response?.ok && xml.includes('<DatedVehicleJourney>')) {
+    const result=new Response(filterProductionTimetableXml(xml,locationCode,trainNumbers,!fullJourney),{
+      status:200,headers:upstreamHeaders(response,'public, max-age=600','Bane NOR SIRI PT','application/xml; charset=utf-8')
+    });
+    await store600(result);
+    return result;
   }
-  return result;
+  // Bane NOR is down or answered without a timetable: an older snapshot of
+  // the same day is far better than nothing.
+  const stale=snapshot ? await snapshot.read() : null;
+  if(stale) return fromSnapshot(stale,true);
+  if(failure) throw failure;
+  return new Response(xml,{status:response.status,
+    headers:upstreamHeaders(response,'no-store','Bane NOR SIRI PT','application/xml; charset=utf-8')});
 }
 
 // The scheduled job keeps today's and tomorrow's timetable in KV. Any other
@@ -206,9 +222,19 @@ async function productionTimetableSnapshot(store, start, end, now=new Date()) {
   const date=ptSnapshotDateForWindow(start,end);
   if(!date || !store) return null;
   const today=OSLO_DATE.format(now);
-  const maxAge=date===today?PT_SNAPSHOT_MAX_AGE_MS.today:date===addPtDays(today,1)?PT_SNAPSHOT_MAX_AGE_MS.tomorrow:null;
+  // Yesterday's last snapshot is its final timetable: the day is over, so any
+  // age will do, and Bane NOR is slow to answer for a past day.
+  const maxAge=date===today?PT_SNAPSHOT_MAX_AGE_MS.today:date===addPtDays(today,1)?PT_SNAPSHOT_MAX_AGE_MS.tomorrow:
+    date===addPtDays(today,-1)?Number.POSITIVE_INFINITY:null;
   if(maxAge==null) return null;
-  try { return await readPtSnapshot(store,date,maxAge,now); }
+  // A snapshot too old to answer with is still kept as a fallback for when
+  // Bane NOR does not answer; it is only read if it is needed.
+  try {
+    const fetchedAt=await ptSnapshotFetchedAt(store,date);
+    if(fetchedAt==null) return null;
+    const read=()=>readPtSnapshot(store,date,Number.POSITIVE_INFINITY,now).catch(()=>null);
+    return {fresh:now.getTime()-fetchedAt<=maxAge,read};
+  }
   catch(error) {
     console.error(JSON.stringify({event:'pt_snapshot_read_error',date,error:errorMessage(error)}));
     return null;
