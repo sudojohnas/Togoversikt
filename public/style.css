@@ -4234,3 +4234,39 @@ body {
   font-size: 13px;
   text-align: center;
 }
+
+/* The four cards on a phone: two by two, so Tips, Støtt siden and Foreslå
+   endringer are on the first screen. */
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
+  .welcome-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .welcome-grid > div {
+    padding: 8px 10px;
+  }
+  .welcome-grid strong {
+    margin-bottom: 2px;
+    font-size: 13px;
+  }
+  .welcome-grid span {
+    font-size: 12px;
+    line-height: 1.35;
+  }
+}
+@media (max-width: 539px) {
+  .welcome-actions .action-entry {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .welcome-actions .action-entry .tips-entry-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+  .welcome-actions .action-entry .tips-entry-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+}
