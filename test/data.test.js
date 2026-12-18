@@ -1069,7 +1069,8 @@ test('has an official name for every daily route graph', () => {
   for(let line=1;line<=25;line++) {
     assert.notEqual(dailyGraphName(line),`Rutegraf ${line}`);
   }
-  assert.equal(dailyGraphName(25),'Vestby–Oslo S–Høvik');
+  assert.equal(dailyGraphName(25),'Vestby – Oslo S – Høvik');
+  assert.equal(dailyGraphName(9),'Trondheim S – Dombås');
 });
 
 test('adds the official route name to station graph links', async () => {
@@ -1081,9 +1082,9 @@ test('adds the official route name to station graph links', async () => {
   try {
     const graphs=await routeGraphsForLocation('osl','2026-10-07');
     assert.deepEqual(graphs.map(graph=>({line:graph.line,name:graph.name})),[
-      {line:1,name:'Lillestrøm–Charlottenberg'},
-      {line:6,name:'Oslo S–Drammen'},
-      {line:24,name:'Skøyen–Oslo S–Kornsjø (V.L)'},
+      {line:1,name:'Lillestrøm – Charlottenberg'},
+      {line:6,name:'Oslo S – Drammen'},
+      {line:24,name:'Skøyen – Oslo S – Kornsjø (V.L)'},
     ]);
   } finally {
     globalThis.fetch=originalFetch;
@@ -1099,7 +1100,7 @@ test('uses the route-matched graph for a train at a station with many graphs', a
   try {
     const graphs=await trainGraphsForJourney('OSL','2026-10-09',[{code:'OSL'},{code:'BG'},{code:'HLD'}]);
     assert.deepEqual(graphs,[{
-      line:24,name:'Skøyen–Oslo S–Kornsjø (V.L)',url:dailyGraphUrl('2026-10-09',24),
+      line:24,name:'Skøyen – Oslo S – Kornsjø (V.L)',url:dailyGraphUrl('2026-10-09',24),
     }]);
   } finally {
     globalThis.fetch=originalFetch;
