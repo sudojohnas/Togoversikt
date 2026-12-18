@@ -387,11 +387,21 @@ function filteredTrainItems() {
   return lastTrainItems.filter(x => !hiddenCategories.has(filterCategory(x)) && !hiddenTracks.has(trackKey(x)));
 }
 
+// When the dialog closes, the browser hands focus back to the row that opened
+// it, and iPhone Safari then draws the keyboard focus ring around that card.
+// Only keyboard users need focus kept there, so a tapped row lets it go.
+let detailOpenedByPointer = false;
+$('detail').addEventListener('close', () => {
+  if (!detailOpenedByPointer) return;
+  const active = document.activeElement;
+  if (active?.classList?.contains('train-row')) active.blur();
+});
+
 function bindTrainRows() {
   $('rows').querySelectorAll('.train-row').forEach(row => {
     const open = () => openDetail(row.dataset.id);
-    row.addEventListener('click', open);
-    row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+    row.addEventListener('click', () => { detailOpenedByPointer = true; open(); });
+    row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); detailOpenedByPointer = false; open(); } });
   });
 }
 

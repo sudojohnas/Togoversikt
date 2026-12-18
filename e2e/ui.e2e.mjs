@@ -182,6 +182,20 @@ test('åpner togdetaljer og lukker dem igjen', async t => {
   assert.match(await page.locator('.detail-head h2').innerText(), /Tog 823/);
   await page.click('#close-detail');
   assert.equal(await page.locator('#detail').getAttribute('open'), null);
+  // Et trykket tog skal ikke bli stående med fokusramme etter lukking.
+  await page.waitForFunction(() => !document.activeElement?.classList.contains('train-row'), null, {timeout: 2000});
+  assert.deepEqual(errors, []);
+});
+
+test('togdetaljer åpnet med tastaturet gir fokus tilbake til toget', async t => {
+  const {page, errors} = await openBoard(t);
+  const row = page.locator('#rows .train-row', {hasText: '823'});
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#detail[open] .detail-head');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#detail').getAttribute('open'), null);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.id), await row.getAttribute('data-id'));
   assert.deepEqual(errors, []);
 });
 
