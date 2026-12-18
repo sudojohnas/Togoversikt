@@ -3831,3 +3831,14 @@ body {
     transition: none;
   }
 }
+
+/* Phone held upright: the train view closes from the pill at the bottom
+   centre only. Other views and wider screens keep the Lukk button at the top. */
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
+  #close-detail {
+    display: none;
+  }
+  .detail-head {
+    padding-right: 0;
+  }
+}

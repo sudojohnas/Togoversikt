@@ -206,8 +206,26 @@ test('siden bak menyen står stille mens menyen er åpen', async t => {
   assert.deepEqual(errors, []);
 });
 
-test('togvisningen har Lukk på høyde med Oppdater, og en Lukk-pille når man har rullet ned', async t => {
-  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 360}});
+test('på mobil i stående visning lukkes togvisningen fra pillen nederst i midten', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 600}});
+  await page.locator('#rows .train-row', {hasText: '823'}).click();
+  await page.waitForSelector('#detail[open] .detail-head');
+  assert.ok(await page.locator('#close-detail').isHidden(), 'Lukk øverst skal være borte på mobil i stående visning');
+  const pill = page.locator('#close-detail-pill');
+  await page.waitForFunction(() => document.getElementById('close-detail-pill').classList.contains('shown'));
+  const box = await pill.boundingBox(), dialog = await page.locator('#detail').boundingBox();
+  assert.ok(Math.abs((box.x + box.width / 2) - (dialog.x + dialog.width / 2)) < 2, 'pillen skal stå midt i togvisningen');
+  assert.ok(dialog.y + dialog.height - (box.y + box.height) < 40, 'pillen skal stå nederst');
+  assert.equal(await pill.innerText(), 'Lukk');
+  await pill.click();
+  assert.equal(await page.locator('#detail').getAttribute('open'), null);
+  // Lukke-hendelsen kommer etter klikket, så pillen skjules et øyeblikk senere.
+  await page.waitForFunction(() => !document.getElementById('close-detail-pill').classList.contains('shown'), null, {timeout: 2000});
+  assert.deepEqual(errors, []);
+});
+
+test('på større skjerm står Lukk på høyde med Oppdater, og pillen kommer når man har rullet ned', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 1000, height: 420}});
   await page.locator('#rows .train-row', {hasText: '823'}).click();
   await page.waitForSelector('#detail[open] .detail-head');
   const close = await page.locator('#close-detail').boundingBox();
@@ -222,7 +240,6 @@ test('togvisningen har Lukk på høyde med Oppdater, og en Lukk-pille når man h
   await page.waitForFunction(() => document.getElementById('close-detail-pill').classList.contains('shown'));
   await pill.click();
   assert.equal(await page.locator('#detail').getAttribute('open'), null);
-  // Lukke-hendelsen kommer etter klikket, så pillen skjules et øyeblikk senere.
   await page.waitForFunction(() => !document.getElementById('close-detail-pill').classList.contains('shown'), null, {timeout: 2000});
   assert.deepEqual(errors, []);
 });
@@ -242,7 +259,7 @@ test('åpner togdetaljer og lukker dem igjen', async t => {
   await page.locator('#rows .train-row', {hasText: '823'}).click();
   await page.waitForSelector('#detail[open] .detail-head');
   assert.match(await page.locator('.detail-head h2').innerText(), /Tog 823/);
-  await page.click('#close-detail');
+  await page.click('#close-detail-pill');
   assert.equal(await page.locator('#detail').getAttribute('open'), null);
   // Et trykket tog skal ikke bli stående med fokusramme etter lukking.
   await page.waitForFunction(() => !document.activeElement?.classList.contains('train-row'), null, {timeout: 2000});
@@ -277,7 +294,7 @@ test('siden bak togdetaljene står stille når man sveiper i dialogen', async t 
   await page.mouse.wheel(0, -300);
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => document.body.style.top), `-${before}px`);
-  await page.click('#close-detail');
+  await page.click('#close-detail-pill');
   assert.equal(await page.evaluate(() => document.body.classList.contains('scroll-locked')), false);
   assert.equal(await page.evaluate(() => scrollY), before);
   assert.deepEqual(errors, []);

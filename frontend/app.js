@@ -590,7 +590,7 @@ function routeTime(stop) {
 async function openDetail(itemKey, force=false) {
   const dialog = $('detail');
   $('detail-content').innerHTML = '<div class="detail-loading"><span class="spinner"></span> Henter togrute …</div>';
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) { dialog.showModal(); updateClosePill(); }
   try {
     const item = lastTrainItems.find(x => trainItemKey(x) === itemKey) || null;
     const journeyId = item?.journey_id || itemKey;
@@ -786,10 +786,15 @@ for (const dialog of document.querySelectorAll('dialog')) dialogObserver.observe
 
 $('close-detail').addEventListener('click', () => $('detail').close());
 $('close-detail-pill').addEventListener('click', () => $('detail').close());
-// A "Lukk" pill floats at the bottom of the train view once the Lukk button
-// at the top has scrolled out of sight, so a long route can be closed from
-// where you are. The dialog itself is the scroll container.
-function setClosePillShown(shown) {
+// A "Lukk" pill floats at the bottom of the train view. On a phone held
+// upright it is the only Lukk button, there where the thumb reaches; the one
+// at the top is hidden by the stylesheet. Elsewhere it appears once the Lukk
+// button at the top has scrolled out of sight. The dialog itself is the
+// scroll container. Keep the media query in step with style.css.
+const closePillOnly = matchMedia('(max-width: 720px) and (orientation: portrait), (max-width: 539px)');
+let topCloseVisible = true;
+function updateClosePill() {
+  const shown = $('detail').open && (closePillOnly.matches || !topCloseVisible);
   const pill = $('close-detail-pill');
   pill.classList.toggle('shown', shown);
   pill.setAttribute('aria-hidden', String(!shown));
@@ -797,11 +802,12 @@ function setClosePillShown(shown) {
 }
 if ('IntersectionObserver' in window) {
   new IntersectionObserver(entries => {
-    const entry = entries[entries.length - 1];
-    setClosePillShown($('detail').open && !entry.isIntersecting);
+    topCloseVisible = entries[entries.length - 1].isIntersecting;
+    updateClosePill();
   }, {root: $('detail'), threshold: 0}).observe($('close-detail'));
 }
-$('detail').addEventListener('close', () => setClosePillShown(false));
+closePillOnly.addEventListener('change', updateClosePill);
+$('detail').addEventListener('close', updateClosePill);
 $('detail').addEventListener('click', e => { if (e.target === $('detail')) $('detail').close(); });
 
 async function useMyLocation() {
