@@ -207,6 +207,17 @@ test('siden bak togdetaljene står stille når man sveiper i dialogen', async t 
   assert.deepEqual(errors, []);
 });
 
+test('valg av ny stasjon lukker tastaturet og starter øverst på siden', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 500}});
+  await page.evaluate(() => scrollTo(0, 40));
+  await page.fill('#location', 'Oslo S');
+  await page.locator('.suggestion').first().click();
+  await page.waitForSelector('#table-panel:not([hidden])');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'location');
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  assert.deepEqual(errors, []);
+});
+
 test('filteret skjuler valgte spor', async t => {
   const {page} = await openBoard(t);
   await page.click('#filter-open');
