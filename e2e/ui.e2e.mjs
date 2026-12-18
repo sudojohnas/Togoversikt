@@ -347,6 +347,22 @@ test('«Fjern alle valg» gjør det lett å vise bare én togtype i ett spor', a
   assert.deepEqual(errors, []);
 });
 
+test('Arkiv-kortet teller arkiverte dager, og kalenderen stopper ved arkivets grense', async t => {
+  const dates = Array.from({length: 15}, (_, index) => `2026-06-${String(index + 1).padStart(2, '0')}`);
+  const {page, errors} = await openBoard(t, {api: {'/api/archive-days': () => [200, 'application/json', JSON.stringify({dates})]}});
+  assert.equal(await page.locator('#archive-days').innerText(), 'Faktiske tider de siste 15 dagene.');
+  await page.click('#date-display');
+  await page.waitForSelector('#value-picker[open]');
+  await page.click('#cal-prev');
+  assert.equal(await page.locator('.calendar-day[data-date="2026-05-15"]').isDisabled(), true, 'eldre enn 31 dager er grået ut');
+  assert.equal(await page.locator('.calendar-day[data-date="2026-05-16"]').isDisabled(), false);
+  assert.equal(await page.locator('#cal-prev').isDisabled(), true, 'ingen grunn til å bla lenger tilbake');
+  await page.click('.calendar-day[data-date="2026-05-20"]');
+  await page.waitForSelector('#data-warning:not([hidden])');
+  assert.match(await page.locator('#data-warning').innerText(), /Ingen faktiske tider er lagret for denne datoen/);
+  assert.deepEqual(errors, []);
+});
+
 test('filter og velgere har Lukk-knapp', async t => {
   const {page, errors} = await openBoard(t);
   await page.click('#filter-open');

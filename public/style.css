@@ -4395,3 +4395,17 @@ body {
 :root[data-theme="dark"] .filter-group-toggle:hover {
   background: rgba(87, 149, 201, 0.16);
 }
+
+/* Days older than the archive in the date picker. */
+.calendar-day.beyond-archive,
+.calendar-day:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.calendar-day:disabled:hover {
+  background: transparent;
+}
+.calendar-nav button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}

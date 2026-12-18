@@ -594,6 +594,21 @@ function offsetFor(date,time='12:00') {
 }
 function zonedIso(date,time) { return `${date}T${time}:00${offsetFor(date,time)}`; }
 function addDays(date,days) { const d=new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }
+
+// The archive keeps actual times for 31 days, today included.
+export const ARCHIVE_DAYS=31;
+export function oldestArchiveDate(today) { return addDays(today,-(ARCHIVE_DAYS-1)); }
+// How many of the last 31 days the archive holds, until it is full.
+export function archiveDayCount(dates=[],today) {
+  const oldest=oldestArchiveDate(today);
+  return new Set(dates.filter(date=>date>=oldest && date<=today)).size;
+}
+export async function getArchiveDays() {
+  const data=await fetchJson('/api/archive-days');
+  return Array.isArray(data?.dates)?data.dates:[];
+}
+// A day the archive covers only in part, e.g. the day it was started.
+const PARTIAL_ARCHIVE_JOURNEYS=500;
 function minutes(hhmm) { const [h,m]=hhmm.split(':').map(Number); return h*60+m; }
 function fetchWithTimeout(url, options={}) {
   const signal=options.signal || (typeof AbortSignal?.timeout==='function'?AbortSignal.timeout(options.timeout || 15000):undefined);
@@ -1229,6 +1244,10 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
       graphs_pending:Math.max(arrival.graphs_pending || 0,departure.graphs_pending || 0)};
   }
   const base={location,location_code:locationCode,date};
+  if(today && date<oldestArchiveDate(today)) {
+    return {...base,items:[],operational_notices:[],source_time:null,mode:'beyond_archive',beyond_archive:true,
+      realtime_unavailable:false,graphs_loaded:0,graphs_expected:0,graphs_pending:0};
+  }
   if(date===today) {
     const nowOslo=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
     const strictStart=minutes(fromTime)>minutes(nowOslo);
@@ -1313,7 +1332,10 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
   const archivedItems=archive?queryDataset(archive,locationCode,date,fromTime,toTime,false,eventType):[];
   return {...base,items:mergeLiveItems(graphResult.items,[],archivedItems).sort(compareItems),
     operational_notices:graphResult.operational_notices,source_time:archive?.source_time || graphResult.source_time,
-    archive_complete:archive?.archive_complete || false,mode:archive?'archived':'planned',...sourceStatus(graphResult)};
+    archive_complete:archive?.archive_complete || false,mode:archive?'archived':'planned',
+    archive_missing:date<today && !archive,
+    archive_partial:date<today && Boolean(archive) && (archive.journeys?.length || 0)<PARTIAL_ARCHIVE_JOURNEYS,
+    ...sourceStatus(graphResult)};
 }
 
 export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode='') {

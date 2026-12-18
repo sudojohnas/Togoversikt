@@ -408,6 +408,34 @@ async function togkartArchive(request, store) {
   return Response.json(archive,{headers:{'Cache-Control':complete?'public, max-age=86400':'public, max-age=60'}});
 }
 
+// The dates the archives hold, so the start page can say how many days back
+// actual times go. Cached for an hour: it only grows once a day.
+async function archiveDays(store, ctx) {
+  if(!store || typeof store.list!=='function') return Response.json({dates:[]},{headers:{'Cache-Control':'public, max-age=300'}});
+  const cache=typeof caches!=='undefined' ? caches.default : null;
+  const cacheKey=new Request('https://togoversikt.no/__cache/archive-days');
+  const cached=cache ? await cache.match(cacheKey) : null;
+  if(cached) return cached;
+  const dates=new Set();
+  for(const prefix of ['togkart-archive:','siri-archive:']) {
+    let cursor;
+    do {
+      const page=await store.list({prefix,cursor,limit:1000});
+      for(const item of page.keys || []) {
+        const date=storedDateFromKey(item.name);
+        if(date) dates.add(date);
+      }
+      cursor=page.list_complete?undefined:page.cursor;
+    } while(cursor);
+  }
+  const response=Response.json({dates:[...dates].sort()},{headers:{'Cache-Control':'public, max-age=3600'}});
+  if(cache) {
+    const pending=cache.put(cacheKey,response.clone());
+    if(ctx?.waitUntil) ctx.waitUntil(pending); else await pending;
+  }
+  return response;
+}
+
 async function graphContentHash(data) {
   const digest=await crypto.subtle.digest('SHA-256',data);
   return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('');
@@ -794,6 +822,7 @@ export default {
       else if (url.pathname === '/api/pt') response=await proxyProductionTimetable(request,ctx,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/togkart') response=await proxyTogkart(request);
       else if (url.pathname === '/api/togkart-archive') response=await togkartArchive(request,env.ROUTE_GRAPHS);
+      else if (url.pathname === '/api/archive-days') response=await archiveDays(env.ROUTE_GRAPHS,ctx);
       else if (url.pathname === '/api/daily-graphs') response=await dailyGraphMatches(request,ctx,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graphs-bundle') response=await dailyGraphBundle(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graph-lines') response=dailyGraphLines(request);

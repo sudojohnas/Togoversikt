@@ -1,4 +1,4 @@
-import { dailyGraphName, markGraphCancelledDetail, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
+import { archiveDayCount, dailyGraphName, getArchiveDays, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -374,6 +374,9 @@ function trainItemKey(x) {
 // Kort varsel når sanntid ikke svarer eller rutegrafer mangler.
 function renderDataWarning(d) {
   const parts = [];
+  if (d.beyond_archive) parts.push('Arkivet går 31 dager tilbake. Velg en nyere dato for å se faktiske tider.');
+  else if (d.archive_missing) parts.push('Ingen faktiske tider er lagret for denne datoen. Togene vises slik de var planlagt i rutegrafen.');
+  else if (d.archive_partial) parts.push('Arkivet er ufullstendig for denne datoen. Tog uten faktiske tider vises slik de var planlagt i rutegrafen.');
   if (d.realtime_unavailable) parts.push('Sanntid utilgjengelig');
   // Bane NOR har publisert nye rutegrafer som serveren ikke har tolket ennå.
   // Det dekker også grafer som mangler av samme grunn.
@@ -767,13 +770,16 @@ function renderCalendar() {
   for(let d=1;d<=days;d++){
     const val=`${y}-${pad(m+1)}-${pad(d)}`;
     const active=val===$('date').value?' active':'';
-    cells+=`<button type="button" class="calendar-day${active}" data-date="${val}">${d}</button>`;
+    // Older than the archive: nothing to show for those days.
+    const beyond=val<oldestArchiveDate(localDate(new Date()));
+    cells+=`<button type="button" class="calendar-day${active}${beyond?' beyond-archive':''}" data-date="${val}"${beyond?' disabled title="Arkivet går 31 dager tilbake"':''}>${d}</button>`;
   }
   $('picker-title').textContent='Velg dato';
-  $('picker-body').innerHTML=`<div class="calendar-nav"><button id="cal-prev" type="button">‹</button><strong>${monthNames[m]} ${y}</strong><button id="cal-next" type="button">›</button></div><div class="weekdays"><span>Ma</span><span>Ti</span><span>On</span><span>To</span><span>Fr</span><span>Lø</span><span>Sø</span></div><div class="calendar-grid">${cells}</div>`;
+  const prevDisabled=`${y}-${pad(m+1)}-01`<=oldestArchiveDate(localDate(new Date()));
+  $('picker-body').innerHTML=`<div class="calendar-nav"><button id="cal-prev" type="button"${prevDisabled?' disabled':''}>‹</button><strong>${monthNames[m]} ${y}</strong><button id="cal-next" type="button">›</button></div><div class="weekdays"><span>Ma</span><span>Ti</span><span>On</span><span>To</span><span>Fr</span><span>Lø</span><span>Sø</span></div><div class="calendar-grid">${cells}</div>`;
   $('cal-prev').onclick=()=>{calendarCursor=new Date(y,m-1,1);renderCalendar();};
   $('cal-next').onclick=()=>{calendarCursor=new Date(y,m+1,1);renderCalendar();};
-  document.querySelectorAll('.calendar-day').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.calendar-day:not([disabled])').forEach(b=>b.onclick=()=>{
     $('date').value=b.dataset.date;
     if ($('date').value===localDate(new Date())) { $('from').value=localTime(new Date()); autoFromNow=true; }
     else { $('from').value='00:00'; autoFromNow=false; }
@@ -1036,3 +1042,12 @@ $('apply-update').addEventListener('click', refreshTrains);
 
 setInterval(checkForUpdates, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdates(); });
+
+// The Arkiv card on the start page says how many days back actual times go,
+// counted from the archive until it holds all 31.
+(async () => {
+  try {
+    const days = archiveDayCount(await getArchiveDays(), localDate(new Date()));
+    if (days > 0) $('archive-days').textContent = `Faktiske tider de siste ${days} ${days === 1 ? 'dagen' : 'dagene'}.`;
+  } catch {}
+})();

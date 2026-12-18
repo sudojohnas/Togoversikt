@@ -232,6 +232,14 @@ test('retention removes obsolete parser data and expires current data after 30 d
   assert.equal(expirations.get('daily-graph:v9:2026-10-10:1'),Date.parse('2026-11-10T00:00:00Z')/1000);
 });
 
+test('lists the dates the archives hold', async () => {
+  const names=['togkart-archive:v1:2026-12-02','togkart-archive:v1:2026-12-03','siri-archive:v1:2026-12-03','siri-archive:v1:2026-12-16','daily-graph:v9:2026-12-01:1'];
+  const store={async list({prefix}) { return {keys:names.filter(name=>name.startsWith(prefix)).map(name=>({name})),list_complete:true}; }};
+  const response=await worker.fetch(new Request('https://togoversikt.no/api/archive-days'),{ROUTE_GRAPHS:store},{});
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{dates:['2026-12-02','2026-12-03','2026-12-16']});
+});
+
 test('filters the estimated timetable to the requested train numbers', async () => {
   const originalFetch=globalThis.fetch;
   const journey=(no)=>`<EstimatedVehicleJourney><DatedVehicleJourneyRef>${no}:2026-12-02</DatedVehicleJourneyRef><VehicleRef>${no}</VehicleRef><EstimatedCalls><EstimatedCall><StopPointRef>OSL</StopPointRef></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney>`;
