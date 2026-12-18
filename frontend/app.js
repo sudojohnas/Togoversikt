@@ -1095,6 +1095,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 (async () => {
   try {
     const days = archiveDayCount(await getArchiveDays(), localDate(new Date()));
-    if (days > 0) $('archive-days').textContent = `Faktiske tider de siste ${days} ${days === 1 ? 'dagen' : 'dagene'}.`;
+    if (days > 0) $('archive-days').textContent = `Dagens arkiv går ${days} ${days === 1 ? 'dag' : 'dager'} tilbake.`;
   } catch {}
 })();
