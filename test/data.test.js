@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
+import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -809,6 +809,62 @@ test('uses the archived terminal arrival for a previous day', async () => {
   } finally {
     globalThis.fetch=originalFetch;
   }
+});
+
+// Train 1617 on 17 December 2026 as the archive stored it (cut to three calls).
+const epoch=iso=>Date.parse(iso)/1000;
+const archived1617={archived_at:'2026-12-18T02:00:00+01:00',complete:true,Fares:[{
+  train_no:'1617',train_id:'siri:1617:2026-12-17',origin:'DRM',destination:'DAL',line_no:'R13',company:'VY',stopindex:16,
+  stops:[
+    {city:'FRO',sta:epoch('2026-12-17T09:33:30+01:00'),std:epoch('2026-12-17T09:34:00+01:00'),ata:epoch('2026-12-17T09:36:10+01:00'),atd:epoch('2026-12-17T09:37:18+01:00'),track:'1'},
+    {city:'LBG',sta:epoch('2026-12-17T09:36:30+01:00'),std:epoch('2026-12-17T09:37:00+01:00'),ata:epoch('2026-12-17T09:39:52+01:00'),atd:epoch('2026-12-17T09:41:04+01:00'),track:'1'},
+    {city:'KLØ',sta:epoch('2026-12-17T09:41:00+01:00'),std:epoch('2026-12-17T09:44:00+01:00'),ata:epoch('2026-12-17T09:45:24+01:00'),atd:epoch('2026-12-17T09:46:31+01:00'),track:'4'},
+  ],
+}]};
+
+async function withArchiveFetch(archiveDate,archive,run,extra=()=>null) {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    if(path===`/api/togkart-archive?date=${archiveDate}`) return Response.json(archive);
+    const answer=extra(path);
+    if(answer) return answer;
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try { await run(); } finally { globalThis.fetch=originalFetch; }
+}
+
+test('shows the archived actual times in the route of a train on an earlier date', async () => {
+  await withArchiveFetch('2026-12-17',archived1617,async () => {
+    const detail=await trainDetail({journeyId:'siri:1617:2026-12-17',date:'2026-12-17',locationCode:'LBG',locationName:'Lindeberg',
+      today:'2026-12-18',item:{journey_id:'siri:1617:2026-12-17',train_no:'1617',time:'09:41',planned_time:'09:37',actual_time:'09:41'}});
+    const lbg=detail.route.find(stop=>stop.code==='LBG');
+    assert.equal(lbg.planned_departure,'09:37');
+    assert.equal(lbg.actual_departure,'09:41');
+    assert.equal(lbg.actual_arrival,'09:39');
+    assert.equal(detail.route.find(stop=>stop.code==='KLØ').actual_departure,'09:46');
+  });
+});
+
+test('finds the archived journey by train number when the board item has another id', async () => {
+  await withArchiveFetch('2026-12-17',archived1617,async () => {
+    const detail=await trainDetail({journeyId:'graph:2026-12-17:13:1617:09:37',date:'2026-12-17',locationCode:'LBG',locationName:'Lindeberg',
+      today:'2026-12-18',item:{journey_id:'graph:2026-12-17:13:1617:09:37',train_no:'1617',time:'09:41',planned_time:'09:37'}});
+    assert.equal(detail.route.find(stop=>stop.code==='LBG').actual_departure,'09:41');
+  });
+});
+
+test('uses today\'s archive for a train that has left the live feeds', async () => {
+  await withArchiveFetch('2026-12-17',archived1617,async () => {
+    const detail=await trainDetail({journeyId:'siri:1617:2026-12-17',date:'2026-12-17',locationCode:'LBG',locationName:'Lindeberg',
+      today:'2026-12-17',item:{journey_id:'siri:1617:2026-12-17',train_no:'1617',time:'09:41',planned_time:'09:37'}});
+    assert.equal(detail.route.find(stop=>stop.code==='LBG').actual_departure,'09:41');
+  },path=>{
+    if(path.startsWith('/api/togkart')) return Response.json({detail:'utilgjengelig'},{status:503});
+    if(path.startsWith('/api/et')) return new Response('<Siri><ServiceDelivery><EstimatedTimetableDelivery/></ServiceDelivery></Siri>');
+    return null;
+  });
 });
 
 test('merges independently processed daily graph lines', () => {
