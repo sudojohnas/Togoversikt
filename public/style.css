@@ -4107,3 +4107,13 @@ body {
 .tips-status dt {
   font-size: 13px;
 }
+.tips-variants {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--mute, #53616d);
+}
+:root[data-theme="dark"] .tips-variants {
+  color: #b4c4d2;
+}

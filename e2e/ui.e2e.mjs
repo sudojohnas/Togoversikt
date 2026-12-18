@@ -244,6 +244,29 @@ test('på større skjerm står Lukk på høyde med Oppdater, og pillen kommer n�
   assert.deepEqual(errors, []);
 });
 
+test('startsiden har tips-knapp under kortene og OBS etter den', async t => {
+  const {server, url} = await startServer();
+  const context = await browser.newContext({viewport: {width: 390, height: 844}});
+  const page = await context.newPage();
+  t.after(async () => { await context.close(); server.close(); });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(url);
+  assert.equal(await page.locator('#welcome .kicker').count(), 0, '«Kom i gang» skal være borte');
+  const order = await page.evaluate(() => {
+    const grid = document.querySelector('.welcome-grid'), tips = document.getElementById('tips-open'), obs = document.querySelector('.welcome-warning');
+    return [grid.compareDocumentPosition(tips) & Node.DOCUMENT_POSITION_FOLLOWING, tips.compareDocumentPosition(obs) & Node.DOCUMENT_POSITION_FOLLOWING];
+  });
+  assert.ok(order[0] && order[1], 'rekkefølgen skal være kortene, tips-knappen, OBS');
+  await page.click('#tips-open');
+  await page.waitForSelector('#tips-dialog[open]');
+  assert.match(await page.locator('#tips-dialog').innerText(), /Legg til på Hjem-skjerm/);
+  assert.ok(await page.locator('#tips-dialog img[src="/tips/mobil-liggende.png"]').count());
+  await page.click('#tips-close');
+  assert.equal(await page.locator('#tips-dialog').getAttribute('open'), null);
+  assert.deepEqual(errors, []);
+});
+
 test('filter og velgere har Lukk-knapp', async t => {
   const {page, errors} = await openBoard(t);
   await page.click('#filter-open');
