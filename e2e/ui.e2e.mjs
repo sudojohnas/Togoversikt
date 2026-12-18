@@ -325,7 +325,7 @@ test('«Vis alt» i filteret slår på alle togtyper og spor, og «Ferdig» er b
   assert.deepEqual(errors, []);
 });
 
-test('«Fjern alle» gjør det lett å vise bare én togtype i ett spor', async t => {
+test('«Fjern alle valg» gjør det lett å vise bare én togtype i ett spor', async t => {
   const {page, errors} = await openBoard(t);
   await page.click('#filter-open');
   await page.waitForSelector('#filter-dialog[open]');
@@ -336,7 +336,7 @@ test('«Fjern alle» gjør det lett å vise bare én togtype i ett spor', async 
   await page.locator('[data-filter-category="Persontog"]').check();
   const track = await page.locator('[data-filter-track]').first().getAttribute('data-filter-track');
   await page.locator(`[data-filter-track="${track}"]`).check();
-  assert.equal(await page.locator('#filter-categories-toggle').innerText(), 'Fjern alle');
+  assert.equal(await page.locator('#filter-categories-toggle').innerText(), 'Fjern alle valg');
   await page.click('#filter-done');
   const shown = await page.locator('#rows .train-row').count();
   assert.ok(shown > 0 && shown < BASE_TRAINS.length, 'bare tog i det ene sporet skal vises');

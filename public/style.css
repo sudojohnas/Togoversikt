@@ -4361,7 +4361,7 @@ body {
   color: #0b1a27;
 }
 
-/* "Fjern alle" / "Velg alle" beside each heading in the filter. */
+/* "Fjern alle valg" / "Velg alle" beside each heading in the filter. */
 .filter-group-head {
   display: flex;
   align-items: center;

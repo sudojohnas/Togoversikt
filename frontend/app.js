@@ -459,7 +459,7 @@ function renderFilterOptions() {
   updateFilterGroupToggles();
 }
 
-// "Fjern alle" clears a group so one choice is quick to make (only freight
+// "Fjern alle valg" clears a group so one choice is quick to make (only freight
 // trains on track 2, say); with nothing chosen it turns into "Velg alle".
 const filterGroups = {
   categories: {selector: '[data-filter-category]', key: 'filterCategory', hidden: hiddenCategories},
@@ -470,7 +470,7 @@ function updateFilterGroupToggles() {
     const inputs = [...document.querySelectorAll(group.selector)];
     const button = $(`filter-${name}-toggle`);
     button.hidden = !inputs.length;
-    button.textContent = inputs.some(input => input.checked) ? 'Fjern alle' : 'Velg alle';
+    button.textContent = inputs.some(input => input.checked) ? 'Fjern alle valg' : 'Velg alle';
   }
 }
 for (const [name, group] of Object.entries(filterGroups)) {
