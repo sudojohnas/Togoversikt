@@ -3842,3 +3842,268 @@ body {
     padding-right: 0;
   }
 }
+
+/* "Tips til bruk av siden" on the start page, between the four cards and OBS. */
+.tips-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: inherit;
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+}
+.tips-entry:hover {
+  border-color: var(--accent);
+}
+.tips-entry-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(40, 102, 169, 0.12);
+  color: var(--accent);
+}
+.tips-entry-icon svg,
+.tips-chip svg,
+.tips-inline svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tips-chip svg circle {
+  fill: currentColor;
+  stroke: none;
+}
+.tips-entry-text strong {
+  display: block;
+  font-size: 14px;
+}
+.tips-entry-text small {
+  display: block;
+  margin-top: 2px;
+  color: var(--mute, #65727e);
+  font-size: 12px;
+  font-weight: 600;
+}
+.tips-entry-chevron {
+  color: var(--mute, #65727e);
+  font-size: 24px;
+  line-height: 1;
+}
+.welcome .tips-entry + .welcome-warning {
+  margin-top: 14px;
+}
+:root[data-theme="dark"] .tips-entry {
+  background: #10273a;
+  border-color: #294157;
+}
+:root[data-theme="dark"] .tips-entry-icon {
+  background: rgba(87, 149, 201, 0.16);
+}
+:root[data-theme="dark"] .tips-entry-text small,
+:root[data-theme="dark"] .tips-entry-chevron {
+  color: #9eb0c1;
+}
+
+/* The tips view itself. */
+.tips-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 6px;
+}
+.tips-head h2 {
+  margin: 2px 0 0;
+  font-size: 24px;
+}
+.tips-head .close-btn {
+  background: #eef2f6;
+  color: #17202a;
+}
+:root[data-theme="dark"] .tips-head .close-btn {
+  background: #193247;
+  color: #e8eff6;
+}
+.tips-section {
+  padding: 16px 0 4px;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.tips-section h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+.tips-section p {
+  margin: 0 0 10px;
+  line-height: 1.5;
+  color: var(--mute, #53616d);
+}
+.tips-platform {
+  margin: 14px 0 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute, #66727f);
+}
+.tips-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: tip;
+}
+.tips-steps li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2, #f4f7f9);
+  line-height: 1.45;
+  counter-increment: tip;
+}
+.tips-chip {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  color: #0a7aff;
+}
+.tips-chip::before {
+  content: counter(tip);
+  position: absolute;
+  top: -7px;
+  left: -7px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+.tips-chip-text {
+  font-size: 13px;
+  font-weight: 800;
+}
+.tips-inline {
+  display: inline-grid;
+  vertical-align: -5px;
+  color: #0a7aff;
+}
+.tips-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 2px;
+}
+.tips-result img {
+  border-radius: 13px;
+  box-shadow: var(--shadow-sm);
+}
+.tips-shots {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 10px;
+  align-items: end;
+}
+.tips-shots figure {
+  margin: 0;
+}
+.tips-shots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.tips-shots figcaption {
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mute, #66727f);
+  text-align: center;
+}
+.tips-list {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.55;
+}
+.tips-list li + li {
+  margin-top: 6px;
+}
+.tips-status {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.tips-status > div {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+.tips-status dt {
+  font-weight: 800;
+}
+.tips-status dt.ok { color: #17703f; }
+.tips-status dt.warn { color: #8a6200; }
+.tips-status dt.bad { color: #b4232c; }
+.tips-status dd {
+  margin: 0;
+  color: var(--mute, #53616d);
+}
+:root[data-theme="dark"] .tips-status dt.ok { color: #72d49a; }
+:root[data-theme="dark"] .tips-status dt.warn { color: #f0cc55; }
+:root[data-theme="dark"] .tips-status dt.bad { color: #ff8a94; }
+:root[data-theme="dark"] .tips-steps li {
+  background: #10273a;
+}
+:root[data-theme="dark"] .tips-chip {
+  background: #0b1d2d;
+  border-color: #294157;
+  color: #5aa9ff;
+}
+:root[data-theme="dark"] .tips-inline {
+  color: #5aa9ff;
+}
+:root[data-theme="dark"] .tips-section p,
+:root[data-theme="dark"] .tips-status dd {
+  color: #b4c4d2;
+}
+.tips-dialog {
+  font-size: 14px;
+}
+.tips-section p {
+  font-size: 14px;
+}
+.tips-status > div {
+  grid-template-columns: 118px minmax(0, 1fr);
+}
+.tips-status dt {
+  font-size: 13px;
+}

@@ -82,7 +82,6 @@
     <aside id="blockpost-notice" class="blockpost-notice" role="note" hidden>Sanntidsdata for denne blokkposten mangler i Bane NORs åpne datagrunnlag. Tidene er hentet fra rutegraf og kan avvike fra faktisk trafikk. Velg en stasjon eller et stoppested i nærheten for sanntidsinformasjon.</aside>
     <section id="welcome" class="welcome panel">
       <div class="welcome-copy">
-        <div class="kicker">Kom i gang</div>
         <h2>Finn tog og togtider</h2>
         <p>Søk etter en stasjon, blokkpost eller et stoppested, eller bruk posisjonen din for å velge nærmeste tilgjengelige punkt.</p>
       </div>
@@ -92,6 +91,11 @@
         <div><strong>Plan</strong><span>Velg en fremtidig dato for å se planlagte tog fra rutetider og rutegrafer.</span></div>
         <div><strong>Arkiv</strong><span>Velg en tidligere dato for å se når togene faktisk kom og gikk, der faktiske tider er lagret. Arkivet går 31 dager tilbake.</span></div>
       </div>
+      <button id="tips-open" class="tips-entry" type="button" aria-haspopup="dialog">
+        <span class="tips-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/></svg></span>
+        <span class="tips-entry-text"><strong>Tips til bruk av siden</strong><small>Legg til Togoversikt som app på telefonen, og mer</small></span>
+        <span class="tips-entry-chevron" aria-hidden="true">›</span>
+      </button>
       <div class="welcome-warning">
         <strong>OBS</strong>
         <p>Togoversikten må aldri brukes til å avgjøre om det er trygt å gå ut i sporet.</p>
@@ -194,6 +198,60 @@
     <button id="close-detail" class="close close-btn" type="button">Lukk</button>
     <div id="detail-content"></div>
     <div class="close-pill-dock"><button id="close-detail-pill" class="close-pill" type="button" tabindex="-1" aria-hidden="true">Lukk</button></div>
+  </dialog>
+  <dialog id="tips-dialog" class="detail tips-dialog" aria-labelledby="tips-title">
+    <div class="tips-head"><div><div class="kicker">Hjelp</div><h2 id="tips-title">Tips til bruk av siden</h2></div><button id="tips-close" class="close-btn" type="button">Lukk</button></div>
+
+    <section class="tips-section">
+      <h3>Legg Togoversikt på hjemskjermen</h3>
+      <p>Da åpnes siden som en egen app, uten adressefelt, og er alltid ett trykk unna.</p>
+      <div class="tips-platform">iPhone (Safari)</div>
+      <ol class="tips-steps">
+        <li><span class="tips-chip"><svg viewBox="0 0 24 24" focusable="false"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg></span><span>Åpne <b>togoversikt.no</b> i Safari og trykk på <b>tre prikker</b> nederst til høyre. På eldre iPhone trykker du rett på <b>Del</b>-knappen <span class="tips-inline"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg></span> og hopper over neste steg.</span></li>
+        <li><span class="tips-chip"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg></span><span>Trykk <b>Del</b>.</span></li>
+        <li><span class="tips-chip"><svg viewBox="0 0 24 24" focusable="false"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg></span><span>Rull ned og velg <b>Legg til på Hjem-skjerm</b>.</span></li>
+        <li><span class="tips-chip tips-chip-text">Legg til</span><span>La <b>Åpne som nettapp</b> stå på, og trykk <b>Legg til</b> øverst til høyre.</span></li>
+      </ol>
+      <div class="tips-result"><img src="/icons/apple-touch-icon.png" alt="" width="56" height="56"><span>Nå ligger <b>Togoversikt</b> på hjemskjermen med dette ikonet.</span></div>
+      <div class="tips-platform">Android (Chrome)</div>
+      <ol class="tips-steps">
+        <li><span class="tips-chip"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="6" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="18" r="1.6"/></svg></span><span>Trykk på <b>tre prikker</b> øverst til høyre.</span></li>
+        <li><span class="tips-chip"><svg viewBox="0 0 24 24" focusable="false"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg></span><span>Velg <b>Legg til på startskjermen</b> eller <b>Installer app</b>, og bekreft.</span></li>
+      </ol>
+    </section>
+
+    <section class="tips-section">
+      <h3>Snu telefonen for en ryddigere tavle</h3>
+      <p><span class="tips-inline"><svg viewBox="0 0 24 24" focusable="false"><rect x="7" y="2.5" width="10" height="17" rx="2"/><path d="M3 15a9 9 0 0 0 6 6M21 9a9 9 0 0 0-6-6"/><path d="M3 15v3h3M21 9V6h-3"/></svg></span> Legger du telefonen på siden, vises tavla som en tabell med egne kolonner for ankomst, avgang, tog, status og spor, og søket ligger på én linje. Da får du plass til flere tog. Under <b>Visningsvalg</b> velger du om ankomst og avgang for samme tog skal stå på én rad, og om hele raden skal farges etter status.</p>
+      <div class="tips-shots">
+        <figure><img src="/tips/mobil-staende.png" alt="Tavla på mobil i stående visning, med ett kort per tog" loading="lazy"><figcaption>Stående</figcaption></figure>
+        <figure class="wide"><img src="/tips/mobil-liggende.png" alt="Tavla på mobil i liggende visning, som en tabell med kolonner" loading="lazy"><figcaption>Liggende</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="tips-section">
+      <h3>Nyttig å vite</h3>
+      <ul class="tips-list">
+        <li><b>Min posisjon</b> velger nærmeste stasjon, blokkpost eller stoppested.</li>
+        <li>Du kan søke på <b>stasjonskoden</b> også, for eksempel <b>OSL</b> for Oslo S eller <b>TND</b> for Trondheim S.</li>
+        <li><b>Trykk på et tog</b> for å se hele ruten, hvor toget sist ble registrert, og lenker til rutegrafen.</li>
+        <li><b>Filter</b> skjuler togtyper eller spor du ikke trenger.</li>
+        <li>Velg en <b>dato fram i tid</b> for planlagte tog, eller <b>tilbake i tid</b> for arkivet (31 dager).</li>
+        <li><b>Oppdater</b> henter ferske sanntidsdata uten å laste siden på nytt.</li>
+      </ul>
+    </section>
+
+    <section class="tips-section">
+      <h3>Hva statusene betyr</h3>
+      <dl class="tips-status">
+        <div><dt class="ok">I rute</dt><dd>Toget går etter planen.</dd></div>
+        <div><dt class="warn">Forsinket +5 min</dt><dd>Forventet forsinkelse ved valgt sted.</dd></div>
+        <div><dt class="bad">Innstilt</dt><dd>Toget går ikke, helt eller på deler av strekningen.</dd></div>
+        <div><dt>Planlagt</dt><dd>Toget har ikke startet ennå, eller har ingen sanntid.</dd></div>
+        <div><dt>Rutegraf</dt><dd>Toget er hentet fra Bane NORs rutegraf og har ingen sanntidsdata.</dd></div>
+        <div><dt>Passerende</dt><dd>Toget kjører gjennom uten å stoppe.</dd></div>
+      </dl>
+    </section>
   </dialog>
   <div id="graph-picker-backdrop" class="graph-picker-backdrop" hidden></div>
   <div id="site-menu-backdrop" class="graph-picker-backdrop site-menu-backdrop" hidden></div>

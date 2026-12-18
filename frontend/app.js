@@ -961,6 +961,9 @@ async function checkForUpdates() {
 
 $('filter-open').addEventListener('click', () => { renderFilterOptions(); $('filter-dialog').showModal(); });
 $('filter-close').addEventListener('click', () => $('filter-dialog').close());
+$('tips-open').addEventListener('click', () => $('tips-dialog').showModal());
+$('tips-close').addEventListener('click', () => $('tips-dialog').close());
+$('tips-dialog').addEventListener('click', e => { if (e.target === $('tips-dialog')) $('tips-dialog').close(); });
 $('filter-done').addEventListener('click', () => $('filter-dialog').close());
 $('filter-reset').addEventListener('click', resetFilters);
 $('filter-dialog').addEventListener('click', e => { if (e.target === $('filter-dialog')) $('filter-dialog').close(); });
