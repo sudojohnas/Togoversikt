@@ -31,7 +31,12 @@ export function filterEstimatedTimetableXml(xml, locationCode) {
       return journey
         .replace(/<RecordedCalls>[\s\S]*?<\/RecordedCalls>/g,block=>{
           const calls=block.match(/<RecordedCall>[\s\S]*?<\/RecordedCall>/g) || [];
-          const kept=calls.filter((call,index)=>index===calls.length-1 || call.includes(needle));
+          // Keep the last recorded call (where the train is now), the
+          // selected location, and the last call with an actual time: Bane
+          // NOR records small stops without times, and without one actual
+          // time the train would look as if it had not started.
+          const lastActual=calls.findLastIndex(call=>/<Actual(?:Arrival|Departure)Time>/.test(call));
+          const kept=calls.filter((call,index)=>index===calls.length-1 || index===lastActual || call.includes(needle));
           return kept.length?`<RecordedCalls>${[...new Set(kept)].join('')}</RecordedCalls>`:'';
         })
         .replace(/<EstimatedCalls>[\s\S]*?<\/EstimatedCalls>/g,block=>{

@@ -1504,7 +1504,11 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
         return withGraph(detailFromJourney(route,locationCode,dataset.source_time));
       }
     } catch {}
-    if(item) { dataset=await getFilteredEt(item,force); let j=dataset.journeys.find(x=>x.journey_id===journeyId); if(j) return withGraph(detailFromJourney(j,locationCode,dataset.source_time)); }
+    if(item) {
+      try { dataset=await getFilteredEt(item,force); } catch { dataset={journeys:[]}; }
+      const j=dataset.journeys.find(x=>x.journey_id===journeyId);
+      if(j) return withGraph(detailFromJourney(j,locationCode,dataset.source_time));
+    }
     try { dataset=item?.train_no ? await getTrainsEt([item.train_no],true) : await getLiveEt(true); } catch { dataset={journeys:[]}; }
     const liveJourney=dataset.journeys.find(x=>x.journey_id===journeyId);
     if(liveJourney) return withGraph(detailFromJourney(liveJourney,locationCode,dataset.source_time));

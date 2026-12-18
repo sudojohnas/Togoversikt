@@ -39,6 +39,19 @@ test('compacts production journeys to endpoints and the selected location', () =
   assert.match(filterProductionTimetableXml(xml,'OSL',[],false),/<StopPointRef>DRM<\/StopPointRef>/);
 });
 
+test('keeps the last actual time when the newest recorded stop has none', () => {
+  const xml='<Siri><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><DatedVehicleJourneyRef>454:2026-12-18</DatedVehicleJourneyRef><RecordedCalls>'
+    +'<RecordedCall><StopPointRef>RHM</StopPointRef><ActualDepartureTime>2026-12-18T23:30:27+01:00</ActualDepartureTime></RecordedCall>'
+    +'<RecordedCall><StopPointRef>LEA</StopPointRef><ActualDepartureTime>2026-12-18T23:35:18+01:00</ActualDepartureTime></RecordedCall>'
+    +'<RecordedCall><StopPointRef>LDM</StopPointRef><AimedArrivalTime>2026-12-18T23:36:30+01:00</AimedArrivalTime></RecordedCall>'
+    +'</RecordedCalls><EstimatedCalls><EstimatedCall><StopPointRef>NNN</StopPointRef></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney></EstimatedJourneyVersionFrame></Siri>';
+  const filtered=filterEstimatedTimetableXml(xml,'NNN');
+  assert.doesNotMatch(filtered,/<StopPointRef>RHM<\/StopPointRef>/);
+  assert.match(filtered,/<StopPointRef>LEA<\/StopPointRef><ActualDepartureTime>/);
+  assert.match(filtered,/<StopPointRef>LDM<\/StopPointRef>/);
+  assert.ok(filtered.indexOf('LEA')<filtered.indexOf('LDM'));
+});
+
 test('compacts estimated timetables to journeys and calls for one location', () => {
   const xml='<Siri><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><DatedVehicleJourneyRef>1:2026-10-08</DatedVehicleJourneyRef><OriginName>Bergen</OriginName><DestinationName>Oslo S</DestinationName><RecordedCalls><RecordedCall><StopPointRef>DRM</StopPointRef></RecordedCall><RecordedCall><StopPointRef>OSL</StopPointRef><ActualArrivalTime>2026-10-08T12:00:00+02:00</ActualArrivalTime></RecordedCall><RecordedCall><StopPointRef>LYS</StopPointRef></RecordedCall></RecordedCalls><EstimatedCalls><EstimatedCall><StopPointRef>LYS</StopPointRef></EstimatedCall><EstimatedCall><StopPointRef>OSL</StopPointRef><ExpectedArrivalTime>2026-10-08T12:00:00+02:00</ExpectedArrivalTime></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney><EstimatedVehicleJourney><DatedVehicleJourneyRef>2:2026-10-08</DatedVehicleJourneyRef><EstimatedCalls><EstimatedCall><StopPointRef>TRD</StopPointRef></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney></EstimatedJourneyVersionFrame></Siri>';
   const filtered=filterEstimatedTimetableXml(xml,'OSL');
