@@ -3700,18 +3700,31 @@ th {
 }
 
 /* Saved to the home screen, iOS lets the page run under the status bar
-   (viewport-fit=cover) and blurs that strip. Push the logo, the buttons and
-   the menu below it, and keep clear of the notch and the home indicator. */
+   (viewport-fit=cover) and lays a blur and fade over the top of the page that
+   reaches roughly 40px below the status bar. Push the logo, the buttons and
+   the menu clear of it, and keep clear of the notch and the home indicator.
+   --app-top-extra is zero in the browser and wherever there is no top inset. */
+:root {
+  --app-top-extra: 0px;
+}
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  :root {
+    --app-top-extra: min(36px, env(safe-area-inset-top));
+  }
+}
 body {
-  padding-top: env(safe-area-inset-top);
+  padding-top: calc(env(safe-area-inset-top) + var(--app-top-extra));
   padding-right: env(safe-area-inset-right);
   padding-bottom: env(safe-area-inset-bottom);
   padding-left: env(safe-area-inset-left);
 }
 @media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .site-menu-panel {
-    top: calc(62px + env(safe-area-inset-top));
-    max-height: calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    top: calc(62px + env(safe-area-inset-top) + var(--app-top-extra));
+    max-height: calc(100dvh - 76px - env(safe-area-inset-top) - var(--app-top-extra) - env(safe-area-inset-bottom));
+  }
+  .update-notice {
+    top: calc(6px + env(safe-area-inset-top) + var(--app-top-extra));
   }
 }
 @media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
