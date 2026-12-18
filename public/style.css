@@ -3732,3 +3732,9 @@ body {
     padding-bottom: calc(14px + env(safe-area-inset-bottom));
   }
 }
+
+/* The site menu sits above its blurred backdrop, with the Meny button
+   still sharp so it can close the menu again. */
+.site-menu {
+  z-index: 45;
+}
