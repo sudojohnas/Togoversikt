@@ -175,6 +175,19 @@ test('liten telefon i landskap får samme visning som PC', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('menyen får uskarp bakgrunn og lukkes ved trykk utenfor', async t => {
+  const {page, errors} = await openBoard(t);
+  await page.click('#menu-toggle');
+  assert.ok(await page.locator('#site-menu-panel').isVisible());
+  assert.ok(await page.locator('#site-menu-backdrop').isVisible());
+  // Trykk nederst på siden, utenfor menypanelet.
+  await page.mouse.click(195, 820);
+  assert.ok(await page.locator('#site-menu-panel').isHidden());
+  assert.ok(await page.locator('#site-menu-backdrop').isHidden());
+  assert.equal(await page.locator('#menu-toggle').getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(errors, []);
+});
+
 test('åpner togdetaljer og lukker dem igjen', async t => {
   const {page, errors} = await openBoard(t);
   await page.locator('#rows .train-row', {hasText: '823'}).click();

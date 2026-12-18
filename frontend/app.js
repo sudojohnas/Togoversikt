@@ -845,6 +845,9 @@ const trainMapFrame = $('train-map-frame');
 
 function setMenuOpen(open) {
   siteMenuPanel.hidden = !open;
+  // Blurred backdrop like the dialogs. Tapping it closes the menu, also on
+  // iPhone, where taps on plain page content never reach a document listener.
+  $('site-menu-backdrop').hidden = !open;
   menuToggle.setAttribute('aria-expanded', String(open));
   menuToggle.setAttribute('aria-label', open ? 'Lukk meny' : 'Åpne meny');
   if (open) $('open-train-map').focus();
@@ -867,6 +870,7 @@ function hideTrainMap() {
 }
 
 menuToggle.addEventListener('click', () => setMenuOpen(siteMenuPanel.hidden));
+$('site-menu-backdrop').addEventListener('click', () => setMenuOpen(false));
 $('open-train-map').addEventListener('click', showTrainMap);
 $('close-train-map').addEventListener('click', hideTrainMap);
 trainMapFrame.addEventListener('load', () => $('train-map-loading').classList.add('loaded'));
