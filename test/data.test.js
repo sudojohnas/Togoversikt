@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
+import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -443,6 +443,24 @@ test('adds operational graph points to a SIRI detail route as passings', () => {
   assert.equal(merged.route.find(stop=>stop.code==='FRE').passing,false);
   assert.equal(merged.route.find(stop=>stop.code==='HLD').selected,true);
   assert.equal(merged.source,'Bane NOR SIRI PT + rutegraf');
+});
+
+test('reads a graph dwell at Oslo S as one stop, not a trip back and forth', () => {
+  const route=[['BR','05:35'],['OSL','05:39'],['NTH','05:40'],['OSL','05:41'],['NTH','05:43'],['SKØ','05:46']]
+    .map(([code,time])=>({code,time}));
+  assert.deepEqual(collapseGraphDwellEchoes(route).map(stop=>`${stop.code} ${stop.time}`),
+    ['BR 05:35','OSL 05:39','NTH 05:43','SKØ 05:46']);
+  // Southbound: the real Nationaltheatret comes before Oslo S.
+  const south=[['SKØ','09:52'],['NTH','09:56'],['OSL','09:59'],['NTH','10:00'],['OSL','10:01'],['LOE','10:03']]
+    .map(([code,time])=>({code,time}));
+  assert.deepEqual(collapseGraphDwellEchoes(south).map(stop=>stop.code),['SKØ','NTH','OSL','LOE']);
+  // A train that really turns back at Lillestrøm keeps both visits.
+  const turn=[['STN','15:20'],['SLN','15:21'],['SDA','15:22'],['LLS','15:25'],['SDA','15:28'],['SLN','15:29']]
+    .map(([code,time])=>({code,time}));
+  assert.equal(collapseGraphDwellEchoes(turn).length,turn.length);
+  // Merged graph responses come out cleaned.
+  const merged=mergeDailyGraphResponses([{date:'2026-12-18',possible_work_trains:[{train_no:2203,line_number:7,route}]}],1,'2026-12-18');
+  assert.deepEqual(merged.possible_work_trains[0].route.map(stop=>stop.code),['BR','OSL','NTH','SKØ']);
 });
 
 test('takes only passings from the graph, never a station SIRI already has', () => {

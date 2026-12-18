@@ -744,7 +744,8 @@ export function mergeDailyGraphResponses(responses=[], expected=responses.length
   const loaded=responses.filter(Boolean);
   const graphDate=date || loaded.map(response=>response.date).find(Boolean) || '';
   const distinct=[...new Map(loaded.flatMap(response=>response.possible_work_trains || [])
-    .map(train=>[train.journey_id || `${train.line_number}:${train.train_no}:${train.origin_code}:${train.destination_code}`,train])).values()];
+    .map(train=>[train.journey_id || `${train.line_number}:${train.train_no}:${train.origin_code}:${train.destination_code}`,train])).values()]
+    .map(train=>Array.isArray(train.route) ? {...train,route:collapseGraphDwellEchoes(train.route)} : train);
   const possible=mergeCrossMidnightWorkTrains(distinct,graphDate);
   // Split graph requests can place a section label in one PDF part and its
   // start/end path crossing in another. The endpoint deliberately returns the
@@ -815,6 +816,29 @@ export function applyGraphCancellations(items=[], graphResult={}, date='', locat
       ...((graphResult.checked_at || graphResult.source_time)?{graph_checked_at:graphResult.checked_at || graphResult.source_time}:{}),
       source:source.includes('rutegraf')?source:`${source}${source?' + ':''}Bane NOR rutegraf`};
   });
+}
+
+// The daily graphs draw a train's stop as a short level line between its
+// arrival and departure. Where two station rows lie close together (Oslo S and
+// Nationaltheatret), the reader can pick that line up as a visit to the
+// neighbouring station too, so a route reads Oslo S 05:39, Nationaltheatret
+// 05:40, Oslo S 05:41, Nationaltheatret 05:43. A station seen again within
+// DWELL_ECHO_MINUTES, with only a station in between that the route also has
+// elsewhere close in time, is one stop: the echo and the repeat are dropped.
+const DWELL_ECHO_MINUTES = 10;
+export function collapseGraphDwellEchoes(route=[]) {
+  const result=[...route];
+  for(let index=0;index+2<result.length;index++) {
+    const first=result[index], between=result[index+1], repeat=result[index+2];
+    if(repeat.code!==first.code || between.code===first.code) continue;
+    if(clockDistance(first.time,repeat.time)>DWELL_ECHO_MINUTES) continue;
+    const echo=result.some((stop,other)=>other!==index+1 && stop.code===between.code &&
+      clockDistance(stop.time,between.time)<=DWELL_ECHO_MINUTES);
+    if(!echo) continue;
+    result.splice(index+1,2);
+    index--;
+  }
+  return result;
 }
 
 function graphTrainForItem(item, graphTrains=[], locationCode='') {
