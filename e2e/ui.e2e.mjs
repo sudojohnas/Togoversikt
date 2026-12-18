@@ -218,15 +218,21 @@ test('valg av ny stasjon lukker tastaturet og starter øverst på siden', async 
   assert.deepEqual(errors, []);
 });
 
-test('søkefeltet er et søkefelt uten autoutfylling, og Søk velger første forslag', async t => {
+test('søkefeltet er et søkefelt uten autoutfylling, og Søk lukker bare tastaturet', async t => {
   const {page, errors} = await openBoard(t);
   const input = page.locator('#station-search');
   assert.equal(await input.getAttribute('type'), 'search');
   assert.equal(await input.getAttribute('autocomplete'), 'off');
-  await input.fill('Oslo S');
+  await input.fill('Oslo');
   await page.waitForSelector('.suggestion');
   await input.press('Enter');
-  await page.waitForSelector('#table-panel:not([hidden])');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'station-search');
+  assert.equal(await input.inputValue(), 'Oslo');
+  assert.equal(await page.locator('#suggestions').isHidden(), false);
+  // Med piltastene velger Enter det markerte forslaget.
+  await input.focus();
+  await input.press('ArrowDown');
+  await input.press('Enter');
   assert.equal(await input.inputValue(), 'Oslo S');
   assert.equal(await page.locator('#suggestions').isHidden(), true);
   assert.deepEqual(errors, []);

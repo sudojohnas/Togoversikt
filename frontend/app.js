@@ -650,11 +650,18 @@ $('station-search').addEventListener('focus', () => {
 });
 
 $('station-search').addEventListener('keydown', e => {
+  // Enter picks a suggestion only when one is highlighted with the arrow
+  // keys. Otherwise (the keyboard's «Søk» key on a phone) it just closes the
+  // keyboard and leaves the suggestions to tap.
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (!$('suggestions').hidden && activeSuggestion >= 0) chooseSuggestion(activeSuggestion);
+    else $('station-search').blur();
+    return;
+  }
   if ($('suggestions').hidden || !suggestions.length) return;
   if (e.key === 'ArrowDown') { e.preventDefault(); activeSuggestion = Math.min(activeSuggestion + 1, suggestions.length - 1); drawSuggestions(); }
   if (e.key === 'ArrowUp') { e.preventDefault(); activeSuggestion = Math.max(activeSuggestion - 1, 0); drawSuggestions(); }
-  // The keyboard's «Søk» key picks the highlighted suggestion, or the first one.
-  if (e.key === 'Enter') { e.preventDefault(); chooseSuggestion(Math.max(activeSuggestion, 0)); }
   if (e.key === 'Escape') hideSuggestions();
 });
 
