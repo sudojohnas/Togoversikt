@@ -289,7 +289,12 @@ test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', 
   assert.ok(obsAfter, 'OBS skal stå under knappene');
   await page.click('#support-open');
   await page.waitForSelector('#support-dialog[open]');
-  assert.match(await page.locator('#support-dialog').innerText(), /Vippsnummer/);
+  const supportText = await page.locator('#support-dialog').innerText();
+  assert.match(supportText, /Helt frivillig/);
+  assert.match(supportText, /Apple Pay/);
+  assert.equal(await page.getAttribute('#support-kofi', 'href'), 'https://ko-fi.com/johnasthorn');
+  assert.equal(await page.getAttribute('#support-kofi', 'target'), '_blank');
+  assert.equal(page.url(), url + '/', 'Støtt siden skal åpne et vindu, ikke gå til Ko-fi');
   await page.click('#support-close');
   assert.equal(await page.locator('#support-dialog').getAttribute('open'), null);
   assert.deepEqual(errors, []);

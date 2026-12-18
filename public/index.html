@@ -99,7 +99,7 @@
       <div class="welcome-actions">
         <button id="support-open" class="tips-entry action-entry" type="button" aria-haspopup="dialog">
           <span class="tips-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/></svg></span>
-          <span class="tips-entry-text"><strong>Støtt siden</strong><small>Vipps en slant til driften</small></span>
+          <span class="tips-entry-text"><strong>Støtt siden</strong><small>Gi et frivillig bidrag</small></span>
         </button>
         <a id="feedback-link" class="tips-entry action-entry" href="mailto:johnasthorn@gmail.com?subject=FORSLAG%20TOGOVERSIKT">
           <span class="tips-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5Z"/><path d="M8.5 8.5h7M8.5 11.5h4.5"/></svg></span>
@@ -270,18 +270,27 @@
     <div class="tips-head"><div><h2 id="support-title">Støtt Togoversikt</h2></div><button id="support-close" class="close-btn" type="button">Lukk</button></div>
 
     <section class="tips-section">
-      <p>Togoversikt er gratis og skal forbli det: uten reklame, uten informasjonskapsler og uten sporing. Driften koster likevel litt hver måned. Har du nytte av siden, kan du vippse en valgfri slant. Det er helt frivillig, og siden er den samme for alle, enten du gir eller ikke.</p>
+      <div class="support-callout">
+        <strong>Helt frivillig</strong>
+        <p>Støtten er helt frivillig, men settes veldig pris på. Den hjelper med å holde Togoversikt gratis og reklamefri.</p>
+      </div>
+      <p>Togoversikt har ingen reklame, ingen informasjonskapsler og ingen sporing, og slik skal det forbli. Driften koster likevel litt hver måned. Siden er den samme for alle, enten du gir eller ikke.</p>
     </section>
 
-    <section class="tips-section support-vipps">
-      <h3>Vipps</h3>
-      <p class="support-number">Vippsnummer <b data-support="vipps-number">XXXXXX</b> · <span data-support="vipps-name">Togoversikt</span></p>
-      <a id="support-vipps-link" class="support-vipps-button" href="#" data-support="vipps-link" rel="noopener">Åpne Vipps</a>
-      <figure class="support-qr">
-        <div class="support-qr-placeholder" data-support="vipps-qr">QR-kode fra Vipps kommer her</div>
-        <figcaption>Skann koden med kameraet på telefonen, så åpnes Vipps.</figcaption>
-      </figure>
-      <p class="support-hint">Du velger beløpet selv i Vipps.</p>
+    <section class="tips-section">
+      <h3>Slik gir du</h3>
+      <p>Støtten tas imot gjennom Ko-fi, en tjeneste for frivillige bidrag. Du trenger ikke konto der.</p>
+      <ol class="tips-steps">
+        <li><span class="tips-chip"><svg viewBox="0 0 24 24" focusable="false"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg></span><span>Trykk på <b>Gå til Ko-fi</b> nederst. Ko-fi-siden åpnes i en ny fane.</span></li>
+        <li><span class="tips-chip"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 8h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5Z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16"/></svg></span><span>Velg beløp. Ko-fi regner i «kaffer», og du kan velge flere. Vil du, kan du skrive en hilsen.</span></li>
+        <li><span class="tips-chip"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h3"/></svg></span><span>Betal med <b>kort</b>, <b>Apple Pay</b> eller <b>Google Pay</b>.
+          <span class="tips-variants">
+            <span><b>Apple Pay</b> vises i Safari på iPhone, iPad og Mac.</span>
+            <span><b>Google Pay</b> vises i Chrome på Android.</span>
+            <span><b>Kort</b> fungerer i alle nettlesere.</span>
+          </span></span></li>
+      </ol>
+      <a id="support-kofi" class="support-kofi-button" href="https://ko-fi.com/johnasthorn" target="_blank" rel="noopener noreferrer">Gå til Ko-fi<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4l-9 9"/></svg></a>
     </section>
 
     <section class="tips-section">
@@ -289,16 +298,16 @@
       <ul class="tips-list">
         <li>Serverne hos Cloudflare, som henter, lagrer og leverer togdataene døgnet rundt.</li>
         <li>Domenet togoversikt.no.</li>
-        <li>Kommer det inn mer enn driften koster, går det til videre utvikling av siden.</li>
       </ul>
     </section>
 
     <section class="tips-section">
       <h3>Godt å vite</h3>
       <ul class="tips-list">
-        <li>Støtten er en frivillig gave. Du får ingen motytelse, og den gir ikke skattefradrag.</li>
-        <li>Togoversikt lagrer ingenting om deg når du trykker her. Betalingen skjer i Vipps, og mottakeren ser navnet ditt slik Vipps viser det.</li>
-        <li>Togoversikt drives av <span data-support="owner">NAVN (org.nr. XXX XXX XXX)</span>.</li>
+        <li>Betalingen skjer hos Ko-fi og betalingsleverandøren deres. Togoversikt ser aldri kortopplysningene dine.</li>
+        <li>Togoversikt lagrer ingenting om deg når du trykker her. Ko-fi-siden har egne vilkår og informasjonskapsler.</li>
+        <li>Står beløpet i en annen valuta enn kroner, kan banken din ta et valutapåslag.</li>
+        <li>Støtten er en gave. Du får ingen motytelse, og den gir ikke skattefradrag.</li>
       </ul>
     </section>
   </dialog>

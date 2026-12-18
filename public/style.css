@@ -4169,18 +4169,38 @@ body {
 }
 
 /* The support dialog. */
-.support-number {
-  margin: 0 0 10px;
+.support-callout {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(40, 102, 169, 0.28);
+  border-radius: var(--r-md);
+  background: rgba(40, 102, 169, 0.08);
 }
-.support-number b {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: .04em;
+.support-callout strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--accent);
+  font-size: 14px;
 }
-.support-vipps-button {
+.tips-section .support-callout p {
+  margin: 0;
+  color: inherit;
+  font-weight: 600;
+}
+:root[data-theme="dark"] .support-callout {
+  border-color: rgba(87, 149, 201, 0.4);
+  background: rgba(87, 149, 201, 0.12);
+}
+:root[data-theme="dark"] .tips-section .support-callout p {
+  color: #e8eff6;
+}
+.support-kofi-button {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   min-height: 46px;
+  margin-top: 14px;
   padding: 0 18px;
   border-radius: 999px;
   background: var(--accent);
@@ -4189,47 +4209,22 @@ body {
   font-weight: 800;
   text-decoration: none;
 }
-.support-vipps-button:focus-visible {
+.support-kofi-button:hover {
+  filter: brightness(1.08);
+}
+.support-kofi-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-.support-qr {
-  display: none;
-  margin: 0;
+.support-kofi-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.support-qr img,
-.support-qr-placeholder {
-  display: grid;
-  place-items: center;
-  width: 176px;
-  height: 176px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #fff;
-  color: #17202a;
-  font-size: 12px;
-  font-weight: 700;
-  text-align: center;
-}
-.support-qr figcaption {
-  margin-top: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  color: #17202a;
-}
-:root[data-theme="dark"] .support-qr figcaption {
-  color: #e8eff6;
-}
-.support-hint {
-  margin: 10px 0 0;
-}
-/* On a computer you scan the code with the phone; on the phone itself you tap the button. */
-@media (hover: hover) and (pointer: fine) {
-  .support-qr {
-    display: block;
-  }
-  .support-vipps-button {
-    display: none;
-  }
+:root[data-theme="dark"] .support-kofi-button {
+  color: #0b1a27;
 }
