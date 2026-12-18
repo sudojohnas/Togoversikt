@@ -66,13 +66,13 @@ function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function notifyNtfy(env, title, message, dedupeKey='generic') {
+async function notifyNtfy(env, title, message, dedupeKey='generic', dedupeSeconds=60*60) {
   if(!env?.NTFY_TOPIC_URL) return false;
   const marker=`alert:v1:${String(dedupeKey).slice(0,300)}`;
   try {
     if(env.ROUTE_GRAPHS) {
       if(await env.ROUTE_GRAPHS.get(marker)) return false;
-      await env.ROUTE_GRAPHS.put(marker,'1',{expirationTtl:60*60});
+      await env.ROUTE_GRAPHS.put(marker,'1',{expirationTtl:dedupeSeconds});
     }
     const headers={Title:title,Priority:'high',Tags:'warning,train'};
     if(env.NTFY_TOKEN) headers.Authorization=`Bearer ${env.NTFY_TOKEN}`;
@@ -431,6 +431,68 @@ async function fetchEnturActuals() {
 // than one round after the last one starts a new count.
 const SIRI_ALERT_AFTER_FAILURES=2;
 const SIRI_FAILURE_KEY='cron-status:siri-failures';
+// A single slow answer from Bane NOR is common and harmless; only a run of
+// failed requests on the same endpoint within a few minutes is worth an alert.
+const REQUEST_ALERT_AFTER_FAILURES=3;
+const REQUEST_FAILURE_WINDOW_MS=10*60*1000;
+async function requestFailureStreak(store, path, now=new Date()) {
+  if(!store) return REQUEST_ALERT_AFTER_FAILURES;
+  const key=`cron-status:request-failures:${path}`;
+  try {
+    const previous=await store.get(key,'json');
+    const since=previous ? now.getTime()-Date.parse(previous.first) : Infinity;
+    const next=since>=0 && since<=REQUEST_FAILURE_WINDOW_MS
+      ? {count:Number(previous.count || 0)+1,first:previous.first}
+      : {count:1,first:now.toISOString()};
+    await store.put(key,JSON.stringify(next),{expirationTtl:60*60});
+    return next.count;
+  } catch {
+    return REQUEST_ALERT_AFTER_FAILURES;
+  }
+}
+
+async function alertOnRepeatedRequestFailure(env, path, message) {
+  const count=await requestFailureStreak(env?.ROUTE_GRAPHS,path);
+  if(count<REQUEST_ALERT_AFTER_FAILURES) return false;
+  return notifyNtfy(env,'Togoversikt: API-feil',`${path}: ${message} (${count} feil på ${REQUEST_FAILURE_WINDOW_MS/60000} minutter)`,`request:${path}`);
+}
+
+// When Bane NOR does not answer, give the user the last good answer for the
+// same request if it is at most five minutes old, rather than an error.
+const STALE_FALLBACK_SECONDS=300;
+function staleCacheKey(request) {
+  const url=new URL(request.url);
+  url.searchParams.set('__stale','1');
+  return new Request(url.toString(),{method:'GET'});
+}
+
+async function withStaleFallback(request, ctx, produce) {
+  const cache=typeof caches!=='undefined' ? caches.default : null;
+  let response, failure;
+  try { response=await produce(); } catch(error) { failure=error; }
+  if(response && response.status<500) {
+    if(cache && response.ok && !response.headers.get('X-Togoversikt-Stale')) {
+      const copy=response.clone(), headers=new Headers(copy.headers);
+      headers.set('Cache-Control',`public, max-age=${STALE_FALLBACK_SECONDS}`);
+      headers.set('X-Togoversikt-Fetched',new Date().toISOString());
+      const stored=cache.put(staleCacheKey(request),new Response(copy.body,{status:200,headers}));
+      if(ctx?.waitUntil) ctx.waitUntil(stored.catch(()=>{})); else await stored.catch(()=>{});
+    }
+    return response;
+  }
+  const stale=cache ? await cache.match(staleCacheKey(request)).catch(()=>null) : null;
+  if(stale) {
+    const headers=new Headers(stale.headers);
+    headers.set('Cache-Control','no-store');
+    headers.set('X-Togoversikt-Stale',headers.get('X-Togoversikt-Fetched') || '1');
+    console.warn(JSON.stringify({event:'stale_fallback',path:new URL(request.url).pathname,
+      error:failure?errorMessage(failure):`status ${response?.status}`}));
+    return new Response(stale.body,{status:200,headers});
+  }
+  if(failure) throw failure;
+  return response;
+}
+
 async function siriFailureStreak(store, scheduledAt) {
   if(!store) return SIRI_ALERT_AFTER_FAILURES;
   try {
@@ -865,12 +927,12 @@ export default {
       if (url.pathname === '/api/sm') {
         const validationError=validateStopMonitoring(request);
         response=validationError?Response.json({detail:validationError},{status:400}):
-          await proxyXml(request, `${SIRI}/sm/stop-monitoring.xml`, [
+          await withStaleFallback(request,ctx,()=>proxyXml(request, `${SIRI}/sm/stop-monitoring.xml`, [
             'MonitoringRef', 'StartTime', 'PreviewInterval', 'MaximumStopVisits',
             'OperatorRef', 'DestinationRef',
-          ], 30);
-      } else if (url.pathname === '/api/et') response=await proxyEstimatedTimetable(request,ctx);
-      else if (url.pathname === '/api/pt') response=await proxyProductionTimetable(request,ctx,env.ROUTE_GRAPHS);
+          ], 30));
+      } else if (url.pathname === '/api/et') response=await withStaleFallback(request,ctx,()=>proxyEstimatedTimetable(request,ctx));
+      else if (url.pathname === '/api/pt') response=await withStaleFallback(request,ctx,()=>proxyProductionTimetable(request,ctx,env.ROUTE_GRAPHS));
       else if (url.pathname === '/api/togkart') response=await proxyTogkart(request);
       else if (url.pathname === '/api/togkart-archive') response=await togkartArchive(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/archive-days') response=await archiveDays(env.ROUTE_GRAPHS,ctx);
@@ -895,7 +957,7 @@ export default {
     } catch(error) {
       const message=errorMessage(error);
       console.error(JSON.stringify({event:'request_error',path:url.pathname,error:message}));
-      ctx?.waitUntil?.(notifyNtfy(env,'Togoversikt: API-feil',`${url.pathname}: ${message}`,`request:${url.pathname}:${message}`));
+      ctx?.waitUntil?.(alertOnRepeatedRequestFailure(env,url.pathname,message));
       return secureResponse(Response.json({detail:'Tjenesten kunne ikke hente togdata akkurat nå.'},{status:502,headers:{'Cache-Control':'no-store'}}));
     }
   },
@@ -966,7 +1028,13 @@ export default {
       if(statusKey && env.ROUTE_GRAPHS) {
         try { await env.ROUTE_GRAPHS.put(statusKey,JSON.stringify({...log,at:scheduledAt.toISOString(),problems}),{expirationTtl:14*24*60*60}); } catch {}
       }
-      if(problems.length) await notifyNtfy(env,'Togoversikt: cron-feil',problems.join('\n'),`cron:${date}:${scheduledAt.getUTCHours()}:${problems.join('|').slice(0,120)}`);
+      if(problems.length) {
+        // Togkart can be down for days, so the same Togkart error is reported
+        // once a day; any other problem once an hour.
+        const togkartOnly=problems.every(problem=>problem.startsWith('Togkart-arkiv:'));
+        const scope=togkartOnly?date:`${date}:${scheduledAt.getUTCHours()}`;
+        await notifyNtfy(env,'Togoversikt: cron-feil',problems.join('\n'),`cron:${scope}:${problems.join('|').slice(0,120)}`,togkartOnly?26*60*60:60*60);
+      }
     })().catch(async error=>{
       const message=errorMessage(error);
       console.error(JSON.stringify({event:'scheduled_error',date,error:message}));

@@ -176,7 +176,7 @@ test('enforces the expensive endpoint rate limiter', async () => {
   assert.equal(response.headers.get('retry-after'),'60');
 });
 
-test('reports unexpected API failures to ntfy without exposing the topic', async () => {
+test('reports API failures to ntfy only when they repeat, without exposing the topic', async () => {
   const originalFetch=globalThis.fetch;
   const notifications=[];
   globalThis.fetch=async (url,options={})=>{
@@ -186,17 +186,62 @@ test('reports unexpected API failures to ntfy without exposing the topic', async
     }
     throw new Error('oppstrøms nede');
   };
-  const pending=[];
-  const env={NTFY_TOPIC_URL:'https://ntfy.sh/test-topic',ROUTE_GRAPHS:{async get(){return null;},async put(){}}};
-  try {
+  const values=new Map();
+  const env={NTFY_TOPIC_URL:'https://ntfy.sh/test-topic',ROUTE_GRAPHS:{
+    async get(key,type){ const value=values.get(key); return type==='json' && value ? JSON.parse(value) : value || null; },
+    async put(key,value){ values.set(key,value); },
+  }};
+  const call=async () => {
+    const pending=[];
     const response=await worker.fetch(new Request('https://togoversikt.no/api/togkart?location=OSL'),env,{waitUntil(promise){pending.push(promise);}});
     await Promise.all(pending);
-    assert.equal(response.status,502);
+    return response;
+  };
+  try {
+    assert.equal((await call()).status,502);
+    assert.equal((await call()).status,502);
+    assert.equal(notifications.length,0);
+    assert.equal((await call()).status,502);
     assert.equal(notifications.length,1);
     assert.equal(notifications[0].title,'Togoversikt: API-feil');
-    assert.match(notifications[0].body,/oppstrøms nede/);
+    assert.match(notifications[0].body,/oppstrøms nede \(3 feil på 10 minutter\)/);
+    await call();
+    assert.equal(notifications.length,1);
   } finally {
     globalThis.fetch=originalFetch;
+  }
+});
+
+test('serves the last good answer for five minutes when Bane NOR does not answer', async () => {
+  const originalFetch=globalThis.fetch, originalCaches=globalThis.caches;
+  const stored=new Map();
+  globalThis.caches={default:{
+    async match(request){ const hit=stored.get(request.url); return hit ? hit.clone() : undefined; },
+    async put(request,response){ if(new URL(request.url).searchParams.has('__stale')) stored.set(request.url,response.clone()); },
+  }};
+  let down=false;
+  globalThis.fetch=async url=>{
+    if(down) throw new DOMException('The operation was aborted due to timeout','TimeoutError');
+    return new Response('<Siri>fersk</Siri>',{headers:{'Content-Type':'application/xml'}});
+  };
+  const request=()=>new Request('https://togoversikt.no/api/et?OperatorRef=VY');
+  try {
+    const pending=[];
+    const ok=await worker.fetch(request(),{},{waitUntil(p){pending.push(p);}});
+    await Promise.all(pending);
+    assert.equal(ok.status,200);
+    assert.equal(ok.headers.get('x-togoversikt-stale'),null);
+    down=true;
+    const stale=await worker.fetch(request(),{},{waitUntil(){}});
+    assert.equal(stale.status,200);
+    assert.equal(await stale.text(),'<Siri>fersk</Siri>');
+    assert.ok(stale.headers.get('x-togoversikt-stale'));
+    assert.equal(stale.headers.get('cache-control'),'no-store');
+    stored.clear();
+    const failed=await worker.fetch(new Request('https://togoversikt.no/api/et?OperatorRef=VY'),{},{waitUntil(){}});
+    assert.equal(failed.status,502);
+  } finally {
+    globalThis.fetch=originalFetch; globalThis.caches=originalCaches;
   }
 });
 
@@ -629,6 +674,35 @@ test('a single slow SIRI round gives no alert, two in a row do', async () => {
     await run('2026-10-08T06:26:00+02:00');
     assert.equal(JSON.parse(values.get('cron-status:siri-failures')).count,1);
     assert.equal(notifications.length,1);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('reports a Togkart archive outage once a day, not every hour', async () => {
+  const originalFetch=globalThis.fetch;
+  const notifications=[], values=new Map();
+  const store={
+    async get(key,type){ const value=values.get(key); return type==='json' && value ? JSON.parse(value) : value || null; },
+    async put(key,value){ values.set(key,value); },
+    async list(){ return {keys:[],list_complete:true}; },
+  };
+  globalThis.fetch=async (url,options={})=>{
+    const href=String(url);
+    if(href.startsWith('https://ntfy.sh/')) { notifications.push(String(options.body)); return new Response('ok'); }
+    if(href.includes('togkart')) return new Response('nede',{status:503});
+    return new Response('<Siri></Siri>');
+  };
+  const env={NTFY_TOPIC_URL:'https://ntfy.sh/test-topic',ROUTE_GRAPHS:store};
+  const run=async iso=>{ const waits=[]; await worker.scheduled({scheduledTime:Date.parse(iso)},env,{waitUntil(p){waits.push(p);}}); await Promise.all(waits); };
+  try {
+    await run('2026-10-08T06:08:00+02:00');
+    await run('2026-10-08T07:08:00+02:00');
+    await run('2026-10-08T08:08:00+02:00');
+    assert.equal(notifications.length,1);
+    assert.match(notifications[0],/Togkart-arkiv: Togkart svarte 503/);
+    await run('2026-10-09T06:08:00+02:00');
+    assert.equal(notifications.length,2);
   } finally {
     globalThis.fetch=originalFetch;
   }
