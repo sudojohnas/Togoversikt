@@ -4428,3 +4428,28 @@ body {
   background: rgba(226, 160, 64, 0.18);
   color: #f0bf73;
 }
+
+/* Note under a train that is past its planned time: each part stays on one
+   line, and the dot between them is clipped away where the text wraps. */
+.unconfirmed-note,
+.mc-note {
+  overflow: hidden;
+}
+.note-parts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -1.1em;
+}
+.note-part {
+  position: relative;
+  min-width: 0;
+  padding-left: 1.1em;
+}
+.note-part::before {
+  content: "·" / "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.1em;
+  text-align: center;
+}

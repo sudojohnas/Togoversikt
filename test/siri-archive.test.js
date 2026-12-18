@@ -115,10 +115,15 @@ const enturFinished=journey({recorded:[
   call('RecordedCall','NSR:Quay:2',{AimedArrivalTime:'2026-10-08T05:13:00+02:00',ActualArrivalTime:'2026-10-08T05:15:05+02:00',
     AimedDepartureTime:'2026-10-08T05:14:00+02:00',ActualDepartureTime:'2026-10-08T05:16:10+02:00'}),
   call('RecordedCall','NSR:Quay:3',{AimedArrivalTime:'2026-10-08T06:30:00+02:00',ActualArrivalTime:'2026-10-08T06:32:40+02:00'}),
-]}).replace('<EstimatedCalls></EstimatedCalls>','');
+]}).replace('<EstimatedCalls></EstimatedCalls>','').replace('<LineRef>','<VehicleMode>rail</VehicleMode><LineRef>');
 
 test('fills the actual times Bane NOR never sends, such as the arrival at the last stop, from Entur', () => {
-  const actuals=enturActuals(etXml([enturFinished]));
+  // Erstatningsbussen for tog 421 har samme nummer og samme planlagte avgang,
+  // men skal ikke gi toget en avgangstid (som tog 477 fra Trondheim S).
+  const bus=journey({recorded:[call('RecordedCall','NSR:Quay:9',{AimedDepartureTime:'2026-10-08T05:00:11+02:00',ActualDepartureTime:'2026-10-08T05:17:54+02:00'})]})
+    .replace('<EstimatedCalls></EstimatedCalls>','').replace('<LineRef>','<VehicleMode>bus</VehicleMode><LineRef>');
+  assert.equal(enturActuals(etXml([bus])).length,0);
+  const actuals=enturActuals(etXml([enturFinished,bus]));
   assert.equal(actuals.length,1);
   assert.equal(actuals[0].train_no,'421');
   assert.equal(actuals[0].calls.length,4);

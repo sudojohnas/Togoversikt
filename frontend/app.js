@@ -224,7 +224,8 @@ function mobileStatus(x) {
   if (s.includes('Innstilt')) return status('Innstilt');
   if (s.includes('Forsinket')) {
     const match = s.match(/\+(\d+) min/);
-    return status(match ? `+${match[1]} min` : 'Forsinket', x.planned_time ? `Planlagt ${x.planned_time}` : '');
+    const delay = match ? Number(match[1]) : (x.delay_minutes ?? delayMinutes(x));
+    return status(delay ? `+${delay} min` : 'Forsinket', x.planned_time ? `Planlagt ${x.planned_time}` : '');
   }
   if (s.includes('Passert')) return status('Passert');
   if (s.includes('Ankommet')) return status('Ankommet');
@@ -303,7 +304,7 @@ function tableRow(primary, timeCells) {
   return `<tr class="train-row ${rowClass(primary)}" tabindex="0" data-id="${esc(trainItemKey(primary))}">
     ${timeCells}
     <td class="train-cell">${tableTrain(primary)}</td>
-    <td class="status-cell">${mobileStatus({...primary, planned_time: ''})}</td>
+    <td class="status-cell">${mobileStatus({...primary, planned_time: '', delay_minutes: delayMinutes(primary)})}</td>
     <td class="track-cell"><b>${esc(platform || '–')}</b>${primary.passing ? '<small>Passerer</small>' : ''}</td>
     ${mobileCard(primary)}
   </tr>`;
@@ -345,10 +346,55 @@ function mobileCard(x) {
     </td>`;
 }
 
+const clockMinutes = value => {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(value || ''));
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+};
+
+// Minutter forsinket mellom planlagt og vist tid, også over midnatt.
+function delayMinutes(x) {
+  const planned = clockMinutes(x.planned_time), shown = clockMinutes(x.time);
+  if (planned == null || shown == null) return null;
+  const diff = ((shown - planned) % 1440 + 2160) % 1440 - 720;
+  return diff > 0 ? diff : null;
+}
+
+const isTodayBoard = () => $('date').value === localDate(new Date());
+const nowMinutes = () => clockMinutes(localTime(new Date()));
+
+// Et tog som ikke er startet, vises med planlagt tid og en prognose. Når den
+// planlagte tiden har passert uten melding om avgang eller ankomst, er den
+// nyeste forventede tiden fra Bane NOR mer nyttig: den vises som tid, med
+// forsinkelsen i statusfeltet.
+function overdueDisplay(x) {
+  if (!x || x.actual_time || x.graph_only || !x.expected_time || !x.planned_time) return x;
+  if (!isTodayBoard() || /Innstilt|Passert|Ankommet/.test(String(x.status || ''))) return x;
+  const planned = clockMinutes(x.planned_time) - (Number(x.day_offset) < 0 ? 1440 : 0);
+  const remaining = Number(x.unconfirmed_remaining_minutes);
+  if (!(planned < nowMinutes()) && !(Number.isFinite(remaining) && remaining > 0)) return x;
+  const delay = delayMinutes({planned_time: x.planned_time, time: x.expected_time});
+  if (!delay) return x;
+  return {...x, time: x.expected_time, status: `Forsinket +${delay} min`, forecast_delay_minutes: null};
+}
+
+// Når den planlagte tiden har passert uten at toget er meldt avgått (eller
+// ankommet), vises den nyeste forventede tiden fra Bane NOR. Har også den
+// passert, står det at hendelsen ikke er bekreftet.
 function unconfirmedNote(x) {
-  const remaining=Number(x.unconfirmed_remaining_minutes);
-  if(!Number.isFinite(remaining) || remaining<=0) return '';
-  return `<small class="unconfirmed-note">Ingen ny info mottatt · fjernes om ${remaining} min</small>`;
+  if (!x || x.actual_time || x.graph_only) return '';
+  if (/Innstilt|Passert|Ankommet/.test(String(x.status || ''))) return '';
+  const kind = x.event_type === 'arrival' ? 'ankomst' : 'avgang';
+  const expected = delayMinutes(x) ? x.time : '';
+  // Hver del holdes samlet på én linje; skilleprikken forsvinner der teksten brytes.
+  const note = (...parts) => `<small class="unconfirmed-note"><span class="note-parts">${parts.map((part, i) => `<span class="note-part">${i ? '<span class="sr-only">· </span>' : ''}${esc(part)}</span>`).join('')}</span></small>`;
+  const remaining = Number(x.unconfirmed_remaining_minutes);
+  if (Number.isFinite(remaining) && remaining > 0) {
+    return expected ? note(`Forventet\u00a0${expected}`, `${kind} ikke\u00a0bekreftet`) : note(`${kind[0].toUpperCase()}${kind.slice(1)} ikke\u00a0bekreftet`);
+  }
+  if (!expected || !isTodayBoard() || Number(x.day_offset) < 0) return '';
+  const now = nowMinutes(), planned = clockMinutes(x.planned_time);
+  const shown = planned + delayMinutes(x);
+  return planned < now && shown >= now ? note(`Ny forventet ${kind}\u00a0${expected}`) : '';
 }
 
 // «Bane NOR-bestilt» og tog uten type vises som «Ukjent» (filter, typekolonne og detaljer).
@@ -426,7 +472,8 @@ function renderTrainRows() {
     return;
   }
   renderGraphSourceNotice(items);
-  const rows = pairedRows() ? pairEvents(items) : items;
+  const shown = items.map(overdueDisplay);
+  const rows = pairedRows() ? pairEvents(shown) : shown;
   const remaining = Math.max(0, rows.length - visibleRowCount);
   $('show-more').hidden = !remaining;
   $('show-more-btn').textContent = `Vis flere tog (${remaining} til)`;

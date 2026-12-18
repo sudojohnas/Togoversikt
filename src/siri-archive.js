@@ -165,6 +165,11 @@ export function enturActuals(xml) {
   for(const [,journey] of String(xml).matchAll(/<EstimatedVehicleJourney>([\s\S]*?)<\/EstimatedVehicleJourney>/g)) {
     const trainNo=tag(journey,'VehicleRef');
     if(!trainNo) continue;
+    // A replacement bus carries the number of the train it replaces, and its
+    // times must not be taken for the train's.
+    const callsStart=journey.search(/<(?:RecordedCalls|EstimatedCalls)>/);
+    const mode=tag(callsStart<0 ? journey : journey.slice(0,callsStart),'VehicleMode');
+    if(mode!=='rail') continue;
     const calls=[];
     for(const [,call] of journey.matchAll(/<RecordedCall>([\s\S]*?)<\/RecordedCall>/g)) {
       for(const [aimed,actual,planned,field] of [['AimedArrivalTime','ActualArrivalTime','sta','ata'],['AimedDepartureTime','ActualDepartureTime','std','atd']]) {
