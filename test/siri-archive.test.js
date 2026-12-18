@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { archiveSiri } from '../src/index.js';
-import { combineArchives, mergeFare, mergeSiriSnapshot, siriEtFares } from '../src/siri-archive.js';
+import { applyEnturActuals, combineArchives, enturActuals, mergeFare, mergeSiriSnapshot, siriEtFares } from '../src/siri-archive.js';
 
 const OSLO=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'});
 const dateOf=value=>OSLO.format(new Date(value*1000));
@@ -106,6 +106,72 @@ test('combines the Togkart and SIRI archives with one journey per train', () => 
   assert.equal(fares.find(fare=>String(fare.train_no)==='5782').train_id,'5782:2026-10-08');
   // Like mange faktiske tider: Togkart beholdes.
   assert.equal(combineArchives({Fares:[{...togkart.Fares[0],stops:[{...togkart.Fares[0].stops[0],atd:1}]}]},{Fares:[siri]},dateOf)[0].train_id,'421:2026-10-08');
+});
+
+// Entur: samme reise ferdig kjørt, med faktisk ankomst på endestasjonen.
+// Entur oppgir planlagte tider i hele minutter.
+const enturFinished=journey({recorded:[
+  call('RecordedCall','NSR:Quay:1',{AimedDepartureTime:'2026-10-08T05:00:00+02:00',ActualDepartureTime:'2026-10-08T05:01:30+02:00'}),
+  call('RecordedCall','NSR:Quay:2',{AimedArrivalTime:'2026-10-08T05:13:00+02:00',ActualArrivalTime:'2026-10-08T05:15:05+02:00',
+    AimedDepartureTime:'2026-10-08T05:14:00+02:00',ActualDepartureTime:'2026-10-08T05:16:10+02:00'}),
+  call('RecordedCall','NSR:Quay:3',{AimedArrivalTime:'2026-10-08T06:30:00+02:00',ActualArrivalTime:'2026-10-08T06:32:40+02:00'}),
+]}).replace('<EstimatedCalls></EstimatedCalls>','');
+
+test('fills the actual times Bane NOR never sends, such as the arrival at the last stop, from Entur', () => {
+  const actuals=enturActuals(etXml([enturFinished]));
+  assert.equal(actuals.length,1);
+  assert.equal(actuals[0].train_no,'421');
+  assert.equal(actuals[0].calls.length,4);
+  const [fare]=siriEtFares(etXml([departed]));
+  // Bane NOR har sekunder i planlagt tid; Entur runder av til hele minutter.
+  fare.stops[2].sta+=20;
+  // Bane NORs egen faktiske tid beholdes selv om Entur avviker.
+  fare.stops[0].atd=at('2026-10-08T05:01:00+02:00');
+  const archives=new Map([['2026-10-08',{date:'2026-10-08',Fares:[fare]}]]);
+  const {changed,filled}=applyEnturActuals(archives,actuals);
+  assert.equal(filled,3);
+  const stops=changed.get('2026-10-08').Fares[0].stops;
+  assert.equal(stops[0].atd,at('2026-10-08T05:01:00+02:00'));
+  assert.equal(stops[1].ata,at('2026-10-08T05:15:05+02:00'));
+  assert.equal(stops[1].atd,at('2026-10-08T05:16:10+02:00'));
+  assert.equal(stops[2].ata,at('2026-10-08T06:32:40+02:00'));
+  assert.equal(changed.get('2026-10-08').Fares[0].stopindex,2);
+  // Arkivet som ble gitt inn, endres ikke.
+  assert.equal(fare.stops[2].ata,undefined);
+  // Ingenting nytt: ingen endring.
+  assert.equal(applyEnturActuals(changed,actuals).changed.size,0);
+  // Et annet tognummer eller en annen planlagt tid gir ingen treff.
+  assert.equal(applyEnturActuals(archives,[{...actuals[0],train_no:'999'}]).filled,0);
+  assert.equal(applyEnturActuals(archives,[{train_no:'421',calls:[{planned:'sta',field:'ata',at:fare.stops[2].sta+600,value:1}]}]).filled,0);
+});
+
+test('the SIRI archive adds Entur arrival times and keeps working when Entur fails', async () => {
+  const originalFetch=globalThis.fetch;
+  const values=new Map(), fetched=[];
+  const store={async get(key,type){ const value=values.get(key); return type==='json' && value ? JSON.parse(value) : value || null; },
+    async put(key,value){ values.set(key,value); }};
+  try {
+    globalThis.fetch=async url=>{
+      fetched.push(String(url));
+      if(String(url).includes('EstimatedTimetable')) return new Response(etXml([departed]));
+      if(String(url).includes('datasetId=VYG')) return new Response(etXml([enturFinished]));
+      return new Response(etXml([]));
+    };
+    const result=await archiveSiri(new Date('2026-10-08T06:41:00+02:00'),store);
+    assert.equal(result.entur_filled,3);
+    assert.ok(fetched.some(url=>url.includes('api.entur.io') && url.includes('requestorId=togoversikt-arkiv-vyg')));
+    const stored=JSON.parse(values.get('siri-archive:v1:2026-10-08'));
+    assert.equal(stored.Fares[0].stops[2].ata,at('2026-10-08T06:32:40+02:00'));
+    // Entur nede: Bane NOR-arkivet lagres likevel, og feilen logges.
+    values.clear();
+    globalThis.fetch=async url=>String(url).includes('EstimatedTimetable') ? new Response(etXml([departed])) : new Response('nede',{status:503});
+    const down=await archiveSiri(new Date('2026-10-08T06:41:00+02:00'),store);
+    assert.equal(down.entur_filled,0);
+    assert.equal(down.entur_errors.length,4);
+    assert.ok(values.has('siri-archive:v1:2026-10-08'));
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
 });
 
 test('the scheduled job archives SIRI ET every third minute and the archive endpoint serves it', async () => {

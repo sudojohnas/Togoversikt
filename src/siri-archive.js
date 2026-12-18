@@ -149,3 +149,72 @@ export function combineArchives(togkart, siri, dateOf) {
   }
   return [...fares.values()];
 }
+
+// Bane NOR drops a journey from its feed the moment it reaches its last stop,
+// before the actual arrival there is recorded. Entur republishes the same
+// SIRI data and keeps finished journeys for some ten minutes, with the actual
+// arrival at the last stop. These are Entur's datasets for the passenger
+// train operators; freight trains are only in Bane NOR's feed.
+export const ENTUR_ET_DATASETS=['VYG','GOA','FLT','SJN'];
+export const ENTUR_ET_URL='https://api.entur.io/realtime/v1/rest/et';
+
+// The actual times of an Entur ET document: per journey the train number and,
+// per recorded call, the aimed time with the actual time beside it.
+export function enturActuals(xml) {
+  const journeys=[];
+  for(const [,journey] of String(xml).matchAll(/<EstimatedVehicleJourney>([\s\S]*?)<\/EstimatedVehicleJourney>/g)) {
+    const trainNo=tag(journey,'VehicleRef');
+    if(!trainNo) continue;
+    const calls=[];
+    for(const [,call] of journey.matchAll(/<RecordedCall>([\s\S]*?)<\/RecordedCall>/g)) {
+      for(const [aimed,actual,planned,field] of [['AimedArrivalTime','ActualArrivalTime','sta','ata'],['AimedDepartureTime','ActualDepartureTime','std','atd']]) {
+        const plannedAt=epoch(tag(call,aimed)), actualAt=epoch(tag(call,actual));
+        if(plannedAt!=null && actualAt!=null) calls.push({planned,field,at:plannedAt,value:actualAt});
+      }
+    }
+    if(calls.length) journeys.push({train_no:trainNo,calls});
+  }
+  return journeys;
+}
+
+// Entur gives aimed times in whole minutes, Bane NOR to the second.
+const ENTUR_MATCH_SECONDS=60;
+
+// Fills actual times the archives lack from Entur. A time is matched to an
+// archived stop by train number and aimed time, and only when exactly one stop
+// fits; a time already archived is never changed. Returns the archives that
+// changed and how many times were added.
+export function applyEnturActuals(archives, journeys) {
+  const changed=new Map();
+  let filled=0;
+  for(const [date,archive] of archives) {
+    const byTrain=new Map();
+    archive.Fares.forEach((fare,index)=>{
+      const list=byTrain.get(String(fare.train_no)) || [];
+      list.push(index);
+      byTrain.set(String(fare.train_no),list);
+    });
+    let fares=null;
+    for(const journey of journeys) {
+      const indexes=byTrain.get(journey.train_no);
+      if(!indexes) continue;
+      for(const call of journey.calls) {
+        const source=fares || archive.Fares;
+        const matches=[];
+        for(const index of indexes) source[index].stops.forEach((stop,position)=>{
+          if(stop[call.planned]!=null && Math.abs(stop[call.planned]-call.at)<ENTUR_MATCH_SECONDS) matches.push([index,position]);
+        });
+        if(matches.length!==1) continue;
+        const [index,position]=matches[0];
+        if(source[index].stops[position][call.field]!=null) continue;
+        fares=fares || [...archive.Fares];
+        const stops=[...fares[index].stops];
+        stops[position]={...stops[position],[call.field]:call.value};
+        fares[index]=withStopIndex({...fares[index],stops});
+        filled++;
+      }
+    }
+    if(fares) changed.set(date,{...archive,Fares:fares});
+  }
+  return {changed,filled};
+}

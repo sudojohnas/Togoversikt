@@ -2,7 +2,7 @@ import { DAILY_GRAPH_COUNT, extractDailyGraphData, graphResponseVersion, graphUr
 import STATION_GRAPH_LINES from './station-graph-map.json' with { type: 'json' };
 import LOCATIONS from '../public/locations.json' with { type: 'json' };
 import { nearestFeatures } from './nearest-locations.js';
-import { combineArchives, mergeSiriSnapshot, siriArchiveKey, siriEtFares } from './siri-archive.js';
+import { ENTUR_ET_DATASETS, ENTUR_ET_URL, applyEnturActuals, combineArchives, enturActuals, mergeSiriSnapshot, siriArchiveKey, siriEtFares } from './siri-archive.js';
 import { filterEstimatedTimetableByTrains, filterEstimatedTimetableXml, filterProductionTimetableXml } from './pt-filter.js';
 import { PT_SNAPSHOT_MAX_AGE_MS, addDays as addPtDays, ptSnapshotDateForWindow, readPtSnapshot, storePtSnapshot } from './pt-snapshot.js';
 
@@ -371,26 +371,59 @@ export async function archiveTogkart(scheduledAt, store) {
 
 // Reads SIRI ET for the whole network and adds it to the archives of
 // yesterday and today. Journeys that have arrived leave the feed soon after,
-// so this runs every few minutes.
+// so this runs every few minutes. Actual times Bane NOR's feed never shows,
+// above all the arrival at the last stop, are then filled in from Entur.
 export async function archiveSiri(scheduledAt, store) {
   if(!store) return {dates:[],journeys:0};
   const today=OSLO_DATE.format(scheduledAt), yesterday=addDateDays(today,-1);
-  const response=await fetchUpstream(`${SIRI}/et/EstimatedTimetable.xml`,{
-    cf:{cacheEverything:true,cacheTtl:30},headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(45000)
-  });
-  if(!response.ok) throw new Error(`SIRI ET svarte ${response.status}`);
-  const fares=siriEtFares(await response.text());
   const dates=[yesterday,today], archives=new Map();
-  await Promise.all(dates.map(async date=>{
-    const archive=await store.get(siriArchiveKey(date),'json');
-    if(archive?.Fares) archives.set(date,archive);
-  }));
-  const changed=mergeSiriSnapshot(archives,fares,dates,osloDateFromEpoch,scheduledAt.toISOString());
+  const [siri,entur]=await Promise.all([
+    (async()=>{
+      const response=await fetchUpstream(`${SIRI}/et/EstimatedTimetable.xml`,{
+        cf:{cacheEverything:true,cacheTtl:30},headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(45000)
+      });
+      if(!response.ok) throw new Error(`SIRI ET svarte ${response.status}`);
+      return siriEtFares(await response.text());
+    })().then(fares=>({fares}),error=>({error})),
+    fetchEnturActuals(),
+    Promise.all(dates.map(async date=>{
+      const archive=await store.get(siriArchiveKey(date),'json');
+      if(archive?.Fares) archives.set(date,archive);
+    })),
+  ]);
+  const changed=siri.fares ? mergeSiriSnapshot(archives,siri.fares,dates,osloDateFromEpoch,scheduledAt.toISOString()) : new Map();
+  const current=new Map([...archives,...changed]);
+  const supplement=applyEnturActuals(current,entur.journeys);
+  for(const [date,archive] of supplement.changed) changed.set(date,{...archive,archived_at:scheduledAt.toISOString()});
   for(const [date,archive] of changed) {
     await store.put(siriArchiveKey(date),JSON.stringify(archive),{expiration:retentionExpiration(date)});
   }
-  return {dates:dates.map(date=>({date,journeys:(changed.get(date) || archives.get(date))?.Fares?.length || 0,updated:changed.has(date)})),
-    journeys:fares.length};
+  if(siri.error) throw siri.error;
+  const result={dates:dates.map(date=>({date,journeys:(changed.get(date) || archives.get(date))?.Fares?.length || 0,updated:changed.has(date)})),
+    journeys:siri.fares.length,entur_journeys:entur.journeys.length,entur_filled:supplement.filled};
+  if(entur.errors.length) result.entur_errors=entur.errors;
+  return result;
+}
+
+// Entur sends only what changed since the last request with the same
+// requestorId, so each round downloads little. A dataset that fails is
+// skipped; the next round gets its changes.
+async function fetchEnturActuals() {
+  const journeys=[], errors=[];
+  for(const dataset of ENTUR_ET_DATASETS) {
+    try {
+      const url=new URL(ENTUR_ET_URL);
+      url.searchParams.set('datasetId',dataset);
+      url.searchParams.set('requestorId',`togoversikt-arkiv-${dataset.toLowerCase()}`);
+      const response=await fetchUpstream(url.toString(),{headers:{'ET-Client-Name':'togoversikt-arkiv','User-Agent':'Togoversikt.no/1.0'},
+        signal:AbortSignal.timeout(30000)});
+      if(!response.ok) { await response.body?.cancel(); throw new Error(`svarte ${response.status}`); }
+      journeys.push(...enturActuals(await response.text()));
+    } catch(error) {
+      errors.push(`${dataset}: ${errorMessage(error)}`);
+    }
+  }
+  return {journeys,errors};
 }
 
 // What actually happened on a date: the Togkart archive and the SIRI archive

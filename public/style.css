@@ -4409,3 +4409,22 @@ body {
   opacity: 0.35;
   cursor: not-allowed;
 }
+
+/* Small "Beta" badge beside the Arkiv heading on the start page. */
+.welcome-grid .beta-badge {
+  display: inline-block;
+  margin-left: -2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(194, 122, 18, 0.14);
+  color: #8a5409;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+:root[data-theme="dark"] .welcome-grid .beta-badge {
+  background: rgba(226, 160, 64, 0.18);
+  color: #f0bf73;
+}
