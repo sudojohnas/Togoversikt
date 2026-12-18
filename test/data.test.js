@@ -887,6 +887,28 @@ test('shows the passed stations of a train after midnight that set off the day b
   } finally { globalThis.fetch=originalFetch; }
 });
 
+test('uses the same ET as the board when Bane NOR\'s filtered ET lags behind', async () => {
+  const journey=recorded=>'<Siri><ServiceDelivery><EstimatedTimetableDelivery><ResponseTimestamp>2026-12-19T00:01:00+01:00</ResponseTimestamp><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><LineRef>L2</LineRef><DirectionRef>SKI</DirectionRef><DatedVehicleJourneyRef>2777:2026-12-18</DatedVehicleJourneyRef><OriginName>Stabekk</OriginName><DestinationName>Ski</DestinationName><OperatorRef>VY</OperatorRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><VehicleRef>2777</VehicleRef>'
+    +(recorded?'<RecordedCalls><RecordedCall><StopPointRef>STB</StopPointRef><StopPointName>Stabekk</StopPointName><AimedDepartureTime>2026-12-18T23:59:00+01:00</AimedDepartureTime><ActualDepartureTime>2026-12-18T23:59:20+01:00</ActualDepartureTime></RecordedCall></RecordedCalls><EstimatedCalls>'
+      :'<EstimatedCalls><EstimatedCall><StopPointRef>STB</StopPointRef><StopPointName>Stabekk</StopPointName><AimedDepartureTime>2026-12-18T23:59:00+01:00</AimedDepartureTime></EstimatedCall>')
+    +'<EstimatedCall><StopPointRef>SKI</StopPointRef><StopPointName>Ski</StopPointName><AimedArrivalTime>2026-12-19T00:30:00+01:00</AimedArrivalTime></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney></EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>';
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    if(path.startsWith('/api/togkart')) return Response.json({detail:'utilgjengelig'},{status:503});
+    if(path.startsWith('/api/et?TrainNumbers=')) return new Response(journey(true));
+    if(path.startsWith('/api/et')) return new Response(journey(false));
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const detail=await trainDetail({journeyId:'2777:2026-12-18',date:'2026-12-18',locationCode:'SKI',locationName:'Ski',today:'2026-12-18',
+      item:{journey_id:'2777:2026-12-18',train_no:'2777',operator_code:'VY',line:'L2',direction_ref:'SKI',time:'00:30',current_location:'Stabekk'}});
+    assert.equal(detail.current_location,'Stabekk');
+    assert.equal(detail.route.find(stop=>stop.code==='STB').actual_departure,'23:59');
+  } finally { globalThis.fetch=originalFetch; }
+});
+
 test('counts the archived days among the last 31 until the archive is full', () => {
   assert.equal(oldestArchiveDate('2026-12-18'),'2026-11-18');
   const dates=['2026-11-01','2026-12-02','2026-12-03','2026-12-16','2026-12-17','2026-12-18','2026-12-19'];

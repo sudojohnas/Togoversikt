@@ -1465,8 +1465,13 @@ async function archivedDetail(date,journeyId,item,locationCode) {
   return journey?detailFromJourney(journey,locationCode,archive.source_time):null;
 }
 
+// The train-number lookup reads the same full ET file as the station board,
+// so it agrees with the board; Bane NOR's own filtered ET can lag behind it.
 async function liveEtJourney(journeyId,item,force) {
-  for(const load of [()=>getFilteredEt(item,force),()=>getTrainsEt([item.train_no],true)]) {
+  const loads=[];
+  if(item?.train_no) loads.push(()=>getTrainsEt([item.train_no],true));
+  if(item) loads.push(()=>getFilteredEt(item,force));
+  for(const load of loads) {
     try {
       const dataset=await load(), journey=dataset.journeys.find(x=>x.journey_id===journeyId);
       if(journey) return {journey,source_time:dataset.source_time};
@@ -1504,14 +1509,13 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
         return withGraph(detailFromJourney(route,locationCode,dataset.source_time));
       }
     } catch {}
-    if(item) {
-      try { dataset=await getFilteredEt(item,force); } catch { dataset={journeys:[]}; }
-      const j=dataset.journeys.find(x=>x.journey_id===journeyId);
-      if(j) return withGraph(detailFromJourney(j,locationCode,dataset.source_time));
+    const live=item ? await liveEtJourney(journeyId,item,force) : null;
+    if(live) return withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
+    if(!item?.train_no) {
+      try { dataset=await getLiveEt(true); } catch { dataset={journeys:[]}; }
+      const liveJourney=dataset.journeys.find(x=>x.journey_id===journeyId);
+      if(liveJourney) return withGraph(detailFromJourney(liveJourney,locationCode,dataset.source_time));
     }
-    try { dataset=item?.train_no ? await getTrainsEt([item.train_no],true) : await getLiveEt(true); } catch { dataset={journeys:[]}; }
-    const liveJourney=dataset.journeys.find(x=>x.journey_id===journeyId);
-    if(liveJourney) return withGraph(detailFromJourney(liveJourney,locationCode,dataset.source_time));
     // A journey that ended earlier today has left the live feeds, but the
     // archive still has its actual times.
     const archived=await archivedDetail(date,journeyId,item,locationCode);
