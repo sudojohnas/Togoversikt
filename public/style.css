@@ -379,9 +379,6 @@ th {
   border-color: #2469aa;
   box-shadow: 0 0 0 4px #dbeeff;
 }
-.route-stop.upcoming {
-  opacity: 0.72;
-}
 .route-stop.selected > div:last-child {
   background: #f2f6fa;
   padding: 5px 7px;
