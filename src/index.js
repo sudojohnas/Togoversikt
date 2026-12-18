@@ -429,7 +429,7 @@ async function fetchEnturActuals() {
 // How many SIRI archive rounds in a row have failed, this one included. Only
 // failures are written, so a successful round costs nothing: a failure more
 // than one round after the last one starts a new count.
-const SIRI_ALERT_AFTER_FAILURES=3;
+const SIRI_ALERT_AFTER_FAILURES=2;
 const SIRI_FAILURE_KEY='cron-status:siri-failures';
 async function siriFailureStreak(store, scheduledAt) {
   if(!store) return SIRI_ALERT_AFTER_FAILURES;

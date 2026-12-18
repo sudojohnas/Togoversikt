@@ -594,7 +594,7 @@ test('an incomplete or failed PT download never replaces the snapshot', async ()
   assert.equal(store.data.size,0);
 });
 
-test('a single slow SIRI round gives no alert, three in a row do', async () => {
+test('a single slow SIRI round gives no alert, two in a row do', async () => {
   const originalFetch=globalThis.fetch;
   const values=new Map(), notifications=[];
   const store={
@@ -615,14 +615,13 @@ test('a single slow SIRI round gives no alert, three in a row do', async () => {
   const env={NTFY_TOPIC_URL:'https://ntfy.sh/test-topic',ROUTE_GRAPHS:store};
   const run=async iso=>{ const waits=[]; await worker.scheduled({scheduledTime:Date.parse(iso)},env,{waitUntil(p){waits.push(p);}}); await Promise.all(waits); };
   try {
-    // Minutt 11 og 14: to feil på rad gir ikke varsel.
+    // Minutt 11: én feil gir ikke varsel.
     await run('2026-10-08T06:11:00+02:00');
-    await run('2026-10-08T06:14:00+02:00');
     assert.equal(notifications.length,0);
-    // Minutt 17: tredje feil på rad gir varsel.
-    await run('2026-10-08T06:17:00+02:00');
+    // Minutt 14: andre feil på rad gir varsel.
+    await run('2026-10-08T06:14:00+02:00');
     assert.equal(notifications.length,1);
-    assert.match(notifications[0],/SIRI-arkiv: The operation was aborted due to timeout \(3 ganger på rad\)/);
+    assert.match(notifications[0],/SIRI-arkiv: The operation was aborted due to timeout \(2 ganger på rad\)/);
     // En vellykket runde imellom nullstiller tellingen.
     siriDown=false;
     await run('2026-10-08T06:20:00+02:00');

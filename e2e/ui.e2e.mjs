@@ -350,7 +350,7 @@ test('«Fjern alle valg» gjør det lett å vise bare én togtype i ett spor', a
 test('Arkiv-kortet teller arkiverte dager, og kalenderen stopper ved arkivets grense', async t => {
   const dates = Array.from({length: 15}, (_, index) => `2026-06-${String(index + 1).padStart(2, '0')}`);
   const {page, errors} = await openBoard(t, {api: {'/api/archive-days': () => [200, 'application/json', JSON.stringify({dates})]}});
-  assert.equal(await page.locator('#archive-days').innerText(), 'Faktiske tider de siste 15 dagene.');
+  assert.equal(await page.locator('#archive-days').innerText(), 'Dagens arkiv går 15 dager tilbake.');
   await page.click('#date-display');
   await page.waitForSelector('#value-picker[open]');
   await page.click('#cal-prev');
