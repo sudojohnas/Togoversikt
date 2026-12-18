@@ -768,7 +768,7 @@ syncPickerButtons();
 // any dialog is open and put it back where it was when the last one closes.
 let lockedScrollY = null;
 function syncPageScrollLock() {
-  const open = Boolean(document.querySelector('dialog[open]'));
+  const open = Boolean(document.querySelector('dialog[open]')) || !$('site-menu-panel').hidden;
   if (open && lockedScrollY === null) {
     lockedScrollY = window.scrollY;
     document.body.style.top = `-${lockedScrollY}px`;
@@ -785,6 +785,23 @@ const dialogObserver = new MutationObserver(syncPageScrollLock);
 for (const dialog of document.querySelectorAll('dialog')) dialogObserver.observe(dialog, {attributes: true, attributeFilter: ['open']});
 
 $('close-detail').addEventListener('click', () => $('detail').close());
+$('close-detail-pill').addEventListener('click', () => $('detail').close());
+// A "Lukk" pill floats at the bottom of the train view once the Lukk button
+// at the top has scrolled out of sight, so a long route can be closed from
+// where you are. The dialog itself is the scroll container.
+function setClosePillShown(shown) {
+  const pill = $('close-detail-pill');
+  pill.classList.toggle('shown', shown);
+  pill.setAttribute('aria-hidden', String(!shown));
+  pill.tabIndex = shown ? 0 : -1;
+}
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(entries => {
+    const entry = entries[entries.length - 1];
+    setClosePillShown($('detail').open && !entry.isIntersecting);
+  }, {root: $('detail'), threshold: 0}).observe($('close-detail'));
+}
+$('detail').addEventListener('close', () => setClosePillShown(false));
 $('detail').addEventListener('click', e => { if (e.target === $('detail')) $('detail').close(); });
 
 async function useMyLocation() {
@@ -848,9 +865,10 @@ function setMenuOpen(open) {
   // Blurred backdrop like the dialogs. Tapping it closes the menu, also on
   // iPhone, where taps on plain page content never reach a document listener.
   $('site-menu-backdrop').hidden = !open;
+  syncPageScrollLock();
   menuToggle.setAttribute('aria-expanded', String(open));
   menuToggle.setAttribute('aria-label', open ? 'Lukk meny' : 'Åpne meny');
-  if (open) $('open-train-map').focus();
+  if (open) $('open-train-map').focus({preventScroll: true});
 }
 
 function showTrainMap() {
@@ -911,7 +929,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !siteMenuPanel.hidden) {
     setMenuOpen(false);
-    menuToggle.focus();
+    menuToggle.focus({preventScroll: true});
   }
 });
 if (location.hash === '#togkart') showTrainMap();
