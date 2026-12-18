@@ -3,8 +3,8 @@
 //
 //   node scripts/build-icons.mjs
 //
-// Writes public/logo.svg, public/favicon.svg and the PNG app icons in
-// public/icons/. The PNGs are rendered with the Playwright Chromium the
+// Writes public/logo.svg, public/favicon.svg, the PNG favicons and the PNG
+// app icons in public/icons/. The PNGs are rendered with the Playwright Chromium the
 // end-to-end tests use. The same drawing is inline in public/index.html
 // (class brand-logo); update it there too if the drawing changes.
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -42,6 +42,10 @@ await writeFile('public/logo.svg',logo);
 await writeFile('public/favicon.svg',favicon);
 
 const pngs=[
+  // PNG copies of favicon.svg. Search engines such as Google want a square
+  // favicon whose size is a multiple of 48 px; the corners stay transparent.
+  {file:'public/icons/favicon-48.png',size:48,share:0.86,radius:48*14/64,transparent:true},
+  {file:'public/icons/favicon-96.png',size:96,share:0.86,radius:96*14/64,transparent:true},
   // iOS crops to rounded corners itself and wants a square, opaque image.
   {file:'public/icons/apple-touch-icon.png',size:180,share:0.72},
   {file:'public/icons/icon-192.png',size:192,share:0.72},
@@ -51,13 +55,13 @@ const pngs=[
 ];
 const browser=await chromium.launch();
 try {
-  for(const {file,size,share} of pngs) {
+  for(const {file,size,share,radius=0,transparent=false} of pngs) {
     const page=await browser.newPage({viewport:{width:size,height:size},deviceScaleFactor:1});
-    await page.setContent(`<html><body style="margin:0">${iconSvg(size,share)}</body></html>`);
-    await page.screenshot({path:file,omitBackground:false,clip:{x:0,y:0,width:size,height:size}});
+    await page.setContent(`<html><body style="margin:0;background:transparent">${iconSvg(size,share,radius)}</body></html>`);
+    await page.screenshot({path:file,omitBackground:transparent,clip:{x:0,y:0,width:size,height:size}});
     await page.close();
   }
 } finally {
   await browser.close();
 }
-console.log('Lagret logo.svg, favicon.svg og appikonene i public/icons/.');
+console.log('Lagret logo.svg, favicon.svg, PNG-favikonene og appikonene i public/icons/.');
