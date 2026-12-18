@@ -3890,6 +3890,7 @@ body {
 .tips-entry-text strong {
   display: block;
   font-size: 14px;
+  font-weight: 800;
 }
 .tips-entry-text small {
   display: block;
@@ -4135,4 +4136,101 @@ body {
 :root[data-theme="dark"] .tips-platform,
 :root[data-theme="dark"] .tips-shots figcaption {
   color: #e8eff6;
+}
+
+/* "Støtt siden" and "Foreslå endringer": two equal buttons under the tips button. */
+.welcome-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.welcome-actions .action-entry {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  height: 100%;
+  margin-top: 0;
+  text-decoration: none;
+}
+.welcome-actions .action-entry:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.welcome .welcome-actions + .welcome-warning {
+  margin-top: 14px;
+}
+/* Two side by side on a phone leave little room: put the icon above the text. */
+@media (max-width: 539px) {
+  .welcome-actions .action-entry {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    justify-items: start;
+    gap: 8px;
+  }
+}
+
+/* The support dialog. */
+.support-callout {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(40, 102, 169, 0.28);
+  border-radius: var(--r-md);
+  background: rgba(40, 102, 169, 0.08);
+}
+.support-callout strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--accent);
+  font-size: 14px;
+}
+.tips-section .support-callout p {
+  margin: 0;
+  color: inherit;
+  font-weight: 600;
+}
+:root[data-theme="dark"] .support-callout {
+  border-color: rgba(87, 149, 201, 0.4);
+  background: rgba(87, 149, 201, 0.12);
+}
+:root[data-theme="dark"] .tips-section .support-callout p {
+  color: #e8eff6;
+}
+.support-kofi-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  margin-top: 4px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.support-kofi-button:hover {
+  filter: brightness(1.08);
+}
+.support-kofi-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.support-kofi-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:root[data-theme="dark"] .support-kofi-button {
+  color: #0b1a27;
+}
+.tips-section p.support-how {
+  margin: 8px 0 0;
+  font-size: 13px;
+  text-align: center;
 }
