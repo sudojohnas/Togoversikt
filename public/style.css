@@ -4360,3 +4360,38 @@ body {
 :root[data-theme="dark"] .filter-actions-dialog #filter-done {
   color: #0b1a27;
 }
+
+/* "Fjern alle" / "Velg alle" beside each heading in the filter. */
+.filter-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.filter-group-head h3 {
+  margin: 0;
+}
+.filter-group-toggle {
+  width: auto;
+  height: auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: none;
+}
+.filter-group-toggle:hover {
+  background: rgba(40, 102, 169, 0.1);
+}
+:root[data-theme="dark"] .filter-group-toggle {
+  background: transparent;
+  color: #7fb2de;
+}
+:root[data-theme="dark"] .filter-group-toggle:hover {
+  background: rgba(87, 149, 201, 0.16);
+}
