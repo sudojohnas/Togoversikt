@@ -294,7 +294,8 @@ test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', 
   const supportText = await page.locator('#support-dialog').innerText();
   assert.match(supportText, /Helt frivillig/);
   assert.match(supportText, /Apple Pay/);
-  assert.match(supportText, /1, 5 eller 10 euro/);
+  assert.match(supportText, /1, 5 eller 10 euro, eller skriv inn et valgfritt beløp/);
+  assert.match(await page.locator('#feedback-link').innerText(), /Send meg en e.post/);
   assert.equal(await page.getAttribute('#support-kofi', 'href'), 'https://ko-fi.com/johnasthorn');
   assert.equal(await page.getAttribute('#support-kofi', 'target'), '_blank');
   assert.equal(page.url(), url + '/', 'Støtt siden skal åpne et vindu, ikke gå til Ko-fi');
