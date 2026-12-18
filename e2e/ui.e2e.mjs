@@ -27,8 +27,8 @@ async function startServer(api = {}) {
     let pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (pathname.startsWith('/api/')) {
       const handler = handlers[pathname];
-      const [status, type, body] = handler ? handler(req) : [404, 'application/json', '{}'];
-      res.writeHead(status, {'content-type': type});
+      const [status, type, body, headers = {}] = handler ? handler(req) : [404, 'application/json', '{}'];
+      res.writeHead(status, {'content-type': type, ...headers});
       return res.end(body);
     }
     if (pathname === '/') pathname = '/index.html';
@@ -570,3 +570,16 @@ for (const viewport of [{width: 390, height: 844}, {width: 1280, height: 800}]) 
     assert.deepEqual(errors, []);
   });
 }
+
+test('tavla sier fra når Bane NOR ikke svarer på rutetabellen', async t => {
+  const {page} = await openBoard(t, {api: {'/api/pt': () => [502, 'application/json', '{"detail":"nede"}']}});
+  await page.locator('#data-warning').waitFor({state: 'visible'});
+  assert.match(await page.locator('#data-warning').innerText(), /Bane NOR svarer ikke akkurat nå\. Togene vises fra rutegrafen og sanntid/);
+  assert.ok(await page.locator('#rows .train-row').count() > 0);
+});
+
+test('tavla sier fra når rutetabellen er en eldre kopi', async t => {
+  const {page} = await openBoard(t, {api: {'/api/pt': () => [200, 'application/xml', EMPTY_PT, {'X-Togoversikt-Stale': '2026-06-15T08:34:00.000Z'}]}});
+  await page.locator('#data-warning').waitFor({state: 'visible'});
+  assert.match(await page.locator('#data-warning').innerText(), /Rutetabellen er sist oppdatert kl\.\s10:34/);
+});
