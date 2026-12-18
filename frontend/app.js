@@ -159,6 +159,11 @@ function chooseSuggestion(index) {
   boardModeManuallySelected = false;
   resetFromToNow();
   hideSuggestions();
+  // Close the on-screen keyboard and start the new board from the top. With
+  // the field still focused, iPhone Safari kept the keyboard open while the
+  // board was reloaded and could leave the page scrolled to the bottom.
+  $('location').blur();
+  window.scrollTo({top: 0, left: 0, behavior: 'instant'});
   loadTrains();
 }
 
