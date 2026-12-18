@@ -287,6 +287,10 @@ test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', 
   const weights = await page.evaluate(() => ['#support-open', '#feedback-link'].map(sel => [...document.querySelectorAll(sel + ' strong, ' + sel + ' small')].map(el => getComputedStyle(el).fontWeight).join('/')));
   assert.equal(weights[0], weights[1], 'teksten i knappene skal ha samme tykkelse');
   assert.equal(await page.getAttribute('#feedback-link', 'href'), 'mailto:johnasthorn@gmail.com?subject=FORSLAG%20TOGOVERSIKT');
+  assert.ok(await page.locator('.intro-phone').isVisible(), 'kort innledning på mobil');
+  assert.ok(!(await page.locator('.intro-wide').isVisible()));
+  const lines = await page.evaluate(() => [...document.querySelectorAll('.welcome-actions strong, .welcome-actions small')].map(e => e.getClientRects().length));
+  assert.deepEqual(lines, [1, 1, 1, 1], 'tittel og undertekst på én linje hver');
   const obsAfter = await page.evaluate(() => document.querySelector('.welcome-actions').compareDocumentPosition(document.querySelector('.welcome-warning')) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.ok(obsAfter, 'OBS skal stå under knappene');
   await page.click('#support-open');
@@ -301,6 +305,45 @@ test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', 
   assert.equal(page.url(), url + '/', 'Støtt siden skal åpne et vindu, ikke gå til Ko-fi');
   await page.click('#support-close');
   assert.equal(await page.locator('#support-dialog').getAttribute('open'), null);
+  assert.deepEqual(errors, []);
+});
+
+test('«Vis alt» i filteret slår på alle togtyper og spor, og «Ferdig» er blå', async t => {
+  const {page, errors} = await openBoard(t);
+  await page.click('#filter-open');
+  await page.waitForSelector('#filter-dialog[open]');
+  await page.locator('[data-filter-track]').first().uncheck();
+  await page.locator('[data-filter-category]').first().uncheck();
+  assert.match(await page.locator('#filter-summary').innerText(), /2 filtere aktiv/);
+  assert.equal((await page.locator('#filter-reset').innerText()).trim(), 'Vis alt');
+  await page.click('#filter-reset');
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-filter-track],[data-filter-category]')].every(input => input.checked)));
+  assert.equal(await page.locator('#filter-summary').innerText(), 'Alle tog og spor');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('filter-done')).backgroundColor), 'rgb(40, 102, 169)');
+  await page.click('#filter-done');
+  assert.equal(await page.locator('#filter-dialog').getAttribute('open'), null);
+  assert.deepEqual(errors, []);
+});
+
+test('«Fjern alle valg» gjør det lett å vise bare én togtype i ett spor', async t => {
+  const {page, errors} = await openBoard(t);
+  await page.click('#filter-open');
+  await page.waitForSelector('#filter-dialog[open]');
+  await page.click('#filter-categories-toggle');
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-filter-category]')].every(input => !input.checked)));
+  assert.equal(await page.locator('#filter-categories-toggle').innerText(), 'Velg alle');
+  await page.click('#filter-tracks-toggle');
+  await page.locator('[data-filter-category="Persontog"]').check();
+  const track = await page.locator('[data-filter-track]').first().getAttribute('data-filter-track');
+  await page.locator(`[data-filter-track="${track}"]`).check();
+  assert.equal(await page.locator('#filter-categories-toggle').innerText(), 'Fjern alle valg');
+  await page.click('#filter-done');
+  const shown = await page.locator('#rows .train-row').count();
+  assert.ok(shown > 0 && shown < BASE_TRAINS.length, 'bare tog i det ene sporet skal vises');
+  await page.click('#filter-open');
+  await page.click('#filter-categories-toggle');
+  await page.click('#filter-categories-toggle');
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-filter-category]')].every(input => input.checked)), '«Velg alle» slår alle på igjen');
   assert.deepEqual(errors, []);
 });
 

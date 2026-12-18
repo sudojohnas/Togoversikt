@@ -4270,3 +4270,128 @@ body {
     height: 18px;
   }
 }
+
+/* "Rutegraf-tog er hentet … · Disse har ingen sanntidsdata": every part has
+   a dot in front, and the row is shifted left by the dot's width inside a
+   clipping box. A dot in front of the first part on a line is thus cut off,
+   so the dot only shows between parts on the same line. */
+.graph-source-text {
+  min-width: 0;
+  overflow: hidden;
+}
+.graph-source-parts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -1.1em;
+}
+.graph-source-part::before {
+  content: "·" / "";
+  display: inline-block;
+  width: 1.1em;
+  text-align: center;
+}
+
+/* The intro on the start page: a short version on a phone. */
+.intro-phone {
+  display: none;
+}
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
+  .intro-wide {
+    display: none;
+  }
+  .intro-phone {
+    display: inline;
+  }
+}
+
+/* Støtt siden and Foreslå endringer on a phone: the icon to the left of a
+   title and subtitle of one line each, the text a little smaller on the
+   narrower phones so it fits. */
+@media (max-width: 539px) {
+  .welcome-actions .action-entry {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    justify-items: stretch;
+    gap: 6px;
+    padding: 9px 8px;
+  }
+  .welcome-actions .action-entry .tips-entry-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+  }
+  .welcome-actions .action-entry .tips-entry-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .welcome-actions .action-entry .tips-entry-text strong {
+    font-size: clamp(11.5px, 3.2vw, 12.5px);
+    white-space: nowrap;
+  }
+  .welcome-actions .action-entry .tips-entry-text small {
+    margin-top: 1px;
+    font-size: clamp(10px, 2.85vw, 11px);
+    white-space: nowrap;
+  }
+}
+/* Too narrow for the icon beside the text: icon above, as before. */
+@media (max-width: 359px) {
+  .welcome-actions .action-entry {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .welcome-actions .action-entry .tips-entry-text strong,
+  .welcome-actions .action-entry .tips-entry-text small {
+    white-space: normal;
+  }
+}
+
+/* "Ferdig" in the filter is the main action: the same blue as other main
+   buttons, so it never looks greyed out (it did on the dark sheet). */
+.filter-actions-dialog #filter-done {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.filter-actions-dialog #filter-done:hover {
+  filter: brightness(1.08);
+}
+:root[data-theme="dark"] .filter-actions-dialog #filter-done {
+  color: #0b1a27;
+}
+
+/* "Fjern alle valg" / "Velg alle" beside each heading in the filter. */
+.filter-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.filter-group-head h3 {
+  margin: 0;
+}
+.filter-group-toggle {
+  width: auto;
+  height: auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: none;
+}
+.filter-group-toggle:hover {
+  background: rgba(40, 102, 169, 0.1);
+}
+:root[data-theme="dark"] .filter-group-toggle {
+  background: transparent;
+  color: #7fb2de;
+}
+:root[data-theme="dark"] .filter-group-toggle:hover {
+  background: rgba(87, 149, 201, 0.16);
+}

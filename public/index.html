@@ -83,7 +83,7 @@
     <section id="welcome" class="welcome panel">
       <div class="welcome-copy">
         <h2>Finn tog og togtider</h2>
-        <p>Søk etter en stasjon, blokkpost eller et stoppested, eller bruk posisjonen din for å velge nærmeste tilgjengelige punkt.</p>
+        <p><span class="intro-wide">Søk etter en stasjon, blokkpost eller et stoppested, eller bruk posisjonen din for å velge nærmeste tilgjengelige punkt.</span><span class="intro-phone">Søk etter ønsket punkt, eller bruk posisjonen din.</span></p>
       </div>
       <div class="welcome-grid">
         <div><strong>Live</strong><span>Dagens avganger og forsinkelser.</span></div>
@@ -191,9 +191,9 @@
     <div class="filter-sheet">
       <div class="filter-head"><div><div class="kicker">Visning</div><h2>Filter</h2></div><button id="filter-close" class="close-btn" type="button">Lukk</button></div>
       <p class="filter-warning"><strong>OBS:</strong> Kategorien «Ukjente» kan blant annet inneholde arbeidstog, tomtog og ekstratog. Opplysningene er i stor grad hentet og tolket fra Bane NORs rutegrafer og kan være ufullstendige. Det er derfor ingen garanti for at alle slike tog vises.</p>
-      <div class="filter-group"><h3>Togtype</h3><div id="filter-categories" class="filter-options"></div></div>
-      <div class="filter-group"><h3>Spor</h3><div id="filter-tracks" class="filter-options"></div></div>
-      <div class="filter-actions-dialog"><button id="filter-reset" type="button" class="secondary">Vis alle</button><button id="filter-done" type="button">Ferdig</button></div>
+      <div class="filter-group"><div class="filter-group-head"><h3>Togtype</h3><button id="filter-categories-toggle" class="filter-group-toggle" type="button">Fjern alle valg</button></div><div id="filter-categories" class="filter-options"></div></div>
+      <div class="filter-group"><div class="filter-group-head"><h3>Spor</h3><button id="filter-tracks-toggle" class="filter-group-toggle" type="button">Fjern alle valg</button></div><div id="filter-tracks" class="filter-options"></div></div>
+      <div class="filter-actions-dialog"><button id="filter-reset" type="button" class="secondary">Vis alt</button><button id="filter-done" type="button">Ferdig</button></div>
     </div>
   </dialog>
 

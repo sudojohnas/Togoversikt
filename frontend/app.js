@@ -203,7 +203,11 @@ function renderGraphSourceNotice(items) {
   const times = graphItems.map(x => new Date(x.graph_checked_at || '')).filter(d => !Number.isNaN(d.getTime()));
   const latest = times.length ? new Date(Math.max(...times)) : null;
   const when = latest ? `${localDate(latest) === localDate(new Date()) ? '' : `${osloDayMonthFmt.format(latest)} `}kl. ${localTime(latest)}` : '';
-  notice.innerHTML = `<span class="graph-source-icon" aria-hidden="true">i</span><span>Rutegraf-tog er hentet${when ? ` <span class="nowrap">${esc(when)}</span>` : ' fra Bane NOR'} · <span class="nowrap">disse har ingen sanntidsdata</span></span>`;
+  // The two parts wrap as units; the dot between them is hidden when the
+  // second part starts a new line (see .graph-source-parts in style.css).
+  notice.innerHTML = `<span class="graph-source-icon" aria-hidden="true">i</span><span class="graph-source-text"><span class="graph-source-parts">` +
+    `<span class="graph-source-part">Rutegraf-tog er hentet${when ? ` <span class="nowrap">${esc(when)}</span>` : ' fra Bane NOR'}</span>` +
+    `<span class="graph-source-part nowrap">Disse har ingen sanntidsdata</span></span></span>`;
 }
 
 function mobileStatus(x) {
@@ -448,6 +452,33 @@ function renderFilterOptions() {
   });
   document.querySelectorAll('[data-filter-track]').forEach(el => el.onchange = () => {
     el.checked ? hiddenTracks.delete(el.dataset.filterTrack) : hiddenTracks.add(el.dataset.filterTrack);
+    renderTrainRows();
+    updateFilterGroupToggles();
+  });
+  document.querySelectorAll('[data-filter-category]').forEach(el => el.addEventListener('change', updateFilterGroupToggles));
+  updateFilterGroupToggles();
+}
+
+// "Fjern alle valg" clears a group so one choice is quick to make (only freight
+// trains on track 2, say); with nothing chosen it turns into "Velg alle".
+const filterGroups = {
+  categories: {selector: '[data-filter-category]', key: 'filterCategory', hidden: hiddenCategories},
+  tracks: {selector: '[data-filter-track]', key: 'filterTrack', hidden: hiddenTracks},
+};
+function updateFilterGroupToggles() {
+  for (const [name, group] of Object.entries(filterGroups)) {
+    const inputs = [...document.querySelectorAll(group.selector)];
+    const button = $(`filter-${name}-toggle`);
+    button.hidden = !inputs.length;
+    button.textContent = inputs.some(input => input.checked) ? 'Fjern alle valg' : 'Velg alle';
+  }
+}
+for (const [name, group] of Object.entries(filterGroups)) {
+  $(`filter-${name}-toggle`).addEventListener('click', () => {
+    const inputs = [...document.querySelectorAll(group.selector)];
+    const clear = inputs.some(input => input.checked);
+    for (const input of inputs) clear ? group.hidden.add(input.dataset[group.key]) : group.hidden.delete(input.dataset[group.key]);
+    renderFilterOptions();
     renderTrainRows();
   });
 }
