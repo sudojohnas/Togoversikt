@@ -4410,23 +4410,22 @@ body {
   cursor: not-allowed;
 }
 
-/* Small "Beta" badge beside the Arkiv heading on the start page. */
+/* Small "Beta" label beside the Arkiv heading on the start page: a thin
+   grey outline, no fill. */
 .welcome-grid .beta-badge {
   display: inline-block;
-  margin-left: -2px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(194, 122, 18, 0.14);
-  color: #8a5409;
+  margin-left: 2px;
+  padding: 0 5px;
+  border: 1px solid #cfd6dd;
+  border-radius: 4px;
+  color: #65727e;
   font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1.5;
-  text-transform: uppercase;
+  font-weight: 700;
+  line-height: 16px;
 }
 :root[data-theme="dark"] .welcome-grid .beta-badge {
-  background: rgba(226, 160, 64, 0.18);
-  color: #f0bf73;
+  border-color: #3a4b5c;
+  color: #9eb0c1;
 }
 
 /* Note under a train that is past its planned time: each part stays on one
