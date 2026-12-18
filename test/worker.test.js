@@ -76,13 +76,13 @@ test('the scheduled job checks every graph part of today and tomorrow every thir
     for(const minute of ['01','04','58']) assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,['2026-10-09']);
     // Minutt 2, 17, 32 og 47: overmorgen, så den er klar ved midnatt.
     for(const minute of ['02','17','32','47']) assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,['2026-10-10']);
-    // Andre minutter med rest 2: bare SIRI-arkivet (én nedlasting og to
-    // KV-lesinger; ingen skriving når feeden er tom).
-    assert.deepEqual(await run('2026-10-08T02:11:00+02:00'),{heads:0,dates:[],gets:1,storeOps:2,subrequests:3});
+    // Andre minutter med rest 2: bare SIRI-arkivet (Bane NOR, fire Entur-
+    // datasett og to KV-lesinger; ingen skriving når feedene er tomme).
+    assert.deepEqual(await run('2026-10-08T02:11:00+02:00'),{heads:0,dates:[],gets:5,storeOps:2,subrequests:7});
     // Minutt 8 i hvert kvarter: togkart-arkivet i tillegg.
     const archive=await run('2026-10-08T02:23:00+02:00');
     assert.equal(archive.heads,0);
-    assert.equal(archive.gets,2);
+    assert.equal(archive.gets,6);
     // Verste tilfelle uten tolkebindingen: alle delene er endret. Bare noen
     // få PDF-er lastes ned og tolkes i selve kjøringen; resten utsettes.
     changed=true;
@@ -230,6 +230,14 @@ test('retention removes obsolete parser data and expires current data after 30 d
   assert.equal(values.has('daily-graph:v8:2026-10-10:1'),false);
   assert.equal(values.has('togkart-archive:v1:2026-08-01'),false);
   assert.equal(expirations.get('daily-graph:v9:2026-10-10:1'),Date.parse('2026-11-10T00:00:00Z')/1000);
+});
+
+test('lists the dates the archives hold', async () => {
+  const names=['togkart-archive:v1:2026-12-02','togkart-archive:v1:2026-12-03','siri-archive:v1:2026-12-03','siri-archive:v1:2026-12-16','daily-graph:v9:2026-12-01:1'];
+  const store={async list({prefix}) { return {keys:names.filter(name=>name.startsWith(prefix)).map(name=>({name})),list_complete:true}; }};
+  const response=await worker.fetch(new Request('https://togoversikt.no/api/archive-days'),{ROUTE_GRAPHS:store},{});
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{dates:['2026-12-02','2026-12-03','2026-12-16']});
 });
 
 test('filters the estimated timetable to the requested train numbers', async () => {

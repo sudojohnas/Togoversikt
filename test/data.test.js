@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { archiveDayCount, oldestArchiveDate, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -865,6 +865,47 @@ test('uses today\'s archive for a train that has left the live feeds', async () 
     if(path.startsWith('/api/et')) return new Response('<Siri><ServiceDelivery><EstimatedTimetableDelivery/></ServiceDelivery></Siri>');
     return null;
   });
+});
+
+test('counts the archived days among the last 31 until the archive is full', () => {
+  assert.equal(oldestArchiveDate('2026-12-18'),'2026-11-18');
+  const dates=['2026-11-01','2026-12-02','2026-12-03','2026-12-16','2026-12-17','2026-12-18','2026-12-19'];
+  assert.equal(archiveDayCount(dates,'2026-12-18'),5);
+  const full=Array.from({length:40},(_,index)=>new Date(Date.UTC(2026,10,10+index)).toISOString().slice(0,10));
+  assert.equal(archiveDayCount(full,'2026-12-18'),31);
+});
+
+test('answers a date older than the archive at once, without fetching anything', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{ throw new Error(`Uventet kall: ${url}`); };
+  try {
+    const result=await queryTrains({locationCode:'OSL',location:'Oslo S',date:'2026-09-18',today:'2026-12-18',fromTime:'00:00',toTime:'23:59',eventType:'both'});
+    assert.equal(result.beyond_archive,true);
+    assert.deepEqual(result.items,[]);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('says when an earlier date has no archive, but not for a date ahead', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    if(path.startsWith('/api/pt')) return new Response('<Siri/>',{status:200});
+    if(path.startsWith('/api/daily-graphs-bundle')) return Response.json({detail:'ingen'},{status:404});
+    if(path.startsWith('/api/daily-graph-lines')) return Response.json({location:'OSL',lines:[]});
+    if(path.startsWith('/api/togkart-archive')) return Response.json({detail:'Ingen arkiverte sanntidsdata for datoen'},{status:404});
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const past=await queryTrains({locationCode:'OSL',location:'Oslo S',date:'2026-12-15',today:'2026-12-18',fromTime:'00:00',toTime:'23:59',eventType:'both'});
+    assert.equal(past.archive_missing,true);
+    const ahead=await queryTrains({locationCode:'OSL',location:'Oslo S',date:'2026-12-22',today:'2026-12-18',fromTime:'00:00',toTime:'23:59',eventType:'both'});
+    assert.equal(ahead.archive_missing,false);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
 });
 
 test('merges independently processed daily graph lines', () => {
