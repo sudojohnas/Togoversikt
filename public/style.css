@@ -3738,3 +3738,6 @@ body {
 .site-menu {
   z-index: 45;
 }
+.site-menu-panel {
+  overscroll-behavior: contain;
+}

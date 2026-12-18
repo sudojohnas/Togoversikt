@@ -768,7 +768,7 @@ syncPickerButtons();
 // any dialog is open and put it back where it was when the last one closes.
 let lockedScrollY = null;
 function syncPageScrollLock() {
-  const open = Boolean(document.querySelector('dialog[open]'));
+  const open = Boolean(document.querySelector('dialog[open]')) || !$('site-menu-panel').hidden;
   if (open && lockedScrollY === null) {
     lockedScrollY = window.scrollY;
     document.body.style.top = `-${lockedScrollY}px`;
@@ -848,9 +848,10 @@ function setMenuOpen(open) {
   // Blurred backdrop like the dialogs. Tapping it closes the menu, also on
   // iPhone, where taps on plain page content never reach a document listener.
   $('site-menu-backdrop').hidden = !open;
+  syncPageScrollLock();
   menuToggle.setAttribute('aria-expanded', String(open));
   menuToggle.setAttribute('aria-label', open ? 'Lukk meny' : 'Åpne meny');
-  if (open) $('open-train-map').focus();
+  if (open) $('open-train-map').focus({preventScroll: true});
 }
 
 function showTrainMap() {
@@ -911,7 +912,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !siteMenuPanel.hidden) {
     setMenuOpen(false);
-    menuToggle.focus();
+    menuToggle.focus({preventScroll: true});
   }
 });
 if (location.hash === '#togkart') showTrainMap();

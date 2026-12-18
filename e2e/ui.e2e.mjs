@@ -188,6 +188,24 @@ test('menyen får uskarp bakgrunn og lukkes ved trykk utenfor', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('siden bak menyen står stille mens menyen er åpen', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 420}});
+  await page.evaluate(() => scrollTo(0, 120));
+  const before = await page.evaluate(() => scrollY);
+  assert.ok(before > 0, 'siden må kunne rulles for at testen skal gi mening');
+  // Klikk uten at Playwright ruller knappen inn i bildet først.
+  await page.evaluate(() => document.getElementById('menu-toggle').click());
+  assert.equal(await page.evaluate(() => document.body.classList.contains('scroll-locked')), true);
+  await page.mouse.move(195, 400);
+  await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.body.style.top), `-${before}px`);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.body.classList.contains('scroll-locked')), false);
+  assert.equal(await page.evaluate(() => scrollY), before);
+  assert.deepEqual(errors, []);
+});
+
 test('åpner togdetaljer og lukker dem igjen', async t => {
   const {page, errors} = await openBoard(t);
   await page.locator('#rows .train-row', {hasText: '823'}).click();
