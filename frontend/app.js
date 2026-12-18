@@ -785,6 +785,23 @@ const dialogObserver = new MutationObserver(syncPageScrollLock);
 for (const dialog of document.querySelectorAll('dialog')) dialogObserver.observe(dialog, {attributes: true, attributeFilter: ['open']});
 
 $('close-detail').addEventListener('click', () => $('detail').close());
+$('close-detail-pill').addEventListener('click', () => $('detail').close());
+// A "Lukk" pill floats at the bottom of the train view once the Lukk button
+// at the top has scrolled out of sight, so a long route can be closed from
+// where you are. The dialog itself is the scroll container.
+function setClosePillShown(shown) {
+  const pill = $('close-detail-pill');
+  pill.classList.toggle('shown', shown);
+  pill.setAttribute('aria-hidden', String(!shown));
+  pill.tabIndex = shown ? 0 : -1;
+}
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(entries => {
+    const entry = entries[entries.length - 1];
+    setClosePillShown($('detail').open && !entry.isIntersecting);
+  }, {root: $('detail'), threshold: 0}).observe($('close-detail'));
+}
+$('detail').addEventListener('close', () => setClosePillShown(false));
 $('detail').addEventListener('click', e => { if (e.target === $('detail')) $('detail').close(); });
 
 async function useMyLocation() {

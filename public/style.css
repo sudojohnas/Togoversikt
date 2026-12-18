@@ -3741,3 +3741,96 @@ body {
 .site-menu-panel {
   overscroll-behavior: contain;
 }
+
+/* "Lukk" buttons in the train view, the filter and the date and time pickers.
+   In the train view the button sits level with "Oppdater" and has its height. */
+.close-btn,
+.close,
+.filter-head > button.close-btn,
+.picker-head button.close-btn {
+  width: auto;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+.close {
+  top: 26px;
+  right: 26px;
+}
+.detail-head {
+  padding-right: 76px;
+}
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
+  .close {
+    top: 20px;
+    right: 18px;
+    height: 34px;
+    padding: 0 12px;
+    font-size: 11px;
+  }
+  .detail-head {
+    padding-right: 66px;
+  }
+}
+
+/* Floating "Lukk" pill at the bottom of the train view. The dock has no
+   height and sticks to the bottom of the dialog's scroll area, so it takes
+   no room in the route. */
+.close-pill-dock {
+  position: sticky;
+  bottom: 0;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.close-pill {
+  position: absolute;
+  bottom: 4px;
+  height: 44px;
+  padding: 0 26px;
+  border: 1px solid var(--line-strong, #b8c3cc);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  color: #17202a;
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: var(--shadow-lg, 0 12px 32px rgba(15, 30, 45, 0.22));
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 0.18s var(--ease, ease),
+    transform 0.18s var(--ease, ease);
+  pointer-events: none;
+}
+.close-pill.shown {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.close-pill:hover {
+  background: #f4f7f9;
+}
+:root[data-theme="dark"] .close-pill {
+  background: #193247;
+  border-color: #365068;
+  color: #e8eff6;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+:root[data-theme="dark"] .close-pill:hover {
+  background: #21405a;
+}
+/* While the pill shows, leave room under the last stop so it is never hidden behind it. */
+.detail:has(.close-pill.shown) #detail-content {
+  padding-bottom: 60px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .close-pill {
+    transition: none;
+  }
+}

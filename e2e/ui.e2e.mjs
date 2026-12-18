@@ -206,6 +206,36 @@ test('siden bak menyen står stille mens menyen er åpen', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('togvisningen har Lukk på høyde med Oppdater, og en Lukk-pille når man har rullet ned', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 360}});
+  await page.locator('#rows .train-row', {hasText: '823'}).click();
+  await page.waitForSelector('#detail[open] .detail-head');
+  const close = await page.locator('#close-detail').boundingBox();
+  const refresh = await page.locator('#detail-refresh').boundingBox();
+  assert.equal(await page.locator('#close-detail').innerText(), 'Lukk');
+  assert.ok(Math.abs(close.y - refresh.y) < 1, `Lukk (${close.y}) og Oppdater (${refresh.y}) skal stå på samme høyde`);
+  assert.ok(Math.abs(close.height - refresh.height) < 1);
+  assert.ok(close.x > refresh.x + refresh.width, 'Lukk skal stå til høyre for Oppdater uten å overlappe');
+  const pill = page.locator('#close-detail-pill');
+  assert.equal(await pill.evaluate(el => el.classList.contains('shown')), false);
+  await page.locator('#detail').evaluate(el => el.scrollTo(0, el.scrollHeight));
+  await page.waitForFunction(() => document.getElementById('close-detail-pill').classList.contains('shown'));
+  await pill.click();
+  assert.equal(await page.locator('#detail').getAttribute('open'), null);
+  assert.equal(await pill.evaluate(el => el.classList.contains('shown')), false);
+  assert.deepEqual(errors, []);
+});
+
+test('filter og velgere har Lukk-knapp', async t => {
+  const {page, errors} = await openBoard(t);
+  await page.click('#filter-open');
+  assert.equal(await page.locator('#filter-close').innerText(), 'Lukk');
+  await page.click('#filter-close');
+  assert.equal(await page.locator('#filter-dialog').getAttribute('open'), null);
+  assert.equal((await page.locator('#picker-close').textContent()).trim(), 'Lukk');
+  assert.deepEqual(errors, []);
+});
+
 test('åpner togdetaljer og lukker dem igjen', async t => {
   const {page, errors} = await openBoard(t);
   await page.locator('#rows .train-row', {hasText: '823'}).click();
