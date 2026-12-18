@@ -4270,3 +4270,79 @@ body {
     height: 18px;
   }
 }
+
+/* "Rutegraf-tog er hentet … · Disse har ingen sanntidsdata": every part has
+   a dot in front, and the row is shifted left by the dot's width inside a
+   clipping box. A dot in front of the first part on a line is thus cut off,
+   so the dot only shows between parts on the same line. */
+.graph-source-text {
+  min-width: 0;
+  overflow: hidden;
+}
+.graph-source-parts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -1.1em;
+}
+.graph-source-part::before {
+  content: "·" / "";
+  display: inline-block;
+  width: 1.1em;
+  text-align: center;
+}
+
+/* The intro on the start page: a short version on a phone. */
+.intro-phone {
+  display: none;
+}
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
+  .intro-wide {
+    display: none;
+  }
+  .intro-phone {
+    display: inline;
+  }
+}
+
+/* Støtt siden and Foreslå endringer on a phone: the icon to the left of a
+   title and subtitle of one line each, the text a little smaller on the
+   narrower phones so it fits. */
+@media (max-width: 539px) {
+  .welcome-actions .action-entry {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    justify-items: stretch;
+    gap: 6px;
+    padding: 9px 8px;
+  }
+  .welcome-actions .action-entry .tips-entry-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+  }
+  .welcome-actions .action-entry .tips-entry-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .welcome-actions .action-entry .tips-entry-text strong {
+    font-size: clamp(11.5px, 3.2vw, 12.5px);
+    white-space: nowrap;
+  }
+  .welcome-actions .action-entry .tips-entry-text small {
+    margin-top: 1px;
+    font-size: clamp(10px, 2.85vw, 11px);
+    white-space: nowrap;
+  }
+}
+/* Too narrow for the icon beside the text: icon above, as before. */
+@media (max-width: 359px) {
+  .welcome-actions .action-entry {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .welcome-actions .action-entry .tips-entry-text strong,
+  .welcome-actions .action-entry .tips-entry-text small {
+    white-space: normal;
+  }
+}

@@ -287,6 +287,10 @@ test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', 
   const weights = await page.evaluate(() => ['#support-open', '#feedback-link'].map(sel => [...document.querySelectorAll(sel + ' strong, ' + sel + ' small')].map(el => getComputedStyle(el).fontWeight).join('/')));
   assert.equal(weights[0], weights[1], 'teksten i knappene skal ha samme tykkelse');
   assert.equal(await page.getAttribute('#feedback-link', 'href'), 'mailto:johnasthorn@gmail.com?subject=FORSLAG%20TOGOVERSIKT');
+  assert.ok(await page.locator('.intro-phone').isVisible(), 'kort innledning på mobil');
+  assert.ok(!(await page.locator('.intro-wide').isVisible()));
+  const lines = await page.evaluate(() => [...document.querySelectorAll('.welcome-actions strong, .welcome-actions small')].map(e => e.getClientRects().length));
+  assert.deepEqual(lines, [1, 1, 1, 1], 'tittel og undertekst på én linje hver');
   const obsAfter = await page.evaluate(() => document.querySelector('.welcome-actions').compareDocumentPosition(document.querySelector('.welcome-warning')) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.ok(obsAfter, 'OBS skal stå under knappene');
   await page.click('#support-open');

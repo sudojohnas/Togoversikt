@@ -203,7 +203,11 @@ function renderGraphSourceNotice(items) {
   const times = graphItems.map(x => new Date(x.graph_checked_at || '')).filter(d => !Number.isNaN(d.getTime()));
   const latest = times.length ? new Date(Math.max(...times)) : null;
   const when = latest ? `${localDate(latest) === localDate(new Date()) ? '' : `${osloDayMonthFmt.format(latest)} `}kl. ${localTime(latest)}` : '';
-  notice.innerHTML = `<span class="graph-source-icon" aria-hidden="true">i</span><span>Rutegraf-tog er hentet${when ? ` <span class="nowrap">${esc(when)}</span>` : ' fra Bane NOR'} · <span class="nowrap">disse har ingen sanntidsdata</span></span>`;
+  // The two parts wrap as units; the dot between them is hidden when the
+  // second part starts a new line (see .graph-source-parts in style.css).
+  notice.innerHTML = `<span class="graph-source-icon" aria-hidden="true">i</span><span class="graph-source-text"><span class="graph-source-parts">` +
+    `<span class="graph-source-part">Rutegraf-tog er hentet${when ? ` <span class="nowrap">${esc(when)}</span>` : ' fra Bane NOR'}</span>` +
+    `<span class="graph-source-part nowrap">Disse har ingen sanntidsdata</span></span></span>`;
 }
 
 function mobileStatus(x) {
