@@ -4346,3 +4346,17 @@ body {
     white-space: normal;
   }
 }
+
+/* "Ferdig" in the filter is the main action: the same blue as other main
+   buttons, so it never looks greyed out (it did on the dark sheet). */
+.filter-actions-dialog #filter-done {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.filter-actions-dialog #filter-done:hover {
+  filter: brightness(1.08);
+}
+:root[data-theme="dark"] .filter-actions-dialog #filter-done {
+  color: #0b1a27;
+}

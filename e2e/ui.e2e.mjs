@@ -308,6 +308,23 @@ test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', 
   assert.deepEqual(errors, []);
 });
 
+test('«Vis alt» i filteret slår på alle togtyper og spor, og «Ferdig» er blå', async t => {
+  const {page, errors} = await openBoard(t);
+  await page.click('#filter-open');
+  await page.waitForSelector('#filter-dialog[open]');
+  await page.locator('[data-filter-track]').first().uncheck();
+  await page.locator('[data-filter-category]').first().uncheck();
+  assert.match(await page.locator('#filter-summary').innerText(), /2 filtere aktiv/);
+  assert.equal((await page.locator('#filter-reset').innerText()).trim(), 'Vis alt');
+  await page.click('#filter-reset');
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-filter-track],[data-filter-category]')].every(input => input.checked)));
+  assert.equal(await page.locator('#filter-summary').innerText(), 'Alle tog og spor');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('filter-done')).backgroundColor), 'rgb(40, 102, 169)');
+  await page.click('#filter-done');
+  assert.equal(await page.locator('#filter-dialog').getAttribute('open'), null);
+  assert.deepEqual(errors, []);
+});
+
 test('filter og velgere har Lukk-knapp', async t => {
   const {page, errors} = await openBoard(t);
   await page.click('#filter-open');
