@@ -701,7 +701,7 @@ async function getTrainsEt(trainNumbers=[], force=false) {
   try { return await entry.promise; }
   catch(error) { if(trainsEtCache.get(key)===entry) trainsEtCache.delete(key); throw error; }
 }
-async function getPlan(date, locationCode, force=false, trainNumbers=[], fullJourney=false) {
+async function getPlan(date, locationCode, force=false, trainNumbers=[], fullJourney=false, timeout=50000) {
   const requested=[...new Set(trainNumbers.map(String).filter(value=>/^\d{1,6}$/.test(value)))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const key=`${date}|${locationCode}|${requested.join(',')}|${fullJourney?'full':'compact'}`;
   const cached=planCache.get(key); if(!force && cached && Date.now()-cached.ts<600000) return cached.data || cached.promise;
@@ -711,7 +711,11 @@ async function getPlan(date, locationCode, force=false, trainNumbers=[], fullJou
   if(fullJourney) p.set('IncludeFullJourney','true');
   const entry={ts:Date.now()};
   entry.promise=(async()=>{
-    const data=parsePt(await fetchText(`/api/pt?${p}`,{timeout:50000})); planCache.set(key,{ts:Date.now(),data}); return data;
+    const response=await fetchWithTimeout(`/api/pt?${p}`,{timeout}); const text=await response.text();
+    if(!response.ok) throw new Error(`Datakilden svarte ${response.status}`);
+    // The server answers from an older stored timetable when Bane NOR is down.
+    const data={...parsePt(text),stale_since:response.headers?.get?.('X-Togoversikt-Stale') || null};
+    planCache.set(key,{ts:Date.now(),data}); return data;
   })();
   if(!force) planCache.set(key,entry);
   try { return await entry.promise; }
@@ -1007,8 +1011,10 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
   }).map(journey=>String(journey.train_no)));
   const missingNumbers=[...new Set(possibleWorkTrains.map(train=>String(train.train_no)).filter(number=>!siriCallNumbers.has(number)))];
   let metadataPlan={journeys:[]};
-  if(missingNumbers.length) {
-    try { metadataPlan=await getPlan(date,locationCode,false,missingNumbers); } catch {}
+  // When the timetable just failed, asking it again for a few trains would
+  // only make the board wait as long once more.
+  if(missingNumbers.length && !plan.failed) {
+    try { metadataPlan=await getPlan(date,locationCode,false,missingNumbers,false,today && date<today?PAST_PLAN_TIMEOUT_MS:50000); } catch {}
   }
   let cancelledNumbers=new Set();
   if(missingNumbers.length && (date===today || date===addDays(today,1))) {
@@ -1041,15 +1047,20 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
     cancelled_graph_trains:cancelledGraphTrains,checked_at:response.checked_at,graph_source_time:response.source_time,
     graphs_loaded:response.graphs_loaded || 0,graphs_expected:response.graphs_expected || 0,graphs_pending:response.graphs_pending || 0};
 }
+// For an earlier date the archive carries the board, and the timetable only
+// adds names, so a slow answer from Bane NOR must not hold the board up.
+const PAST_PLAN_TIMEOUT_MS=12000;
 async function getGraphItems(locationCode,date,fromTime,toTime,eventType,today) {
   let plan={journeys:[],source_time:null};
-  try { plan=await getPlan(date,locationCode); } catch {}
-  try { return await graphFallbackItems(plan,locationCode,date,fromTime,toTime,eventType,today); }
+  try { plan=await getPlan(date,locationCode,false,[],false,today && date<today?PAST_PLAN_TIMEOUT_MS:50000); }
+  catch { plan={journeys:[],source_time:null,failed:true}; }
+  const planStatus={plan_failed:Boolean(plan.failed),plan_stale_since:plan.stale_since || null};
+  try { return {...await graphFallbackItems(plan,locationCode,date,fromTime,toTime,eventType,today),...planStatus}; }
   catch {
     let expected=0;
     try { expected=(await fetchJson(`/api/daily-graph-lines?${new URLSearchParams({location:locationCode})}`)).lines?.length || 0; } catch {}
     return {items:queryDataset(plan,locationCode,date,fromTime,toTime,false,eventType),operational_notices:[],source_time:plan.source_time,
-      cancelled_graph_trains:[],graphs_loaded:0,graphs_expected:expected};
+      cancelled_graph_trains:[],graphs_loaded:0,graphs_expected:expected,...planStatus};
   }
 }
 // Arrival and departure boards request the same Stop Monitoring URL at the same
@@ -1226,6 +1237,7 @@ export function combineEventItems(arrivalItems=[],departureItems=[]) {
 // the route graphs for the location could be loaded.
 function sourceStatus(graphResult, realtimeUnavailable=false) {
   return {realtime_unavailable:Boolean(realtimeUnavailable),
+    plan_unavailable:Boolean(graphResult?.plan_failed),plan_stale_since:graphResult?.plan_stale_since || null,
     graphs_loaded:Number(graphResult?.graphs_loaded) || 0,graphs_expected:Number(graphResult?.graphs_expected) || 0,
     graphs_pending:Number(graphResult?.graphs_pending) || 0};
 }
@@ -1239,6 +1251,8 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
     return {...arrival,items:combineEventItems(arrival.items,departure.items),operational_notices:notices,
       source_time:[arrival.source_time,departure.source_time].filter(Boolean).sort().at(-1) || null,
       realtime_unavailable:Boolean(arrival.realtime_unavailable || departure.realtime_unavailable),
+      plan_unavailable:Boolean(arrival.plan_unavailable || departure.plan_unavailable),
+      plan_stale_since:[arrival.plan_stale_since,departure.plan_stale_since].filter(Boolean).sort()[0] || null,
       graphs_loaded:Math.min(arrival.graphs_loaded,departure.graphs_loaded),
       graphs_expected:Math.max(arrival.graphs_expected,departure.graphs_expected),
       graphs_pending:Math.max(arrival.graphs_pending || 0,departure.graphs_pending || 0)};
@@ -1318,6 +1332,8 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
     return {...base,items,operational_notices:graphResult.operational_notices,source_time:et?.source_time || null,mode:'live',
       ...sourceStatus(graphResult,smResult.failed && liveResult.failed && !et)};
   }
+  // The archive of an earlier date is fetched alongside the graphs.
+  const archivePromise=date<today ? getArchivedTogkart(date).catch(()=>null) : null;
   const graphResult=await getGraphItems(locationCode,date,fromTime,toTime,eventType,today);
   if(date===addDays(today,1)) {
     let et=null;
@@ -1328,14 +1344,16 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
       ...sourceStatus(graphResult)};
   }
   let archive=null;
-  try { archive=await getArchivedTogkart(date); } catch {}
+  try { archive=await (archivePromise || getArchivedTogkart(date)); } catch {}
   const archivedItems=archive?queryDataset(archive,locationCode,date,fromTime,toTime,false,eventType):[];
   return {...base,items:mergeLiveItems(graphResult.items,[],archivedItems).sort(compareItems),
     operational_notices:graphResult.operational_notices,source_time:archive?.source_time || graphResult.source_time,
     archive_complete:archive?.archive_complete || false,mode:archive?'archived':'planned',
     archive_missing:date<today && !archive,
     archive_partial:date<today && Boolean(archive) && (archive.journeys?.length || 0)<PARTIAL_ARCHIVE_JOURNEYS,
-    ...sourceStatus(graphResult)};
+    ...sourceStatus(graphResult),
+    // An earlier date with an archive does not need the timetable.
+    ...(archive?{plan_unavailable:false,plan_stale_since:null}:{})};
 }
 
 export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode='') {

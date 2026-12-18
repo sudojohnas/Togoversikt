@@ -524,7 +524,7 @@ test('the scheduled job does not alert when the graphs for the day after tomorro
   }
 });
 
-import { ptSnapshotDateForWindow, ptSnapshotKey, ptWindow, storePtSnapshot } from '../src/pt-snapshot.js';
+import { ptSnapshotDateForWindow, ptSnapshotKey, ptWindow, readPtSnapshot, storePtSnapshot } from '../src/pt-snapshot.js';
 
 function memoryKv() {
   const data=new Map();
@@ -705,5 +705,77 @@ test('reports a Togkart archive outage once a day, not every hour', async () => 
     assert.equal(notifications.length,2);
   } finally {
     globalThis.fetch=originalFetch;
+  }
+});
+
+test('/api/pt falls back to an older snapshot when Bane NOR does not answer', async () => {
+  const originalFetch=globalThis.fetch;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const store=memoryKv();
+  globalThis.fetch=async ()=>new Response('Internal Server Error',{status:500});
+  try {
+    await storePtSnapshot(store,today,async()=>new Response(PT_FIXTURE,{status:200}),new Date(Date.now()-60*60*1000));
+    const {start,end}=ptWindow(today);
+    const params=new URLSearchParams({'ValidityPeriod.StartTime':start,'ValidityPeriod.EndTime':end,StopPointRef:'ROS'});
+    const response=await worker.fetch(new Request(`https://togoversikt.no/api/pt?${params}`),{ROUTE_GRAPHS:store},{});
+    assert.equal(response.status,200);
+    assert.ok(response.headers.get('x-togoversikt-stale'));
+    assert.match(await response.text(),/<StopPointRef>ROS<\/StopPointRef>/);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('/api/pt answers yesterday from its last snapshot without asking Bane NOR', async () => {
+  const originalFetch=globalThis.fetch;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const yesterday=new Date(`${today}T12:00:00Z`); yesterday.setUTCDate(yesterday.getUTCDate()-1);
+  const date=yesterday.toISOString().slice(0,10);
+  const store=memoryKv();
+  let upstreamCalls=0;
+  globalThis.fetch=async ()=>{ upstreamCalls++; return new Response('nede',{status:502}); };
+  try {
+    await storePtSnapshot(store,date,async()=>new Response(PT_FIXTURE,{status:200}),new Date(Date.now()-6*60*60*1000));
+    const {start,end}=ptWindow(date);
+    const params=new URLSearchParams({'ValidityPeriod.StartTime':start,'ValidityPeriod.EndTime':end,StopPointRef:'ROS'});
+    const response=await worker.fetch(new Request(`https://togoversikt.no/api/pt?${params}`),{ROUTE_GRAPHS:store},{});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('x-togoversikt-stale'),null);
+    assert.equal(upstreamCalls,0);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('an empty PT answer is never stored or served as a snapshot', async () => {
+  const empty='<Siri xmlns="http://www.siri.org.uk/siri"><ServiceDelivery><Status>true</Status><ProductionTimetableDelivery><Status>true</Status></ProductionTimetableDelivery></ServiceDelivery></Siri>';
+  const store=memoryKv();
+  await assert.rejects(storePtSnapshot(store,'2026-12-19',async()=>new Response(empty,{status:200})),/ufullstendig/);
+  assert.equal(store.data.size,0);
+  // One stored before the check came in is ignored.
+  const compressed=await new Response(new Blob([empty]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+  await store.put(ptSnapshotKey('2026-12-19'),compressed,{metadata:{fetched_at:new Date().toISOString(),bytes:empty.length}});
+  assert.equal(await readPtSnapshot(store,'2026-12-19',Number.POSITIVE_INFINITY),null);
+});
+
+test('/api/pt leaves Bane NOR alone for a while after it failed', async () => {
+  const originalFetch=globalThis.fetch, originalCaches=globalThis.caches;
+  const stored=new Map();
+  globalThis.caches={default:{
+    async match(request){ const hit=stored.get(request.url); return hit ? hit.clone() : undefined; },
+    async put(request,response){ stored.set(request.url,response.clone()); },
+  }};
+  let upstreamCalls=0;
+  globalThis.fetch=async ()=>{ upstreamCalls++; return new Response('Internal Server Error',{status:500}); };
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const {start,end}=ptWindow(today);
+  const ask=code=>worker.fetch(new Request(`https://togoversikt.no/api/pt?${new URLSearchParams({'ValidityPeriod.StartTime':start,'ValidityPeriod.EndTime':end,StopPointRef:code})}`),{ROUTE_GRAPHS:memoryKv()},{});
+  try {
+    assert.equal((await ask('OSL')).status,500);
+    assert.equal(upstreamCalls,1);
+    assert.ok((await ask('LLS')).status>=500);
+    assert.equal(upstreamCalls,1);
+  } finally {
+    globalThis.fetch=originalFetch; globalThis.caches=originalCaches;
   }
 });

@@ -424,6 +424,10 @@ function renderDataWarning(d) {
   else if (d.archive_missing) parts.push('Ingen faktiske tider er lagret for denne datoen. Togene vises slik de var planlagt i rutegrafen.');
   else if (d.archive_partial) parts.push('Arkivet er ufullstendig for denne datoen. Tog uten faktiske tider vises slik de var planlagt i rutegrafen.');
   if (d.realtime_unavailable) parts.push('Sanntid utilgjengelig');
+  // Bane NOR's timetable server is down: say so, so missing or old details
+  // are not taken for the real picture.
+  if (d.plan_unavailable) parts.push('Bane NOR svarer ikke akkurat nå. Togene vises fra rutegrafen og sanntid, men noen tog kan mangle eller ha feil tider.');
+  else if (d.plan_stale_since) parts.push(`Bane NOR svarer ikke akkurat nå. Rutetabellen er sist oppdatert kl.\u00a0${localTime(new Date(d.plan_stale_since))}, så endringer etter det vises ikke.`);
   // Bane NOR har publisert nye rutegrafer som serveren ikke har tolket ennå.
   // Det dekker også grafer som mangler av samme grunn.
   if (Number(d.graphs_pending) > 0) parts.push('Bane NOR har nettopp lagt ut nye rutegrafer for denne dagen, og vi er ikke ferdige med å tolke dem. Inntil da vises togene slik de sto i forrige rutegraf, så noen tog kan ha fått nye tider, være innstilt eller være lagt til uten at det vises her ennå. For helt oppdatert informasjon kan du se på rutegrafene selv under «Velg rutegraf fra Bane NOR» lenger opp på siden.');
