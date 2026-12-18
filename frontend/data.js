@@ -20,13 +20,13 @@ const OCCURRENCE_GAP_MINUTES = 10;
 const DAILY_GRAPH_URL = 'https://www.banenor.no/for-deg-i-bransjen/togselskap/kapasitetsfordeling/daglige-rutegrafer/';
 const SPLIT_GRAPH_LINES = new Set([7,23,24,25]);
 export const DAILY_GRAPH_NAMES = {
-  1:'Lillestrøm–Charlottenberg', 2:'Kongsvinger–Elverum', 3:'Skøyen–Oslo S–Gjøvik', 4:'Myrdal–Flåm',
-  5:'Hønefoss–Bergen', 6:'Oslo S–Drammen', 7:'Skøyen–Oslo S–Eidsvoll', 8:'Eidsvoll–Dombås',
-  9:'Trondheim–Dombås', 10:'Dombås–Åndalsnes', 11:'Støren–Tynset–Hamar', 12:'Grong–Trondheim S',
-  13:'Bodø–Grong', 14:'Ofotbanen', 15:'Drammen–Neslandsvatn', 16:'Nordagutu–Kristiansand',
-  17:'Kristiansand–Stavanger', 18:'Hokksund–Hønefoss', 19:'Drammen–Larvik–Nordagutu', 20:'Arendal–Nelaug',
-  21:'Gardermobanen', 22:'Kongsberg skifteområde IV og Hønefoss skifteområde VII', 23:'Oslo S–Sarpsborg',
-  24:'Skøyen–Oslo S–Kornsjø (V.L)', 25:'Vestby–Oslo S–Høvik',
+  1:'Lillestrøm – Charlottenberg', 2:'Kongsvinger – Elverum', 3:'Skøyen – Oslo S – Gjøvik', 4:'Myrdal – Flåm',
+  5:'Hønefoss – Bergen', 6:'Oslo S – Drammen', 7:'Skøyen – Oslo S – Eidsvoll', 8:'Eidsvoll – Dombås',
+  9:'Trondheim S – Dombås', 10:'Dombås – Åndalsnes', 11:'Støren – Tynset – Hamar', 12:'Grong – Trondheim S',
+  13:'Bodø – Grong', 14:'Ofotbanen', 15:'Drammen – Neslandsvatn', 16:'Nordagutu – Kristiansand',
+  17:'Kristiansand – Stavanger', 18:'Hokksund – Hønefoss', 19:'Drammen – Larvik – Nordagutu', 20:'Arendal – Nelaug',
+  21:'Gardermobanen', 22:'Kongsberg skifteområde IV og Hønefoss skifteområde VII', 23:'Oslo S – Sarpsborg',
+  24:'Skøyen – Oslo S – Kornsjø (V.L)', 25:'Vestby – Oslo S – Høvik',
 };
 
 export function dailyGraphName(line) {
