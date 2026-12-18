@@ -3890,6 +3890,7 @@ body {
 .tips-entry-text strong {
   display: block;
   font-size: 14px;
+  font-weight: 800;
 }
 .tips-entry-text small {
   display: block;
@@ -4200,7 +4201,7 @@ body {
   justify-content: center;
   gap: 8px;
   min-height: 46px;
-  margin-top: 14px;
+  margin-top: 4px;
   padding: 0 18px;
   border-radius: 999px;
   background: var(--accent);
@@ -4227,4 +4228,9 @@ body {
 }
 :root[data-theme="dark"] .support-kofi-button {
   color: #0b1a27;
+}
+.tips-section p.support-how {
+  margin: 8px 0 0;
+  font-size: 13px;
+  text-align: center;
 }
