@@ -1530,16 +1530,60 @@ async function liveEtJourney(journeyId,item,force) {
   return null;
 }
 
+function graphRouteStop(stop, locationCode, extra={}) {
+  return {code:stop.code,name:stop.name || stop.code,planned:stop.time,expected:null,actual:null,
+    ...(stop.date?{planned_date:stop.date}:{}),
+    planned_arrival:null,expected_arrival:null,actual_arrival:null,planned_departure:null,expected_departure:null,
+    actual_departure:null,platform:'',passing:false,status:'Hentet fra rutegraf, ingen sanntidsdata',state:'planned',
+    selected:stop.code===locationCode,...extra};
+}
+
+// A graph-only train is drawn in one graph per stretch of line, and the part
+// after midnight is on the next day's graph. The worker follows it through
+// the other graphs, so the route shows where it really starts and ends.
+// Falls back to the piece at this station when that fails.
+const WHOLE_GRAPH_ROUTE_TIMEOUT_MS=15000;
+async function wholeGraphRoute(item, date, locationCode) {
+  const time=item.planned_time || item.time;
+  if(!item.train_no || !date || !/^\d{2}:\d{2}$/.test(String(time || ''))) return null;
+  try {
+    const params=new URLSearchParams({date,train:String(item.train_no),location:locationCode,time});
+    const response=await fetchWithTimeout(`/api/daily-graph-train?${params}`,{timeout:WHOLE_GRAPH_ROUTE_TIMEOUT_MS});
+    if(!response.ok) return null;
+    const data=await response.json();
+    const stops=Array.isArray(data?.route) ? data.route : [];
+    if(stops.length<=(item.graph_route || []).length) return null;
+    let names=new Map();
+    try { names=new Map((await locations()).map(location=>[location.code,location.name])); } catch {}
+    for(const stop of item.graph_route || []) if(stop.name && stop.name!==stop.code) names.set(stop.code,stop.name);
+    const crossesMidnight=stops.some(stop=>stop.date && stop.date!==date);
+    let selectedAt=-1;
+    if(locationCode) selectedAt=stops.findIndex(stop=>stop.code===locationCode && (stop.date || date)===date && stop.time===time);
+    return stops.map((stop,index)=>{
+      const shown={...stop,name:names.get(stop.code) || stop.code,date:crossesMidnight?stop.date:undefined};
+      // Where two graphs meet, the train arrives in one and leaves in the other.
+      const changes=stop.arrival && stop.arrival<stop.time && (stop.arrival_date || stop.date)===stop.date;
+      const leaves=stop.departure && stop.departure>stop.time && (stop.departure_date || stop.date)===stop.date;
+      const extra=changes?{planned_arrival:stop.arrival,planned_departure:stop.time}:
+        leaves?{planned_arrival:stop.time,planned_departure:stop.departure}:{};
+      return graphRouteStop(shown,locationCode,{...extra,selected:selectedAt>=0?index===selectedAt:stop.code===locationCode});
+    });
+  } catch { return null; }
+}
+
 export async function trainDetail({journeyId,date,locationCode,locationName='',today,item,force=false}) {
   const withGraph=detail=>mergeDetailRouteWithGraph(detail,item?.graph_route || [],locationCode);
   if(item?.graph_only) {
+    const whole=await wholeGraphRoute(item,date,locationCode);
+    const route=whole || (item.graph_route || []).map(stop=>graphRouteStop(stop,locationCode));
+    // Without a timetable the board names the ends of the piece in this
+    // graph; the whole route knows where the train really starts and ends.
+    const piece=item.graph_route || [];
+    const origin=whole && item.origin===piece[0]?.name ? whole[0].name : item.origin;
+    const destination=whole && item.destination===piece.at(-1)?.name ? whole.at(-1).name : item.destination;
     return {journey_id:item.journey_id,train_no:item.train_no,line:item.line,category:item.category || 'Ukjent',operator:item.operator || '',
-      origin:item.origin,destination:item.destination,status:'Hentet fra rutegraf, ingen sanntidsdata',current_location:'Ikke tilgjengelig',source_time:null,
-      source:item.source,source_url:item.graph_url || null,
-      route:(item.graph_route || []).map(stop=>({code:stop.code,name:stop.name,planned:stop.time,expected:null,actual:null,
-        ...(stop.date?{planned_date:stop.date}:{}),
-        planned_arrival:null,expected_arrival:null,actual_arrival:null,planned_departure:null,expected_departure:null,
-        actual_departure:null,platform:'',passing:false,status:'Hentet fra rutegraf, ingen sanntidsdata',state:'planned',selected:stop.code===locationCode}))};
+      origin,destination,status:'Hentet fra rutegraf, ingen sanntidsdata',current_location:'Ikke tilgjengelig',source_time:null,
+      source:item.source,source_url:item.graph_url || null,route};
   }
   let dataset;
   if(date===today) {

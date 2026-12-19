@@ -1410,3 +1410,42 @@ test('a train at the platform of an intermediate stop stays active until it depa
     globalThis.fetch=originalFetch;
   }
 });
+
+test('a graph-only train shows its whole route from the other graphs', async () => {
+  const originalFetch=globalThis.fetch;
+  const requested=[];
+  globalThis.fetch=async url=>{
+    url=String(url);
+    if(url==='/locations.json') return Response.json([{code:'BO',name:'Bodø'},{code:'MSJ',name:'Mosjøen'},{code:'GRG',name:'Grong'},{code:'TND',name:'Trondheim S'}]);
+    if(url.startsWith('/api/daily-graph-train?')) {
+      requested.push(Object.fromEntries(new URL(url,'https://togoversikt.no').searchParams));
+      return Response.json({date:'2026-12-20',train_no:'5798',lines:[13,12],route:[
+        {code:'BO',time:'18:36',date:'2026-12-19'},{code:'MSJ',time:'23:53',date:'2026-12-19'},
+        {code:'GRG',time:'02:37',date:'2026-12-20',arrival:'02:30',arrival_date:'2026-12-20'},
+        {code:'TND',time:'05:44',date:'2026-12-20'}]});
+    }
+    return new Response('',{status:404});
+  };
+  try {
+    const item={journey_id:'graph:2026-12-20:12:5798:02:37:1',train_no:'5798',time:'02:37',planned_time:'02:37',graph_only:true,
+      origin:'Bodø',destination:'Trondheim S',graph_route:[{code:'GRG',name:'Grong',time:'02:37'},{code:'TND',name:'Trondheim S',time:'05:44'}]};
+    const detail=await trainDetail({journeyId:item.journey_id,date:'2026-12-20',locationCode:'GRG',today:'2026-12-19',item});
+    assert.deepEqual(requested,[{date:'2026-12-20',train:'5798',location:'GRG',time:'02:37'}]);
+    assert.deepEqual(detail.route.map(stop=>stop.name),['Bodø','Mosjøen','Grong','Trondheim S']);
+    assert.equal(detail.origin,'Bodø');
+    const unnamed=await trainDetail({journeyId:item.journey_id,date:'2026-12-20',locationCode:'GRG',today:'2026-12-19',item:{...item,origin:'Grong'}});
+    assert.equal(unnamed.origin,'Bodø');
+    assert.equal(unnamed.destination,'Trondheim S');
+    assert.equal(detail.route[0].planned_date,'2026-12-19');
+    const grong=detail.route[2];
+    assert.equal(grong.selected,true);
+    assert.equal(grong.planned_arrival,'02:30');
+    assert.equal(grong.planned_departure,'02:37');
+    // Uten svar fra den nye tjenesten vises biten fra grafen på stasjonen.
+    globalThis.fetch=async url=>String(url)==='/locations.json'?Response.json([]):new Response('',{status:500});
+    const fallback=await trainDetail({journeyId:item.journey_id,date:'2026-12-20',locationCode:'GRG',today:'2026-12-19',item});
+    assert.deepEqual(fallback.route.map(stop=>stop.code),['GRG','TND']);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
