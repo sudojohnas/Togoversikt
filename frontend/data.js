@@ -1542,7 +1542,7 @@ function graphRouteStop(stop, locationCode, extra={}) {
 // after midnight is on the next day's graph. The worker follows it through
 // the other graphs, so the route shows where it really starts and ends.
 // Falls back to the piece at this station when that fails.
-const WHOLE_GRAPH_ROUTE_TIMEOUT_MS=8000;
+const WHOLE_GRAPH_ROUTE_TIMEOUT_MS=15000;
 async function wholeGraphRoute(item, date, locationCode) {
   const time=item.planned_time || item.time;
   if(!item.train_no || !date || !/^\d{2}:\d{2}$/.test(String(time || ''))) return null;

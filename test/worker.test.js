@@ -840,3 +840,45 @@ test('the whole graph route of a train is put together across graphs and midnigh
   assert.equal(earlier.route.at(-1).code,'TND');
   assert.equal((await fetchRoute(tomorrow,'GRG','12:00')).status,404);
 });
+
+test('a very long graph route is followed through every graph it passes', async () => {
+  const oslo=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'});
+  const today=oslo.format(new Date());
+  const tomorrow=oslo.format(new Date(Date.parse(`${today}T12:00:00Z`)+86400000));
+  const minute=time=>Number(time.slice(0,2))*60+Number(time.slice(3));
+  const pieces=new Map(), reads=[];
+  const add=(day,line,part,stops)=>{
+    const key=`${day}:${line}${part?`:${part}`:''}`;
+    pieces.set(key,[...(pieces.get(key) || []),{journey_id:`graph:${day}:${line}:9001:${stops[0][1]}:1`,train_no:'9001',line_number:line,
+      route:stops.map(([code,time])=>({code,time,minute:minute(time)}))}]);
+  };
+  // Bodø–Stavanger gjennom ti grafer, over midnatt, og gjennom den siste
+  // delen av graf 6, som er delt i tolv.
+  add(today,13,null,[['BO','18:00'],['MSJ','23:50']]);
+  add(tomorrow,13,null,[['EIT','00:10'],['GRG','02:30']]);
+  add(tomorrow,12,null,[['GRG','02:30'],['TND','05:40']]);
+  add(tomorrow,9,null,[['TND','05:50'],['DOM','09:00']]);
+  add(tomorrow,8,null,[['DOM','09:05'],['HMR','11:00'],['EVL','12:30']]);
+  add(tomorrow,7,'2-of-2',[['EVL','12:30'],['LLS','13:10'],['OSL','13:30']]);
+  add(tomorrow,6,'12-of-12',[['OSL','13:40'],['DRM','14:10']]);
+  add(tomorrow,19,null,[['DRM','14:15'],['HBØ','15:00'],['NGU','15:30']]);
+  add(tomorrow,16,null,[['NGU','16:00'],['NEL','18:00'],['KRS','20:00']]);
+  add(tomorrow,17,null,[['KRS','20:10'],['STV','23:30']]);
+  const store={async get(key){
+    const match=/^daily-graph:[^:]+:(\d{4}-\d{2}-\d{2}):(\d+)(?::(\d+-of-\d+))?$/.exec(key);
+    if(!match) return null;
+    reads.push(key);
+    return {date:match[1],numbers:[],possible_work_trains:pieces.get(`${match[1]}:${match[2]}${match[3]?`:${match[3]}`:''}`) || [],
+      operational_markers:[],operational_sections:[],checked_at:new Date().toISOString()};
+  }};
+  for(const [location,time] of [['TND','05:50'],['BO','18:00'],['STV','23:30']]) {
+    const date=location==='BO'?today:tomorrow;
+    const response=await worker.fetch(new Request(
+      `https://togoversikt.no/api/daily-graph-train?date=${date}&train=9001&location=${location}&time=${time}`),{ROUTE_GRAPHS:store},{});
+    assert.equal(response.status,200,location);
+    const data=await response.json();
+    assert.deepEqual(data.route.map(stop=>stop.code),
+      ['BO','MSJ','EIT','GRG','TND','DOM','HMR','EVL','LLS','OSL','DRM','HBØ','NGU','NEL','KRS','STV'],location);
+    assert.deepEqual(data.lines,[13,12,9,8,7,6,19,16,17],location);
+  }
+});

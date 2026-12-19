@@ -917,7 +917,9 @@ async function dailyGraphMatches(request, ctx, store) {
 // piece at the selected station, this follows the train into the graphs that
 // meet it at either end, and across midnight on the same graph, as long as
 // the times run on.
-const GRAPH_TRAIN_MAX_PARTS=40, GRAPH_TRAIN_MAX_STEPS=8;
+// Every graph part of a day is 41 parts, so the limits only stop a runaway
+// lookup: a train through every graph over several days still fits.
+const GRAPH_TRAIN_MAX_PARTS=250, GRAPH_TRAIN_MAX_STEPS=60;
 const GRAPH_TRAIN_SAME_STATION_GAP=120, GRAPH_TRAIN_MIDNIGHT_GAP=60, GRAPH_TRAIN_TOLERANCE=5;
 
 export async function dailyGraphTrain(request, store) {
