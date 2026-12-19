@@ -712,8 +712,21 @@ async function getTrainsEt(trainNumbers=[], force=false) {
   try { return await entry.promise; }
   catch(error) { if(trainsEtCache.get(key)===entry) trainsEtCache.delete(key); throw error; }
 }
+// Many train numbers make an address too long for Cloudflare (414), so they
+// are asked for in parts.
+const PLAN_TRAIN_NUMBERS_PER_REQUEST=150;
 async function getPlan(date, locationCode, force=false, trainNumbers=[], fullJourney=false, timeout=50000) {
   const requested=[...new Set(trainNumbers.map(String).filter(value=>/^\d{1,6}$/.test(value)))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  if(requested.length>PLAN_TRAIN_NUMBERS_PER_REQUEST) {
+    const parts=[];
+    for(let index=0;index<requested.length;index+=PLAN_TRAIN_NUMBERS_PER_REQUEST) parts.push(requested.slice(index,index+PLAN_TRAIN_NUMBERS_PER_REQUEST));
+    // The first part warms the server's copy of the timetable; the rest then
+    // need not each download it from Bane NOR.
+    const first=await getPlan(date,locationCode,force,parts[0],fullJourney,timeout);
+    const answers=[first,...await Promise.all(parts.slice(1).map(part=>getPlan(date,locationCode,force,part,fullJourney,timeout)))];
+    const journeys=[...new Map(answers.flatMap(answer=>answer.journeys).map(journey=>[journey.journey_id,journey])).values()];
+    return {journeys,source_time:answers[0].source_time,stale_since:answers.map(answer=>answer.stale_since).find(Boolean) || null};
+  }
   const key=`${date}|${locationCode}|${requested.join(',')}|${fullJourney?'full':'compact'}`;
   const cached=planCache.get(key); if(!force && cached && Date.now()-cached.ts<600000) return cached.data || cached.promise;
   const p=new URLSearchParams({'ValidityPeriod.StartTime':zonedIso(addDays(date,-1),'16:00'),'ValidityPeriod.EndTime':zonedIso(addDays(date,1),'00:00')});
