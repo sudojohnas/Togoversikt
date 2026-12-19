@@ -797,3 +797,46 @@ test('/api/pt does not mark Bane NOR as down for an empty answer', async () => {
     globalThis.fetch=originalFetch; globalThis.caches=originalCaches;
   }
 });
+
+test('the whole graph route of a train is put together across graphs and midnight', async () => {
+  const oslo=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'});
+  const today=oslo.format(new Date());
+  const tomorrow=oslo.format(new Date(Date.parse(`${today}T12:00:00Z`)+86400000));
+  const minute=time=>Number(time.slice(0,2))*60+Number(time.slice(3));
+  const piece=(day,line,stops)=>({journey_id:`graph:${day}:${line}:5798:${stops[0][1]}:1`,train_no:'5798',line_number:line,
+    origin_code:stops[0][0],destination_code:stops.at(-1)[0],work_hint:false,
+    route:stops.map(([code,time])=>({code,time,minute:minute(time)}))});
+  // Tog 5798 Bodø–Trondheim S som rutegrafene tegner det: Bodø–Mosjøen før
+  // midnatt og Eiteråga–Grong etter midnatt i graf 13, Grong–Trondheim S i graf 12.
+  const evening=[['BO','18:36'],['FAU','19:53'],['MO','22:41'],['MSJ','23:53']];
+  const night=[['EIT','00:12'],['MAJ','01:12'],['HAR','02:24'],['GRG','02:38']];
+  const south=[['GRG','02:37'],['STK','03:53'],['STJ','05:16'],['TND','05:44']];
+  const parts={
+    [`${today}:13`]:[piece(today,13,night),piece(today,13,evening)],
+    [`${today}:12`]:[piece(today,12,south)],
+    [`${tomorrow}:13`]:[piece(tomorrow,13,night),{...piece(tomorrow,13,[['BO','09:00'],['FAU','10:10']]),train_no:'1'}],
+    [`${tomorrow}:12`]:[piece(tomorrow,12,south)],
+  };
+  const store={async get(key){
+    const match=/^daily-graph:[^:]+:(\d{4}-\d{2}-\d{2}):(\d+)$/.exec(key);
+    if(!match) return null;
+    return {date:match[1],numbers:[],possible_work_trains:parts[`${match[1]}:${match[2]}`] || [],
+      operational_markers:[],operational_sections:[],checked_at:new Date().toISOString()};
+  }};
+  const fetchRoute=async(date,location,time)=>worker.fetch(new Request(
+    `https://togoversikt.no/api/daily-graph-train?date=${date}&train=5798&location=${location}&time=${time}`),{ROUTE_GRAPHS:store},{});
+  const response=await fetchRoute(tomorrow,'GRG','02:37');
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.deepEqual(data.route.map(stop=>stop.code),['BO','FAU','MO','MSJ','EIT','MAJ','HAR','GRG','STK','STJ','TND']);
+  assert.deepEqual(data.route.map(stop=>stop.date),[today,today,today,today,tomorrow,tomorrow,tomorrow,tomorrow,tomorrow,tomorrow,tomorrow]);
+  const grong=data.route.find(stop=>stop.code==='GRG');
+  assert.equal(grong.time,'02:37');
+  assert.equal(grong.arrival,'02:38');
+  assert.deepEqual(data.lines,[13,12]);
+  // Samme tognummer natt til i dag hører til gårsdagens tog, og kobles ikke på.
+  const earlier=await (await fetchRoute(today,'STK','03:53')).json();
+  assert.equal(earlier.route[0].code,'EIT');
+  assert.equal(earlier.route.at(-1).code,'TND');
+  assert.equal((await fetchRoute(tomorrow,'GRG','12:00')).status,404);
+});

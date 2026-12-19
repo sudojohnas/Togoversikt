@@ -88,7 +88,7 @@ async function notifyNtfy(env, title, message, dedupeKey='generic', dedupeSecond
 async function enforceRateLimit(request, env) {
   if(!env?.EXPENSIVE_RATE_LIMITER) return null;
   const url=new URL(request.url);
-  if(!['/api/daily-graphs','/api/pt'].includes(url.pathname)) return null;
+  if(!['/api/daily-graphs','/api/daily-graph-train','/api/pt'].includes(url.pathname)) return null;
   const actor=request.headers.get('CF-Connecting-IP') || 'anonymous';
   const {success}=await env.EXPENSIVE_RATE_LIMITER.limit({key:`${actor}:${url.pathname}`});
   return success?null:Response.json({detail:'For mange forespørsler. Prøv igjen om litt.'},{status:429,headers:{'Retry-After':'60'}});
@@ -911,6 +911,117 @@ async function dailyGraphMatches(request, ctx, store) {
   });
 }
 
+// The whole route of one train in the daily graphs. A train is drawn in one
+// graph per stretch of line, and the part after midnight is on the next
+// day's graph, so one graph only shows a piece of it. Starting from the
+// piece at the selected station, this follows the train into the graphs that
+// meet it at either end, and across midnight on the same graph, as long as
+// the times run on.
+const GRAPH_TRAIN_MAX_PARTS=40, GRAPH_TRAIN_MAX_STEPS=8;
+const GRAPH_TRAIN_SAME_STATION_GAP=120, GRAPH_TRAIN_MIDNIGHT_GAP=60, GRAPH_TRAIN_TOLERANCE=5;
+
+export async function dailyGraphTrain(request, store) {
+  const url=new URL(request.url), date=url.searchParams.get('date') || '';
+  if(!dateWithinQueryWindow(date)) return Response.json({detail:'Datoen må være gyldig og innenfor 31 dager'},{status:400});
+  const trainNo=String(url.searchParams.get('train') || '').trim();
+  if(!/^\d{1,6}$/.test(trainNo)) return Response.json({detail:'Ugyldig tognummer'},{status:400});
+  const locationCode=String(url.searchParams.get('location') || '').toUpperCase();
+  if(!validLocationCode(locationCode)) return Response.json({detail:'Ugyldig stedskode'},{status:400});
+  const time=String(url.searchParams.get('time') || '');
+  if(!/^\d{2}:\d{2}$/.test(time)) return Response.json({detail:'Ugyldig klokkeslett'},{status:400});
+  const [hours,minutes]=time.split(':').map(Number), wanted=hours*60+minutes;
+  const dayStart=day=>Math.round((Date.parse(`${day}T12:00:00Z`)-Date.parse(`${date}T12:00:00Z`))/86400000)*1440;
+  const loaded=new Map();
+  let partsRead=0;
+  const piecesOn=async(day,line)=>{
+    const key=`${day}:${line}`;
+    if(loaded.has(key)) return loaded.get(key);
+    const parts=graphParts(line);
+    let pieces=[];
+    if(dateWithinQueryWindow(day) && partsRead+parts<=GRAPH_TRAIN_MAX_PARTS) {
+      partsRead+=parts;
+      const results=await Promise.all(Array.from({length:parts},(_,index)=>cachedDailyGraphLine(day,line,store,index+1,parts)));
+      const byId=new Map();
+      for(const train of results.filter(Boolean).flatMap(result=>result.possible_work_trains || [])) {
+        if(String(train.train_no)!==trainNo || !train.route?.length) continue;
+        const id=train.journey_id || `${line}:${train.route[0].time}`;
+        if(!byId.has(id) || train.route.length>byId.get(id).route.length) byId.set(id,train);
+      }
+      pieces=[...byId.values()].map(train=>({id:`${day}:${train.journey_id}`,line:Number(train.line_number || line),date:day,
+        route:train.route.map(stop=>({code:stop.code,time:stop.time,date:day,at:dayStart(day)+Number(stop.minute),
+          ...(stop.cancelled?{cancelled:true}:{})}))}));
+    }
+    loaded.set(key,pieces);
+    return pieces;
+  };
+  const linesAt=code=>STATION_GRAPH_LINES[code] || [];
+  const candidates=async(day,lines)=>(await Promise.all([...new Set(lines)].map(line=>piecesOn(day,line)))).flat();
+
+  const start=(await candidates(date,linesAt(locationCode)))
+    .map(piece=>({piece,stop:piece.route.find(stop=>stop.code===locationCode && Math.abs(stop.at-wanted)<=GRAPH_TRAIN_TOLERANCE)}))
+    .filter(match=>match.stop)
+    .sort((a,b)=>b.piece.route.length-a.piece.route.length)[0];
+  if(!start) return Response.json({detail:'Fant ikke toget i rutegrafen'},{status:404});
+  const used=new Set([start.piece.id]);
+  let route=start.piece.route.slice(), lines=[start.piece.line];
+  let firstLine=start.piece.line, lastLine=start.piece.line;
+  const dayOf=at=>addDateDays(date,Math.floor(at/1440));
+
+  for(let step=0;step<GRAPH_TRAIN_MAX_STEPS;step++) {
+    const head=route[0], headDay=dayOf(head.at);
+    const pool=await candidates(headDay,linesAt(head.code));
+    if(head.at-dayStart(headDay)<GRAPH_TRAIN_MIDNIGHT_GAP*3) pool.push(...await piecesOn(addDateDays(headDay,-1),firstLine));
+    let best=null;
+    for(const piece of pool) {
+      if(used.has(piece.id)) continue;
+      const index=piece.route.findIndex((stop,i)=>i>0 && stop.code===head.code &&
+        stop.at<=head.at+GRAPH_TRAIN_TOLERANCE && head.at-stop.at<=GRAPH_TRAIN_SAME_STATION_GAP);
+      if(index>0) {
+        const gap=Math.abs(head.at-piece.route[index].at);
+        if(!best || gap<best.gap) best={piece,before:piece.route.slice(0,index),join:piece.route[index],gap};
+        continue;
+      }
+      const last=piece.route.at(-1), gap=head.at-last.at;
+      if(piece.line===firstLine && piece.date!==headDay && gap>=0 && gap<=GRAPH_TRAIN_MIDNIGHT_GAP &&
+        (!best || gap<best.gap)) best={piece,before:piece.route,join:null,gap};
+    }
+    if(!best) break;
+    used.add(best.piece.id);
+    if(best.join) route[0]={...route[0],arrival:best.join.time,arrival_date:best.join.date,arrival_at:best.join.at};
+    route=[...best.before,...route];
+    firstLine=best.piece.line;
+    lines.unshift(best.piece.line);
+  }
+  for(let step=0;step<GRAPH_TRAIN_MAX_STEPS;step++) {
+    const tail=route.at(-1), tailDay=dayOf(tail.at);
+    const pool=await candidates(tailDay,linesAt(tail.code));
+    if(dayStart(tailDay)+1440-tail.at<GRAPH_TRAIN_MIDNIGHT_GAP*3) pool.push(...await piecesOn(addDateDays(tailDay,1),lastLine));
+    let best=null;
+    for(const piece of pool) {
+      if(used.has(piece.id)) continue;
+      const index=piece.route.findIndex((stop,i)=>i<piece.route.length-1 && stop.code===tail.code &&
+        stop.at>=tail.at-GRAPH_TRAIN_TOLERANCE && stop.at-tail.at<=GRAPH_TRAIN_SAME_STATION_GAP);
+      if(index>=0) {
+        const gap=Math.abs(piece.route[index].at-tail.at);
+        if(!best || gap<best.gap) best={piece,after:piece.route.slice(index+1),join:piece.route[index],gap};
+        continue;
+      }
+      const first=piece.route[0], gap=first.at-tail.at;
+      if(piece.line===lastLine && piece.date!==tailDay && gap>=0 && gap<=GRAPH_TRAIN_MIDNIGHT_GAP &&
+        (!best || gap<best.gap)) best={piece,after:piece.route,join:null,gap};
+    }
+    if(!best) break;
+    used.add(best.piece.id);
+    if(best.join) route[route.length-1]={...tail,departure:best.join.time,departure_date:best.join.date,departure_at:best.join.at};
+    route=[...route,...best.after];
+    lastLine=best.piece.line;
+    lines.push(best.piece.line);
+  }
+  return Response.json({date,train_no:trainNo,lines:[...new Set(lines)],
+    route:route.map(({at,arrival_at,departure_at,...stop})=>stop)},
+    {headers:{'Cache-Control':'public, max-age=300'}});
+}
+
 function dailyGraphLines(request) {
   const url=new URL(request.url);
   const locationCode=String(url.searchParams.get('location') || '').toUpperCase();
@@ -987,6 +1098,7 @@ export default {
       else if (url.pathname === '/api/daily-graphs') response=await dailyGraphMatches(request,ctx,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graphs-bundle') response=await dailyGraphBundle(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graph-lines') response=dailyGraphLines(request);
+      else if (url.pathname === '/api/daily-graph-train') response=await dailyGraphTrain(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/nearest') response=await proxyNearest(request);
       else if (url.pathname === '/health') {
         let cron=null;
