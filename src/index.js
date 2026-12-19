@@ -205,7 +205,9 @@ async function proxyProductionTimetable(request, ctx, store) {
     });
   } catch(error) { failure=error; }
   const xml=response ? await response.text() : '';
-  if(!knownDown && cache && !(response?.ok && xml.includes('<DatedVehicleJourney>'))) {
+  // Only a real failure marks Bane NOR as down; an empty answer can be right
+  // for a date Bane NOR has not published yet.
+  if(!knownDown && cache && (failure || !response?.ok)) {
     const marked=cache.put(downKey,new Response('1',{headers:{'Cache-Control':'public, max-age=120'}})).catch(()=>{});
     if(ctx?.waitUntil) ctx.waitUntil(marked); else await marked;
   }
@@ -221,6 +223,13 @@ async function proxyProductionTimetable(request, ctx, store) {
   const stale=snapshot ? await snapshot.read() : null;
   if(stale) return fromSnapshot(stale,true);
   if(failure) throw failure;
+  if(response.ok) {
+    const result=new Response(filterProductionTimetableXml(xml,locationCode,trainNumbers,!fullJourney),{
+      status:200,headers:upstreamHeaders(response,'public, max-age=600','Bane NOR SIRI PT','application/xml; charset=utf-8')
+    });
+    await store600(result);
+    return result;
+  }
   return new Response(xml,{status:response.status,
     headers:upstreamHeaders(response,'no-store','Bane NOR SIRI PT','application/xml; charset=utf-8')});
 }
@@ -285,6 +294,7 @@ async function proxyEstimatedTimetable(request, ctx) {
   if(cache && response.ok) {
     const stored=cache.put(request,result.clone());
     if(ctx?.waitUntil) ctx.waitUntil(stored); else await stored;
+    await rememberForFallback(request,ctx,result);
   }
   return result;
 }
@@ -501,20 +511,23 @@ function staleCacheKey(request) {
   return new Request(url.toString(),{method:'GET'});
 }
 
+// Called only right after a fresh answer from Bane NOR, not for answers
+// already served from the cache, so the copy is not rewritten on every hit.
+function rememberForFallback(request, ctx, response) {
+  const cache=typeof caches!=='undefined' ? caches.default : null;
+  if(!cache || !response.ok) return;
+  const copy=response.clone(), headers=new Headers(copy.headers);
+  headers.set('Cache-Control',`public, max-age=${STALE_FALLBACK_SECONDS}`);
+  headers.set('X-Togoversikt-Fetched',new Date().toISOString());
+  const stored=cache.put(staleCacheKey(request),new Response(copy.body,{status:200,headers})).catch(()=>{});
+  if(ctx?.waitUntil) ctx.waitUntil(stored); else return stored;
+}
+
 async function withStaleFallback(request, ctx, produce) {
   const cache=typeof caches!=='undefined' ? caches.default : null;
   let response, failure;
   try { response=await produce(); } catch(error) { failure=error; }
-  if(response && response.status<500) {
-    if(cache && response.ok && !response.headers.get('X-Togoversikt-Stale')) {
-      const copy=response.clone(), headers=new Headers(copy.headers);
-      headers.set('Cache-Control',`public, max-age=${STALE_FALLBACK_SECONDS}`);
-      headers.set('X-Togoversikt-Fetched',new Date().toISOString());
-      const stored=cache.put(staleCacheKey(request),new Response(copy.body,{status:200,headers}));
-      if(ctx?.waitUntil) ctx.waitUntil(stored.catch(()=>{})); else await stored.catch(()=>{});
-    }
-    return response;
-  }
+  if(response && response.status<500) return response;
   const stale=cache ? await cache.match(staleCacheKey(request)).catch(()=>null) : null;
   if(stale) {
     const headers=new Headers(stale.headers);
@@ -962,12 +975,12 @@ export default {
       if (url.pathname === '/api/sm') {
         const validationError=validateStopMonitoring(request);
         response=validationError?Response.json({detail:validationError},{status:400}):
-          await withStaleFallback(request,ctx,()=>proxyXml(request, `${SIRI}/sm/stop-monitoring.xml`, [
+          await proxyXml(request, `${SIRI}/sm/stop-monitoring.xml`, [
             'MonitoringRef', 'StartTime', 'PreviewInterval', 'MaximumStopVisits',
             'OperatorRef', 'DestinationRef',
-          ], 30));
+          ], 30);
       } else if (url.pathname === '/api/et') response=await withStaleFallback(request,ctx,()=>proxyEstimatedTimetable(request,ctx));
-      else if (url.pathname === '/api/pt') response=await withStaleFallback(request,ctx,()=>proxyProductionTimetable(request,ctx,env.ROUTE_GRAPHS));
+      else if (url.pathname === '/api/pt') response=await proxyProductionTimetable(request,ctx,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/togkart') response=await proxyTogkart(request);
       else if (url.pathname === '/api/togkart-archive') response=await togkartArchive(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/archive-days') response=await archiveDays(env.ROUTE_GRAPHS,ctx);

@@ -779,3 +779,21 @@ test('/api/pt leaves Bane NOR alone for a while after it failed', async () => {
     globalThis.fetch=originalFetch; globalThis.caches=originalCaches;
   }
 });
+
+test('/api/pt does not mark Bane NOR as down for an empty answer', async () => {
+  const originalFetch=globalThis.fetch, originalCaches=globalThis.caches;
+  const stored=new Map();
+  globalThis.caches={default:{
+    async match(request){ const hit=stored.get(request.url); return hit ? hit.clone() : undefined; },
+    async put(request,response){ stored.set(request.url,response.clone()); },
+  }};
+  globalThis.fetch=async ()=>new Response('<Siri><ServiceDelivery><ProductionTimetableDelivery></ProductionTimetableDelivery></ServiceDelivery></Siri>',{status:200});
+  try {
+    const params=new URLSearchParams({'ValidityPeriod.StartTime':'2027-01-09T16:00:00+01:00','ValidityPeriod.EndTime':'2027-01-11T00:00:00+01:00',StopPointRef:'OSL'});
+    const response=await worker.fetch(new Request(`https://togoversikt.no/api/pt?${params}`),{ROUTE_GRAPHS:memoryKv()},{});
+    assert.equal(response.status,200);
+    assert.equal(stored.has('https://togoversikt.no/__bane-nor-pt-down'),false);
+  } finally {
+    globalThis.fetch=originalFetch; globalThis.caches=originalCaches;
+  }
+});

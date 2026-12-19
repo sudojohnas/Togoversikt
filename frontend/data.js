@@ -712,8 +712,21 @@ async function getTrainsEt(trainNumbers=[], force=false) {
   try { return await entry.promise; }
   catch(error) { if(trainsEtCache.get(key)===entry) trainsEtCache.delete(key); throw error; }
 }
+// Many train numbers make an address too long for Cloudflare (414), so they
+// are asked for in parts.
+const PLAN_TRAIN_NUMBERS_PER_REQUEST=150;
 async function getPlan(date, locationCode, force=false, trainNumbers=[], fullJourney=false, timeout=50000) {
   const requested=[...new Set(trainNumbers.map(String).filter(value=>/^\d{1,6}$/.test(value)))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  if(requested.length>PLAN_TRAIN_NUMBERS_PER_REQUEST) {
+    const parts=[];
+    for(let index=0;index<requested.length;index+=PLAN_TRAIN_NUMBERS_PER_REQUEST) parts.push(requested.slice(index,index+PLAN_TRAIN_NUMBERS_PER_REQUEST));
+    // The first part warms the server's copy of the timetable; the rest then
+    // need not each download it from Bane NOR.
+    const first=await getPlan(date,locationCode,force,parts[0],fullJourney,timeout);
+    const answers=[first,...await Promise.all(parts.slice(1).map(part=>getPlan(date,locationCode,force,part,fullJourney,timeout)))];
+    const journeys=[...new Map(answers.flatMap(answer=>answer.journeys).map(journey=>[journey.journey_id,journey])).values()];
+    return {journeys,source_time:answers[0].source_time,stale_since:answers.map(answer=>answer.stale_since).find(Boolean) || null};
+  }
   const key=`${date}|${locationCode}|${requested.join(',')}|${fullJourney?'full':'compact'}`;
   const cached=planCache.get(key); if(!force && cached && Date.now()-cached.ts<600000) return cached.data || cached.promise;
   const p=new URLSearchParams({'ValidityPeriod.StartTime':zonedIso(addDays(date,-1),'16:00'),'ValidityPeriod.EndTime':zonedIso(addDays(date,1),'00:00')});
@@ -1031,6 +1044,9 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
   if(missingNumbers.length && (date===today || date===addDays(today,1))) {
     try { cancelledNumbers=cancelledTrainNumbersForDate((await getTrainsEt(missingNumbers)).journeys,missingNumbers,date); } catch {}
   }
+  // A train number that runs between stations in any graph is not a local move.
+  const multiPointNumbers=new Set(possibleWorkTrains.filter(train=>new Set((train.route || []).map(stop=>stop.code)).size>1)
+    .map(train=>String(train.train_no)));
   const graphOnly=possibleWorkTrains.filter(train=>!siriCallNumbers.has(String(train.train_no)) &&
     (train.cancelled_hint || !cancelledNumbers.has(String(train.train_no)))).flatMap(train=>{
     const locationStops=graphStopsAt(train,locationCode);
@@ -1040,12 +1056,17 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
     const route=(train.route || []).map(item=>({code:item.code,name:names.get(item.code) || item.code,time:item.time,
       ...(item.date?{date:item.date}:{})}));
     const singlePoint=route.length===1;
+    // A work train drawn as a short line at one station only, such as a
+    // shunting move, starts and ends there. Other single points stay unknown:
+    // they can be trains that continue in a graph not shown here.
+    const localMove=singlePoint && train.work_hint && !multiPointNumbers.has(String(train.train_no));
+    const localName=localMove ? route[0].name : null;
     return [{journey_id:train.journey_id,train_no:String(train.train_no),line:metadata?.line || `Graf ${train.line_number}`,
       category:metadata?.category && metadata.category!=='Ukjent'?metadata.category:train.work_hint?'Bane NOR-bestilt':'Ukjent',
       operator:metadata?.operator && metadata.operator!=='Ukjent'?metadata.operator:'',
       operator_code:metadata?.operator_code || '',
-      origin:metadata?.origin || (singlePoint?'Ikke oppgitt':names.get(train.origin_code) || train.origin_code),
-      destination:metadata?.destination || (singlePoint?'Ikke oppgitt':names.get(train.destination_code) || train.destination_code),
+      origin:metadata?.origin || localName || (singlePoint?'Ikke oppgitt':names.get(train.origin_code) || train.origin_code),
+      destination:metadata?.destination || localName || (singlePoint?'Ikke oppgitt':names.get(train.destination_code) || train.destination_code),
       direction_ref:metadata?.direction_ref || (singlePoint?'':train.destination_code || ''),time:stop.time,
       planned_time:stop.time,expected_time:null,actual_time:null,platform:'',passing:false,status:'Hentet fra rutegraf, ingen sanntidsdata',
       current_location:null,current_location_code:null,source:metadata?'Bane NOR SIRI PT + rutegraf':'Bane NOR rutegraf (tolket)',event_type:eventType,
