@@ -570,6 +570,34 @@ test('enriches a graph-only passing train with complete SIRI PT metadata', async
   }
 });
 
+test('shows a work train drawn at one station only as starting and ending there', async () => {
+  const originalFetch=globalThis.fetch;
+  const emptyPt='<Siri><ServiceDelivery><ProductionTimetableDelivery><DatedTimetableVersionFrame></DatedTimetableVersionFrame></ProductionTimetableDelivery></ServiceDelivery></Siri>';
+  const graph={date:'2099-01-03',trains:[],graphs_loaded:1,graphs_expected:1,checked_at:'2099-01-03T01:50:00+01:00',possible_work_trains:[
+    {journey_id:'graph:2099-01-03:7:54297:02:34:2',train_no:'54297',line_number:7,origin_code:'OSL',destination_code:'OSL',work_hint:true,
+      route:[{code:'OSL',time:'02:34',minute:154}]},
+    {journey_id:'graph:2099-01-03:6:1007:08:01:1',train_no:'1007',line_number:6,origin_code:'OSL',destination_code:'OSL',work_hint:false,
+      route:[{code:'OSL',time:'08:01',minute:481}]},
+  ]};
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    if(path.startsWith('/api/pt')) return new Response(emptyPt,{status:200});
+    if(path.startsWith('/api/daily-graph-lines')) return Response.json({location:'OSL',lines:[6,7]});
+    if(path.startsWith('/api/daily-graphs')) return Response.json(graph);
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const result=await queryTrains({locationCode:'OSL',location:'Oslo S',date:'2099-01-03',today:'2099-01-01',fromTime:'00:00',toTime:'23:59'});
+    const work=result.items.find(item=>item.train_no==='54297'), passenger=result.items.find(item=>item.train_no==='1007');
+    assert.equal(work.origin,'Oslo S');
+    assert.equal(work.destination,'Oslo S');
+    assert.equal(passenger.origin,'Ikke oppgitt');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test('shows an overnight work train on the selected next day with its full interval', async () => {
   const originalFetch=globalThis.fetch;
   const emptyPt='<Siri><ServiceDelivery><ProductionTimetableDelivery><DatedTimetableVersionFrame></DatedTimetableVersionFrame></ProductionTimetableDelivery></ServiceDelivery></Siri>';
