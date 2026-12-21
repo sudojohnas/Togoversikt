@@ -5075,7 +5075,6 @@ body {
   --rt-dot-ahead: #a7b1ba;
   --rt-bg: #fff;
   --rt-mute: #6b7782;
-  --rt-sep: #edf0f3;
   display: grid;
   grid-template-columns: 12px minmax(0, 1fr) 72px 72px 30px;
 }
@@ -5084,7 +5083,6 @@ body {
   --rt-dot-ahead: #6b7f92;
   --rt-bg: #0c2031;
   --rt-mute: #94a7b8;
-  --rt-sep: #172f45;
 }
 .rt-h {
   padding-bottom: 6px;
@@ -5134,13 +5132,6 @@ body {
   padding: 5px 0;
   border-bottom: 1px solid var(--line);
 }
-/* Faint lines between the columns. */
-.rt-h:nth-child(n + 3),
-.rt-t,
-.rt-track,
-.rt-cancelled {
-  border-left: 1px solid var(--rt-sep);
-}
 .rt-name strong {
   display: block;
   font-size: 14px;
@@ -5166,7 +5157,7 @@ body {
   font-size: 11px;
   line-height: 12px;
   font-weight: 500;
-  text-decoration-thickness: 1.5px;
+  text-decoration-thickness: 1px;
 }
 .rt-t .rt-exp {
   font-weight: 600;
@@ -5216,7 +5207,9 @@ body {
 .rt-t .rt-delay {
   position: absolute;
   left: 100%;
-  bottom: 1px;
+  top: 50%;
+  transform: translateY(-50%);
+  line-height: 1;
   margin-left: 2px;
   font-size: 10.5px;
   font-weight: 750;
@@ -5234,6 +5227,7 @@ body {
   color: var(--rt-mute);
   font-size: 13px;
   font-weight: 700;
+  line-height: 17px;
 }
 /* Points without real-time data: a lower row, small grey text, a hollow dot. */
 .rt-row.route-planned-only .rt-c {
