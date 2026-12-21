@@ -96,14 +96,26 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   const [arrival, departure] = await times('823');
   assert.match(arrival, /12:23\s+Planlagt 12:18/);
   assert.match(departure, /12:25\s+Planlagt 12:20/);
-  // «Planlagt 12:20» står på én linje, også i de smalere kolonnene på en mindre skjerm.
+  // «Planlagt 12:20» holder seg i sin kolonne, uansett skjerm og skrift. Med Inter,
+  // Arial og telefonenes egne skrifter står den på én linje.
+  const fits = () => page.evaluate(() => [...document.querySelectorAll('#rows td.time-cell small')]
+    .every(small => small.scrollWidth <= small.clientWidth));
   const oneLine = () => page.evaluate(() => [...document.querySelectorAll('#rows td.time-cell small')]
-    .every(small => small.getBoundingClientRect().height < 1.6 * parseFloat(getComputedStyle(small).fontSize) && small.scrollWidth <= small.clientWidth));
-  assert.ok(await oneLine(), 'planlagt tid brekker på 1280 px');
-  await page.setViewportSize({width: 800, height: 700});
-  assert.ok(await oneLine(), 'planlagt tid brekker på 800 px');
-  await page.setViewportSize({width: 844, height: 390});
-  assert.ok(await oneLine(), 'planlagt tid brekker på en telefon som ligger');
+    .every(small => small.getBoundingClientRect().height < 1.6 * parseFloat(getComputedStyle(small).fontSize)));
+  for (const viewport of [{width: 1280, height: 800}, {width: 800, height: 700}, {width: 844, height: 390}]) {
+    await page.setViewportSize(viewport);
+    assert.ok(await fits(), `planlagt tid går ut av kolonnen på ${viewport.width} px`);
+    // Bare der Liberation Sans eller Arial finnes: da er bredden forskjellig fra monospace.
+    const arialLike = await page.evaluate(() => ['"Liberation Sans"', 'Arial'].some(family => {
+      const width = font => { const span = document.createElement('span'); span.style.font = `600 20px ${font}`; span.textContent = 'Planlagt 12:14'; document.body.append(span); const w = span.getBoundingClientRect().width; span.remove(); return w; };
+      return width(`${family}, monospace`) !== width('monospace');
+    }));
+    if (arialLike) {
+      await page.evaluate(() => document.querySelectorAll('#rows td.time-cell small').forEach(small => { small.style.fontFamily = '"Liberation Sans", Arial, sans-serif'; }));
+      assert.ok(await oneLine(), `planlagt tid brekker med Arial-bredde på ${viewport.width} px`);
+      await page.evaluate(() => document.querySelectorAll('#rows td.time-cell small').forEach(small => { small.style.fontFamily = ''; }));
+    }
+  }
   await page.setViewportSize({width: 1280, height: 800});
   assert.doesNotMatch((await times('2150')).join(' '), /Planlagt/);
   assert.equal((await page.locator('#rows .train-row', {hasText: '823'}).locator('.status-cell').innerText()).trim(), '+5 min');

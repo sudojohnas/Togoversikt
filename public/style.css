@@ -3259,7 +3259,9 @@ th {
     padding: 0 16px;
   }
   /* Klokkeslettene trenger lite plass; resten går til rutene. */
-  /* Wide enough for «Planlagt 12:14» under a delayed time on one line. */
+  /* Wide enough for «Planlagt 12:14» under a delayed time on one line in
+     Inter, Arial and the phones' own fonts. A wider font (DejaVu on Linux)
+     breaks it onto two lines rather than run into the next column. */
   #table-panel th.col-time {
     width: 108px;
   }
@@ -3269,7 +3271,7 @@ th {
     padding-right: 12px;
   }
   #rows .train-row > td.time-cell small {
-    white-space: nowrap;
+    white-space: normal;
   }
   #table-panel th.col-status {
     width: 15%;
