@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { archiveDayCount, oldestArchiveDate, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { archiveDayCount, oldestArchiveDate, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -1377,6 +1377,51 @@ function stubSmBoard(locationCode,visits) {
     throw new Error(`Uventet kall: ${path}`);
   };
 }
+
+// Two type 75 sets as Bane NOR's Stop Monitoring reported train 1003 at Oslo S on 21 December 2026
+// (cut to the wagons that matter here).
+const wagon=(id,type,number,services=[],state='OPEN')=>`<tf:Wagon id="${id}" type="${type}" length="20.8" state="${state}" commercialNumber="${number}">`
+  +(services.length?`<tf:Passenger>${services.map(category=>`<tf:Service category="${category}"/>`).join('')}</tf:Passenger>`:'')+'</tf:Wagon>';
+const formation1003='<Extensions><SiriExtensionsContainer><tf:TrainFormation xmlns:tf="http://www.funkwerk-itk.com/Siri/TrainFormationExport" direction="FROM" stopPoint="218"><tf:Vehicle>'
+  +`<tf:TrainPart type="MAIN">${wagon('75142','BMA75',1)}${wagon('75342','BCMU75',3,['conductor','wheelchair'])}${wagon('75542','BMB75',5)}</tf:TrainPart>`
+  +`<tf:TrainPart type="MAIN">${wagon('75182','BMA75',6)}${wagon('75382','BCMU75',8,['wheelchair'],'CLOSED')}${wagon('75582','BMB75',10)}</tf:TrainPart>`
+  +'</tf:Vehicle></tf:TrainFormation></SiriExtensionsContainer></Extensions>';
+
+test('reads the wagons, sets and services of a train formation', () => {
+  const formation=parseTrainFormation(formation1003);
+  assert.deepEqual(formation.parts.map(part=>part.set),['75-42','75-82']);
+  assert.deepEqual(formation.parts[0].cars.map(car=>car.number),['1','3','5']);
+  assert.deepEqual(formation.parts[0].cars[1].services,['conductor','wheelchair']);
+  assert.equal(formation.parts[1].cars[1].closed,true);
+  assert.equal(formationSummary(formation),'Type 75 · 2 sett · 6 vogner');
+  assert.equal(parseTrainFormation('<MonitoredCall></MonitoredCall>'),null);
+});
+
+test('an engine-hauled train has no sets, only an engine and wagons', () => {
+  const formation=parseTrainFormation('<tf:TrainFormation xmlns:tf="x"><tf:Vehicle><tf:TrainPart type="MAIN"><tf:Engine id="2256" type="EL 18" length="18.5" state="CLOSED"/></tf:TrainPart>'
+    +`<tf:TrainPart type="MAIN">${wagon('7012','B7',1)}${wagon('7044','B7',2)}</tf:TrainPart><tf:TrainPart type="MAIN">${wagon('7130','BF14',3)}</tf:TrainPart></tf:Vehicle></tf:TrainFormation>`);
+  assert.equal(formation.parts[0].cars[0].kind,'engine');
+  assert.deepEqual(formation.parts.map(part=>part.set || null),[null,null,null]);
+  assert.equal(formationSummary(formation),'Lok · 3 vogner');
+});
+
+test('a board row from Stop Monitoring carries the formation at the station', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T23:41:00+01:00')});
+  const originalFetch=globalThis.fetch;
+  const withFormation=smVisit({train:'1003',code:'OSL',aimedArrival:'2026-12-17T23:50:00+01:00',expectedArrival:'2026-12-17T23:50:00+01:00',
+    aimedDeparture:'2026-12-17T23:52:00+01:00',atStop:false}).replace('</MonitoredCall>',`${formation1003}</MonitoredCall>`);
+  const without=smVisit({train:'1005',code:'OSL',aimedArrival:'2026-12-17T23:55:00+01:00',expectedArrival:'2026-12-17T23:55:00+01:00',
+    aimedDeparture:'2026-12-17T23:56:00+01:00',atStop:false});
+  globalThis.fetch=stubSmBoard('OSL',[withFormation,without]);
+  try {
+    const result=await queryTrains({locationCode:'OSL',location:'Oslo S',date:'2026-12-17',today:'2026-12-17',fromTime:'23:41',toTime:'23:59',eventType:'departure'});
+    const train1003=result.items.find(item=>item.train_no==='1003'), train1005=result.items.find(item=>item.train_no==='1005');
+    assert.deepEqual(train1003.formation.parts.map(part=>part.set),['75-42','75-82']);
+    assert.equal(train1005.formation,undefined);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
 
 test('a train reported at the platform of its final stop counts as arrived, not delayed', async t => {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T23:41:00+01:00')});

@@ -4452,3 +4452,191 @@ body {
   width: 1.1em;
   text-align: center;
 }
+/* Train formation at the chosen station: one line until the wagons are opened. */
+.formation {
+  margin-top: 12px;
+}
+.formation-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: #53616d;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.formation-toggle b {
+  color: #1267a4;
+  font-weight: 800;
+}
+.formation-toggle svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: #1267a4;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s;
+}
+.formation-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.formation-toggle:focus-visible {
+  outline: 3px solid rgba(18, 103, 164, 0.25);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.formation-detail {
+  margin-top: 10px;
+}
+.formation-sets {
+  display: flex;
+  align-items: flex-start;
+}
+.formation-set {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.formation-cars {
+  display: flex;
+  gap: 2px;
+}
+.formation-car {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 1.5px solid #c9d3dc;
+  border-radius: 4px;
+  background: #f7f9fb;
+  color: #27313b;
+  font-size: 12px;
+  font-weight: 800;
+}
+.formation-car:first-child {
+  border-top-left-radius: 12px;
+}
+.formation-car:last-child {
+  border-top-right-radius: 12px;
+}
+.formation-car.closed {
+  background: repeating-linear-gradient(135deg, #f1f3f5 0 4px, #e3e8ec 4px 8px);
+  color: #98a2ab;
+}
+.formation-car.engine {
+  flex: 0.8;
+  color: #66727f;
+  font-size: 10px;
+}
+/* The number keeps its place whether or not the wagon has an icon. */
+.formation-number {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  text-align: center;
+  line-height: 1;
+  white-space: nowrap;
+}
+.formation-icons {
+  position: absolute;
+  bottom: 5px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: 1px;
+  line-height: 0;
+}
+.formation-icons svg,
+.formation-legend svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: #1267a4;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.formation-coupler {
+  flex: 0 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+}
+.formation-coupler i {
+  display: block;
+  width: 10px;
+  height: 2px;
+  background: #9fb0bf;
+}
+.formation-set-label {
+  margin-top: 5px;
+  color: #53616d;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+.formation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+  color: #66727f;
+  font-size: 11px;
+  font-weight: 700;
+}
+.formation-legend svg {
+  width: 11px;
+  height: 11px;
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+.formation-closed-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border: 1px solid #c9d3dc;
+  border-radius: 2px;
+  background: repeating-linear-gradient(135deg, #f1f3f5 0 2px, #e3e8ec 2px 4px);
+  vertical-align: -1px;
+}
+:root[data-theme="dark"] .formation-toggle,
+:root[data-theme="dark"] .formation-set-label,
+:root[data-theme="dark"] .formation-legend {
+  color: #9eb0c1;
+}
+:root[data-theme="dark"] .formation-toggle b {
+  color: #8ab9e0;
+}
+:root[data-theme="dark"] .formation-toggle svg,
+:root[data-theme="dark"] .formation-icons svg,
+:root[data-theme="dark"] .formation-legend svg {
+  stroke: #8ab9e0;
+}
+:root[data-theme="dark"] .formation-car {
+  border-color: #365068;
+  background: #13293d;
+  color: #e8eff6;
+}
+:root[data-theme="dark"] .formation-car.closed,
+:root[data-theme="dark"] .formation-closed-swatch {
+  border-color: #2b4358;
+  background: repeating-linear-gradient(135deg, #10243a 0 4px, #1a3349 4px 8px);
+  color: #6f8496;
+}
+:root[data-theme="dark"] .formation-coupler i {
+  background: #4c6780;
+}

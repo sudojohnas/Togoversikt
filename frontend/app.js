@@ -709,7 +709,7 @@ function formationHtml(formation, open, stationName) {
     ...[...used].map(key => `<span>${serviceIcon(key)}${SERVICE_ICONS[key][0]}</span>`),
     closed ? `<span><i class="formation-closed-swatch"></i>${closed} ${closed === 1 ? 'vogn' : 'vogner'} stengt</span>` : ''].filter(Boolean).join('');
   return `<div class="formation">
-    <div class="formation-summary"><span>${esc(formationSummary(formation))}</span><button id="formation-toggle" class="formation-toggle" type="button" aria-expanded="${open}" aria-controls="formation-detail">${open ? 'Skjul vogner' : 'Vis vogner'}</button></div>
+    <button id="formation-toggle" class="formation-toggle" type="button" aria-expanded="${open}" aria-controls="formation-detail">${esc(formationSummary(formation))} <b>· <span class="formation-toggle-text">${open ? 'Skjul vogner' : 'Vis vogner'}</span></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div id="formation-detail" class="formation-detail"${open ? '' : ' hidden'}><div class="formation-sets">${sets}</div><div class="formation-legend">${legend}</div></div>
   </div>`;
 }
@@ -774,7 +774,7 @@ async function openDetail(itemKey, force=false) {
       const open = formationToggle.getAttribute('aria-expanded') !== 'true';
       formationOpenFor = open ? itemKey : null;
       formationToggle.setAttribute('aria-expanded', String(open));
-      formationToggle.textContent = open ? 'Skjul vogner' : 'Vis vogner';
+      formationToggle.querySelector('.formation-toggle-text').textContent = open ? 'Skjul vogner' : 'Vis vogner';
       $('formation-detail').hidden = !open;
     };
   } catch (e) {
