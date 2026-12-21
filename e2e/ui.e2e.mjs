@@ -351,7 +351,7 @@ test('ny visning (BETA) viser ruta som tabell, med gul linje der toget var forsi
   const lysaker = table.locator('.rt-row', {hasText: 'Lysaker'});
   assert.match(await lysaker.locator('.rt-line').getAttribute('class'), /\bin-late\b.*\bdot-late\b/);
   assert.match(await lysaker.innerText(), /11:50\s+11:54\s*\+4/);
-  assert.match(await page.locator('#detail-content .rt-position').innerText(), /Gikk fra Lysaker · 4 min forsinket/);
+  assert.match(await page.locator('#detail-content .rt-position').innerText(), /^Kjørte fra Lysaker 4 min forsinket$/);
   // Innstilt fra Lillestrøm: rød linje øverst, «Innstilt» der tidene står, rød strek inn dit.
   assert.equal(await page.locator('#detail-content .rt-cancel-note').innerText(), 'Innstilt fra Lillestrøm til Eidsvoll');
   const lillestrom = table.locator('.rt-row', {hasText: 'Lillestrøm'});
