@@ -5510,3 +5510,14 @@ body {
     height: 20px;
   }
 }
+
+/* Togsøk i søkefeltet: «Søker etter tog …» mens oppslaget pågår, under
+   eventuelle stedstreff. */
+.suggestion-searching {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.train-suggestion strong {
+  overflow-wrap: anywhere;
+}

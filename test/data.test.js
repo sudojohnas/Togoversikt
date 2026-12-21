@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -1640,6 +1640,49 @@ test('a graph-only train shows its whole route from the other graphs', async () 
     globalThis.fetch=async url=>String(url)==='/locations.json'?Response.json([]):new Response('',{status:500});
     const fallback=await trainDetail({journeyId:item.journey_id,date:'2026-12-21',locationCode:'GRG',today:'2026-12-19',item});
     assert.deepEqual(fallback.route.map(stop=>stop.code),['GRG','TND']);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('finds a train by its number on the chosen date: live today, the timetable later', async () => {
+  const originalFetch=globalThis.fetch;
+  const requested=[];
+  const call=(code,name,arr,dep)=>`<EstimatedCall><StopPointRef>${code}</StopPointRef><StopPointName>${name}</StopPointName>${arr?`<AimedArrivalTime>${arr}</AimedArrivalTime>`:''}${dep?`<AimedDepartureTime>${dep}</AimedDepartureTime>`:''}</EstimatedCall>`;
+  const et='<Siri><ServiceDelivery><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame>'
+    // Yesterday's 601 still in the feed after midnight is not today's.
+    +'<EstimatedVehicleJourney><DatedVehicleJourneyRef>601:2026-12-20</DatedVehicleJourneyRef><OriginName>Oslo S</OriginName><DestinationName>Bergen</DestinationName><OperatorRef>VYT</OperatorRef><VehicleRef>601</VehicleRef><EstimatedCalls>'
+    +call('OSL','Oslo S','','2026-12-20T08:25:00+01:00')+call('BRG','Bergen','2026-12-20T15:12:00+01:00','')+'</EstimatedCalls></EstimatedVehicleJourney>'
+    +'<EstimatedVehicleJourney><DatedVehicleJourneyRef>601:2026-12-21</DatedVehicleJourneyRef><OriginName>Oslo S</OriginName><DestinationName>Bergen</DestinationName><OperatorRef>VYT</OperatorRef><VehicleRef>601</VehicleRef><EstimatedCalls>'
+    +call('OSL','Oslo S','','2026-12-21T08:25:00+01:00')+call('BRG','Bergen','2026-12-21T15:12:00+01:00','')+'</EstimatedCalls></EstimatedVehicleJourney>'
+    +'</EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>';
+  const pt='<Siri><ServiceDelivery><ProductionTimetableDelivery><DatedTimetableVersionFrame><OperatorRef>VYT</OperatorRef><DatedVehicleJourney><DatedVehicleJourneyCode>601:2026-12-23</DatedVehicleJourneyCode><DatedCalls>'
+    +'<DatedCall><StopPointRef>OSL</StopPointRef><StopPointName>Oslo S</StopPointName><AimedDepartureTime>2026-12-23T08:25:00+01:00</AimedDepartureTime></DatedCall>'
+    +'<DatedCall><StopPointRef>BRG</StopPointRef><StopPointName>Bergen</StopPointName><AimedArrivalTime>2026-12-23T15:12:00+01:00</AimedArrivalTime></DatedCall>'
+    +'</DatedCalls></DatedVehicleJourney></DatedTimetableVersionFrame></ProductionTimetableDelivery></ServiceDelivery></Siri>';
+  globalThis.fetch=async url=>{
+    url=String(url); requested.push(url);
+    if(url==='/locations.json') return Response.json([{code:'OSL',name:'Oslo S'},{code:'BRG',name:'Bergen'}]);
+    if(url.startsWith('/api/et?')) return new Response(et);
+    if(url.startsWith('/api/togkart?')) return Response.json({Fares:[]});
+    if(url.startsWith('/api/pt?')) return new Response(pt);
+    return new Response('',{status:404});
+  };
+  try {
+    const today=await findTrainsByNumber('601','2026-12-21','2026-12-21');
+    assert.equal(today.length,1);
+    assert.deepEqual({...today[0],codes:today[0].codes.join(',')},{journey_id:'601:2026-12-21',train_no:'601',line:'',operator_code:'VYT',
+      operator:today[0].operator,category:today[0].category,direction_ref:'',origin:'Oslo S',destination:'Bergen',departure:'08:25',arrival:'15:12',
+      cancelled:false,codes:'OSL,BRG',date:'2026-12-21'});
+    assert.ok(requested.some(url=>url==='/api/togkart?train=601'));
+    assert.ok(!requested.some(url=>url.startsWith('/api/pt?')),'the live feed was enough');
+    const later=await findTrainsByNumber('601','2026-12-23','2026-12-21');
+    assert.deepEqual(later.map(train=>[train.journey_id,train.departure,train.arrival]),[['601:2026-12-23','08:25','15:12']]);
+    const pt=new URL(requested.find(url=>url.startsWith('/api/pt?')),'https://togoversikt.no').searchParams;
+    assert.equal(pt.get('TrainNumbers'),'601');
+    assert.equal(pt.get('StopPointRef'),'');
+    assert.equal(pt.get('IncludeFullJourney'),'true');
+    assert.deepEqual(await findTrainsByNumber('60a','2026-12-21','2026-12-21'),[]);
   } finally {
     globalThis.fetch=originalFetch;
   }

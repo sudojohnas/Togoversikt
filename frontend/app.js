@@ -1,4 +1,4 @@
-import { blockpostCodes, dailyGraphName, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
+import { blockpostCodes, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -12,6 +12,12 @@ const localTime = d => osloTimeFmt.format(d);
 let searchTimer = null;
 let suggestions = [];
 let activeSuggestion = -1;
+// The train search: the latest lookup wins, and a train opened from it is kept
+// here so the train view can refresh it. typedOver is the place that was in the
+// field before the user started typing, put back when a train is chosen.
+let suggestionRequest = 0, trainSearchPending = '';
+const searchedTrains = new Map();
+let selectedLocation = null, typedOver = null;
 let autoFromNow = true;
 let lastDataSignature = null;
 let updateCheckRunning = false;
@@ -114,18 +120,26 @@ function hideSuggestions() {
   activeSuggestion = -1;
 }
 
+function trainSuggestionHtml(x) {
+  const times = [x.departure, x.arrival].filter(Boolean).join('–');
+  const details = [`Tog ${x.train_no}`, x.operator || x.category, times, x.cancelled ? 'Innstilt' : ''].filter(Boolean);
+  return `<span><strong>${esc(x.origin)} → ${esc(x.destination)}</strong><small>${esc(details.join(' · '))}</small></span>
+      <b>${esc(x.train_no)}</b>`;
+}
+
 function drawSuggestions() {
+  const searching = trainSearchPending ? `<div class="suggestion-empty suggestion-searching" role="status"><span class="spinner"></span> Søker etter tog ${esc(trainSearchPending)} …</div>` : '';
   if (!suggestions.length) {
-    $('suggestions').innerHTML = '<div class="suggestion-empty">Ingen treff</div>';
+    $('suggestions').innerHTML = searching || '<div class="suggestion-empty">Ingen treff</div>';
     $('suggestions').hidden = false;
     $('station-search').setAttribute('aria-expanded','true');
     return;
   }
   $('suggestions').innerHTML = suggestions.map((x, i) => `
-    <button id="suggestion-${i}" class="suggestion ${i === activeSuggestion ? 'active' : ''}" type="button" role="option" aria-selected="${i === activeSuggestion}" data-index="${i}">
-      <span><strong>${esc(x.name)}</strong><small>${esc(x.kind)}</small></span>
-      <b>${esc(x.code)}</b>
-    </button>`).join('');
+    <button id="suggestion-${i}" class="suggestion${x.type === 'train' ? ' train-suggestion' : ''} ${i === activeSuggestion ? 'active' : ''}" type="button" role="option" aria-selected="${i === activeSuggestion}" data-index="${i}">
+      ${x.type === 'train' ? trainSuggestionHtml(x) : `<span><strong>${esc(x.name)}</strong><small>${esc(x.kind)}</small></span>
+      <b>${esc(x.code)}</b>`}
+    </button>`).join('') + searching;
   $('suggestions').hidden = false;
   $('station-search').setAttribute('aria-expanded','true');
   if(activeSuggestion>=0) $('station-search').setAttribute('aria-activedescendant',`suggestion-${activeSuggestion}`);
@@ -151,6 +165,8 @@ function syncSearchClear() {
 }
 
 function selectLocation(location) {
+  selectedLocation = location;
+  typedOver = null;
   $('station-search').value = location.name;
   syncSearchClear();
   $('station-search').dataset.code = location.code;
@@ -158,9 +174,35 @@ function selectLocation(location) {
   $('blockpost-notice').hidden = location.kind !== 'Blokkpost';
 }
 
+// A train from the search opens in the train view. The board behind it and
+// the place in the field stay as they were before the train number was typed.
+function chooseTrain(train) {
+  hideSuggestions();
+  suggestionRequest++;
+  trainSearchPending = '';
+  if (typedOver) {
+    const {location, notices} = typedOver;
+    selectLocation(location);
+    lastOperationalNotices = notices;
+    renderOperationalNotices();
+  } else if (!$('station-search').dataset.code) {
+    $('station-search').value = '';
+    syncSearchClear();
+  }
+  $('station-search').blur();
+  const onBoard = $('date').value === train.date && lastTrainItems.find(x => x.journey_id === train.journey_id);
+  if (onBoard) { openDetail(trainItemKey(onBoard)); return; }
+  const code = $('station-search').dataset.code || '';
+  const key = `search::${train.journey_id}`;
+  searchedTrains.set(key, {...train, time: train.departure, planned_time: train.departure, status: train.cancelled ? 'Innstilt' : '',
+    search_location: train.codes.includes(code) ? code : ''});
+  openDetail(key);
+}
+
 function chooseSuggestion(index) {
   const x = suggestions[index];
   if (!x) return;
+  if (x.type === 'train') { chooseTrain(x); return; }
   selectLocation(x);
   lastOperationalNotices = [];
   renderOperationalNotices();
@@ -177,10 +219,26 @@ function chooseSuggestion(index) {
 
 async function updateSuggestions() {
   const q = $('station-search').value.trim();
+  const request = ++suggestionRequest;
+  trainSearchPending = '';
   if (!q) { hideSuggestions(); return; }
-  suggestions = await fetchLocations(q);
+  const trainNo = /^\d{1,6}$/.test(q) ? q : '';
+  const trains = trainNo ? findTrainsByNumber(trainNo, $('date').value, localDate(new Date())).catch(() => []) : null;
+  const places = await fetchLocations(q);
+  if (request !== suggestionRequest) return;
+  suggestions = places;
   activeSuggestion = -1;
+  if (!trains) { drawSuggestions(); return; }
+  // The places show at once; the trains come when the lookup answers.
+  trainSearchPending = trainNo;
   drawSuggestions();
+  const found = await trains;
+  if (request !== suggestionRequest) return;
+  trainSearchPending = '';
+  const active = suggestions[activeSuggestion];
+  suggestions = [...found.map(train => ({...train, type: 'train'})), ...places];
+  activeSuggestion = active ? suggestions.indexOf(active) : -1;
+  if (!$('suggestions').hidden) drawSuggestions();
 }
 // Bane NORs prognose for tog som ikke har startet ennå (ikke en faktisk forsinkelse).
 function forecastNote(x) {
@@ -939,13 +997,17 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
   if (!dialog.open) { plannedPointsChoice = null; dialog.showModal(); updateClosePill(); }
   detailInFlight++;
   try {
-    const item = lastTrainItems.find(x => trainItemKey(x) === itemKey) || null;
+    const item = lastTrainItems.find(x => trainItemKey(x) === itemKey) || searchedTrains.get(itemKey) || null;
     const journeyId = item?.journey_id || itemKey;
+    // A searched train is shown from the place in the field only if it stops there.
+    const searched = Boolean(item && 'search_location' in item);
+    const locationCode = searched ? item.search_location : ($('station-search').dataset.code || '');
+    const date = searched ? item.date : $('date').value;
     const x = await trainDetail({
       journeyId,
-      date: $('date').value,
-      locationCode: $('station-search').dataset.code || '',
-      locationName: $('station-search').value.trim(),
+      date,
+      locationCode,
+      locationName: locationCode ? $('station-search').value.trim() : '',
       today: localDate(new Date()),
       item,
       force,
@@ -972,7 +1034,6 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const withoutLiveData = stop => Boolean(stop.graph_passing) || blockposts.has(stop.code);
     const isPlannedOnly = stop => withoutLiveData(stop) && !stop.selected;
     const plannedCount = (x.route || []).filter(isPlannedOnly).length;
-    const locationCode = $('station-search').dataset.code || '';
     const fromPlannedPoint = blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && withoutLiveData(stop));
     if (plannedPointsChoice?.key !== itemKey) plannedPointsChoice = {key: itemKey, on: fromPlannedPoint};
     const showPlanned = plannedPointsChoice.on;
@@ -988,7 +1049,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       </div>`;
     }).join('');
     let graphLinks=[];
-    try { graphLinks=await trainGraphsForJourney($('station-search').dataset.code || '',$('date').value,x.route || []); } catch {}
+    try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}
     const sourceUrl=x.source_url || item?.graph_url;
     if(sourceUrl) {
       const sourceLine=Number(new URL(sourceUrl).searchParams.get('selectLine'));
@@ -1094,6 +1155,7 @@ $('search-clear').addEventListener('click', () => {
 });
 $('station-search').addEventListener('input', () => {
   syncSearchClear();
+  if (!typedOver && selectedLocation && $('station-search').dataset.code) typedOver = {location: selectedLocation, notices: lastOperationalNotices};
   $('station-search').dataset.code = '';
   $('station-search').dataset.kind = '';
   $('blockpost-notice').hidden = true;

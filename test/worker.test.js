@@ -168,6 +168,24 @@ test('filters Togkart payload to the requested location', async () => {
   }
 });
 
+test('looks up one train in Togkart by its number, wherever it runs', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async ()=>Response.json({Fares:[
+    {train_no:601,origin:'OSL',destination:'BRG',stops:[{city:'OSL'},{city:'BRG'}]},
+    {train_no:2,origin:'BGO',destination:'VOS',stops:[{city:'BGO'},{city:'VOS'}]},
+  ]});
+  try {
+    const response=await worker.fetch(new Request('https://togoversikt.no/api/togkart?train=601'),{},{});
+    assert.equal(response.status,200);
+    assert.deepEqual((await response.json()).Fares.map(fare=>fare.train_no),[601]);
+    for(const bad of ['', '?train=abc', '?train=1234567']) {
+      assert.equal((await worker.fetch(new Request(`https://togoversikt.no/api/togkart${bad}`),{},{})).status,400);
+    }
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test('enforces the expensive endpoint rate limiter', async () => {
   const response=await worker.fetch(new Request('https://togoversikt.no/api/pt?StopPointRef=OSL'),{
     EXPENSIVE_RATE_LIMITER:{async limit(){ return {success:false}; }},
@@ -607,6 +625,29 @@ test('/api/pt answers today\'s board from the stored snapshot without asking Ban
     assert.match(xml,/<StopPointRef>ROS<\/StopPointRef>/);
     assert.doesNotMatch(xml,/<StopPointRef>TND<\/StopPointRef>/);
     assert.equal(upstreamCalls,0);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('/api/pt finds a train by its number alone, without a place', async () => {
+  const originalFetch=globalThis.fetch;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const store=memoryKv();
+  globalThis.fetch=async ()=>new Response(PT_FIXTURE,{status:200});
+  try {
+    await storePtSnapshot(store,today,async()=>new Response(PT_FIXTURE,{status:200}));
+    const {start,end}=ptWindow(today);
+    const ask=params=>worker.fetch(new Request(`https://togoversikt.no/api/pt?${new URLSearchParams({'ValidityPeriod.StartTime':start,'ValidityPeriod.EndTime':end,...params})}`),{ROUTE_GRAPHS:store},{});
+    const trainNo=PT_FIXTURE.match(/<DatedVehicleJourneyCode>(\d+)[:<]/)[1];
+    const response=await ask({TrainNumbers:trainNo,IncludeFullJourney:'true'});
+    assert.equal(response.status,200);
+    const codes=[...(await response.text()).matchAll(/<DatedVehicleJourneyCode>(\d+)[:<]/g)].map(match=>match[1]);
+    assert.ok(codes.length>0);
+    assert.ok(codes.every(code=>code===trainNo));
+    // Neither a place nor a train number: still refused.
+    assert.equal((await ask({})).status,400);
+    assert.equal((await ask({TrainNumbers:'x1'})).status,400);
   } finally {
     globalThis.fetch=originalFetch;
   }

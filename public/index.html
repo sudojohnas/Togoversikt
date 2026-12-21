@@ -66,9 +66,9 @@
     <div id="overview-view">
     <section class="panel filters">
       <div class="field location-field">
-        <label for="station-search">Stasjon / blokkpost / stoppested</label>
+        <label for="station-search">Stasjon / blokkpost / stoppested / tog</label>
         <div class="location-input-row">
-          <input id="station-search" type="search" value="" placeholder="Søk etter sted …" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-1p-ignore data-lpignore="true" data-form-type="other" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false">
+          <input id="station-search" type="search" value="" placeholder="Søk etter sted eller tog …" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-1p-ignore data-lpignore="true" data-form-type="other" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false">
           <button id="search-clear" class="search-clear" type="button" aria-label="Tøm søket" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></button>
           <button id="locate" type="button" class="secondary locate-inline">Min posisjon</button>
         </div>
@@ -84,7 +84,7 @@
     <section id="welcome" class="welcome panel">
       <div class="welcome-copy">
         <h2>Finn tog og togtider</h2>
-        <p><span class="intro-wide">Søk etter en stasjon, blokkpost eller et stoppested, eller bruk posisjonen din for å velge nærmeste tilgjengelige punkt.</span><span class="intro-phone">Søk etter ønsket punkt, eller bruk posisjonen din.</span></p>
+        <p><span class="intro-wide">Søk etter en stasjon, blokkpost, et stoppested eller et tognummer, eller bruk posisjonen din for å velge nærmeste tilgjengelige punkt.</span><span class="intro-phone">Søk etter ønsket punkt, eller bruk posisjonen din.</span></p>
       </div>
       <ul class="welcome-features">
         <li class="welcome-feature feature-live"><div class="welcome-feature-head"><span class="welcome-feature-icon" aria-hidden="true"><svg class="radar" viewBox="0 0 24 24" focusable="false"><circle class="radar-ring" cx="12" cy="12" r="10.5"/><circle class="radar-ping" cx="12" cy="12" r="10.5"/><circle class="radar-ping late" cx="12" cy="12" r="10.5"/><circle class="radar-dot" cx="12" cy="12" r="3.4"/></svg></span><strong>Sanntid fra Bane NOR</strong></div><p>Avganger, ankomster, spor og forsinkelser, rett fra kilden.</p></li>
@@ -247,6 +247,7 @@
       <ul class="tips-list">
         <li><b>Min posisjon</b> velger nærmeste stasjon, blokkpost eller stoppested.</li>
         <li>Du kan søke på <b>stasjonskoden</b> også, for eksempel <b>OSL</b> for Oslo S eller <b>TND</b> for Trondheim S.</li>
+        <li>Søk på et <b>tognummer</b>, for eksempel <b>601</b>, for å åpne toget direkte. Det gjelder datoen du har valgt.</li>
         <li><b>Trykk på et tog</b> for å se hele ruten, hvor toget sist ble registrert, og lenker til rutegrafen.</li>
         <li><b>Filter</b> skjuler togtyper eller spor du ikke trenger.</li>
         <li>Velg en <b>dato fram i tid</b> for planlagte tog, eller <b>tilbake i tid</b> for arkivet (31 dager).</li>

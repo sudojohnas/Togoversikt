@@ -82,6 +82,50 @@ test('viser togkort med riktig status på mobil', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og stedet står', async t => {
+  const bergen = {no: '601', line: 'F4', origin: 'Oslo S', destination: 'Bergen', aimed: '13:25', platform: '5', started: false};
+  const api = {'/api/et': req => [200, 'application/xml',
+    /TrainNumbers=601\b/.test(req.url) ? etXml([bergen]) : etXml()]};
+  const {page, errors} = await openBoard(t, {api});
+  await page.locator('#rows .train-row').first().waitFor();
+  assert.equal(await page.getAttribute('#station-search', 'placeholder'), 'Søk etter sted eller tog …');
+  assert.match(await page.locator('label[for="station-search"]').innerText(), /stoppested \/ tog$/i);
+  const rowsBefore = await page.locator('#rows .train-row').count();
+
+  // Et tog som ikke står på tavla.
+  await page.fill('#station-search', '601');
+  const suggestion = page.locator('.suggestion.train-suggestion');
+  await suggestion.first().waitFor();
+  assert.equal(await suggestion.count(), 1);
+  assert.match(await suggestion.innerText(), /Oslo S → Bergen/);
+  assert.match(await suggestion.innerText(), /Tog 601/);
+  assert.match(await suggestion.innerText(), /13:25/);
+  await suggestion.click();
+  await page.waitForSelector('#detail-content h2');
+  assert.match(await page.locator('#detail-content h2').innerText(), /Tog 601/);
+  assert.match(await page.locator('#detail-content').innerText(), /Bergen/);
+  // Stedet og tavla bak er som før.
+  assert.equal(await page.inputValue('#station-search'), 'Oslo S');
+  assert.equal(await page.locator('#rows .train-row').count(), rowsBefore);
+  await page.evaluate(() => document.getElementById('detail').close());
+
+  // Et tog som står på tavla, åpnes som om man trykket på det der.
+  await page.fill('#station-search', '823');
+  await page.locator('.suggestion.train-suggestion').first().waitFor();
+  assert.match(await page.locator('.suggestion.train-suggestion').innerText(), /Skien → Eidsvoll/);
+  await page.locator('.suggestion.train-suggestion').click();
+  await page.waitForSelector('#detail-content h2');
+  assert.match(await page.locator('#detail-content h2').innerText(), /Tog 823/);
+  assert.equal(await page.inputValue('#station-search'), 'Oslo S');
+  await page.evaluate(() => document.getElementById('detail').close());
+
+  // Et nummer uten tog den dagen gir «Ingen treff».
+  await page.fill('#station-search', '99999');
+  await page.locator('.suggestion-empty:not(.suggestion-searching)').waitFor();
+  assert.equal(await page.locator('.suggestion-empty').innerText(), 'Ingen treff');
+  assert.deepEqual(errors, []);
+});
+
 test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   const trains = [{...BASE_TRAINS[0], arrival: '12:08'}, {...BASE_TRAINS[1], arrival: '12:18', arrivalExpected: '12:23'}, BASE_TRAINS[2]];
   const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};

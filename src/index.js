@@ -154,7 +154,9 @@ function validateStopMonitoring(request) {
 async function proxyProductionTimetable(request, ctx, store) {
   const incoming=new URL(request.url), locationCode=String(incoming.searchParams.get('StopPointRef') || '').toUpperCase();
   const fullJourney=incoming.searchParams.get('IncludeFullJourney')==='true';
-  if(!validLocationCode(locationCode)) return Response.json({detail:'Mangler gyldig stedskode'},{status:400});
+  // Without a place, only trains asked for by number: the train search.
+  const byTrainOnly=!locationCode && /^\d{1,6}(,\d{1,6})*$/.test(incoming.searchParams.get('TrainNumbers') || '');
+  if(!validLocationCode(locationCode) && !byTrainOnly) return Response.json({detail:'Mangler gyldig stedskode'},{status:400});
   const start=incoming.searchParams.get('ValidityPeriod.StartTime'), end=incoming.searchParams.get('ValidityPeriod.EndTime');
   const startMs=Date.parse(start || ''), endMs=Date.parse(end || '');
   if(!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs<=startMs || endMs-startMs>72*60*60*1000) {
@@ -304,7 +306,9 @@ async function proxyEstimatedTimetable(request, ctx) {
 async function proxyTogkart(request) {
   const incoming=new URL(request.url);
   const locationCode=String(incoming.searchParams.get('location') || '').toUpperCase();
-  if(!validLocationCode(locationCode)) return Response.json({detail:'Mangler gyldig stedskode'},{status:400});
+  // A train looked up by its number: only that train, wherever it runs.
+  const trainNo=String(incoming.searchParams.get('train') || '');
+  if(!validLocationCode(locationCode) && !/^\d{1,6}$/.test(trainNo)) return Response.json({detail:'Mangler gyldig stedskode'},{status:400});
   const upstream = new URL(TOGKART);
   const bucket = Math.floor(Date.now() / 30000) * 30 + 60;
   upstream.searchParams.set('timestamp', String(bucket));
@@ -316,8 +320,9 @@ async function proxyTogkart(request) {
     return new Response(response.body,{status:response.status,headers:upstreamHeaders(response,'public, max-age=20','Bane NOR Togkart','application/json; charset=utf-8')});
   }
   const payload=await response.json();
-  payload.Fares=(payload?.Fares || []).filter(fare=>fare?.origin===locationCode || fare?.destination===locationCode ||
-    (fare?.stops || []).some(stop=>stop?.city===locationCode));
+  payload.Fares=(payload?.Fares || []).filter(fare=>validLocationCode(locationCode) ?
+    fare?.origin===locationCode || fare?.destination===locationCode || (fare?.stops || []).some(stop=>stop?.city===locationCode) :
+    String(fare?.train_no ?? '')===trainNo);
   return Response.json(payload,{headers:{'Cache-Control':'public, max-age=20','X-Togoversikt-Upstream':'Bane NOR Togkart'}});
 }
 

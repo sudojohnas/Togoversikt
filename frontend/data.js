@@ -655,13 +655,15 @@ function fetchWithTimeout(url, options={}) {
 }
 async function fetchText(url, options={}) { const r=await fetchWithTimeout(url,options); const text=await r.text(); if(!r.ok) throw new Error(`Datakilden svarte ${r.status}`); return text; }
 async function fetchJson(url) { const r=await fetchWithTimeout(url); const data=await r.json(); if(!r.ok) throw new Error(`Datakilden svarte ${r.status}`); return data; }
-async function getTogkart(locationCode='',force=false) {
-  const key=String(locationCode || '').toUpperCase();
+// Togkart for one place, or, with trainNo and no place, for one train.
+async function getTogkart(locationCode='',force=false,trainNo='') {
+  const code=String(locationCode || '').toUpperCase(), train=code?'':String(trainNo || '');
+  const key=train?`train:${train}`:code;
   const cached=togkartCache.get(key);
   if(!force && cached && Date.now()-cached.ts<20000) return cached.data;
   if(!force && togkartPromises.has(key)) return togkartPromises.get(key);
   const promise=(async()=>{
-    const query=key?`?location=${encodeURIComponent(key)}`:'';
+    const query=train?`?train=${encodeURIComponent(train)}`:code?`?location=${encodeURIComponent(code)}`:'';
     const data=await parseTogkart(await fetchJson(`/api/togkart${query}`));
     togkartCache.set(key,{ts:Date.now(),data}); return data;
   })();
@@ -1774,6 +1776,35 @@ async function wholeGraphRoute(item, date, locationCode) {
 
 // force: true when the user asks for fresh data; 'live' for the train view's
 // own refresh, which asks the live feeds again but keeps the timetable.
+// The search field finds a train by its number on the chosen date: the live
+// feeds today, the archive for earlier days and the timetable otherwise.
+const operatingDate=journey=>journeyDate(journey) ||
+  isoDate(journey.route?.[0]?.planned_iso || journey.route?.[0]?.aimed_departure_iso || '');
+const stopClock=(stop,arrival=false)=>isoClock(arrival?stop?.aimed_arrival_iso:stop?.aimed_departure_iso) || stop?.planned || '';
+export async function findTrainsByNumber(trainNo, date, today) {
+  const no=String(trainNo || '').trim();
+  if(!/^\d{1,6}$/.test(no) || !date) return [];
+  const found=new Map();
+  const add=dataset=>{
+    for(const journey of dataset?.journeys || []) {
+      if(String(journey.train_no).trim()!==no || operatingDate(journey)!==date || !journey.route?.length) continue;
+      const key=`${no}:${date}:${journey.route[0].code}`;
+      if(!found.has(key)) found.set(key,journey);
+    }
+  };
+  const settle=async loads=>{ for(const result of await Promise.allSettled(loads)) if(result.status==='fulfilled') add(result.value); };
+  if(date===today) await settle([getTrainsEt([no]),getTogkart('',false,no)]);
+  else if(date<today) await settle([getArchivedTogkart(date)]);
+  if(!found.size) await settle([getPlan(date,'',false,[no],true,15000)]);
+  return [...found.values()].map(journey=>({
+    journey_id:journey.journey_id,train_no:no,line:journey.line || '',operator_code:journey.operator_code || '',
+    operator:journey.operator || '',category:journey.category || '',direction_ref:journey.direction_ref || '',
+    origin:journey.origin || journey.route[0].name,destination:journey.destination || journey.route.at(-1).name,
+    departure:stopClock(journey.route[0]),arrival:stopClock(journey.route.at(-1),true),
+    cancelled:Boolean(journey.cancelled),codes:journey.route.map(stop=>stop.code).filter(Boolean),date,
+  })).sort((a,b)=>a.departure.localeCompare(b.departure));
+}
+
 export async function trainDetail({journeyId,date,locationCode,locationName='',today,item,force=false}) {
   const withGraph=detail=>mergeDetailRouteWithGraph(detail,item?.graph_route || [],locationCode);
   if(item?.graph_only) {
@@ -1791,7 +1822,7 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
   let dataset;
   if(date===today) {
     try {
-      dataset=await getTogkart(locationCode,force);
+      dataset=await getTogkart(locationCode,force,item?.train_no);
       let j=dataset.journeys.find(x=>x.journey_id===journeyId);
       if(j) {
         let meta;
