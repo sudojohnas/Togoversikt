@@ -4771,3 +4771,14 @@ body {
 :root[data-theme="dark"] .detail-grid span.detail-at {
   color: #9eb0c1;
 }
+
+/* Mobile: no Stopper box (the route shows the train passes); Sist registrert
+   then takes the whole row. */
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
+  .detail-grid > .detail-stop {
+    display: none;
+  }
+  .detail-grid > .detail-stop + div:last-child {
+    grid-column: 1/-1;
+  }
+}

@@ -42,7 +42,7 @@
       <div class="detail-grid">
         ${i.operator?`<div><span>Operat\xF8r</span><strong>${w(i.operator)}</strong></div>`:""}
         <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${w(i.status)}</strong></div>
-        ${i.passing?'<div><span>Stopper<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> \u2013 passerer uten stopp</span></strong></div>':""}
+        ${i.passing?'<div class="detail-stop"><span>Stopper<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> \u2013 passerer uten stopp</span></strong></div>':""}
         ${l?"":`<div><span>Sist registrert</span><strong>${w(i.current_location)}${o?` <span class="detail-at">${w(o)}</span>`:""}</strong></div>`}
       </div>
       ${i.limited?'<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>':""}

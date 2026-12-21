@@ -165,11 +165,11 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   await card('61').click();
   await page.waitForSelector('#detail-content h2');
   assert.match(await page.locator('#detail-content h2').innerText(), /Tog 61/);
-  // Mobil: korte overskrifter og «Nei» i feltene.
+  // Mobil: korte overskrifter, og ingen Stopper-boks; Sist registrert tar hele raden.
   const grid = () => page.locator('#detail-content .detail-grid').innerText();
-  assert.doesNotMatch(await grid(), /valgt punkt|uten stopp/i);
-  assert.match(await grid(), /Stopper\s+Nei/i);
-  // Med fire felt får stedet og tidspunktet plass i den halve bredden, og tiden brytes ikke.
+  assert.doesNotMatch(await grid(), /valgt punkt|uten stopp|Stopper/i);
+  const [gridBox, lastBox] = await Promise.all(['#detail-content .detail-grid', '#detail-content .detail-grid > div:last-child'].map(selector => page.locator(selector).boundingBox()));
+  assert.ok(lastBox.width > gridBox.width - 2, 'Sist registrert tar ikke hele raden');
   assert.match(await grid(), /Sist registrert\s+Lysaker 11:50/i);
   const at = await page.locator('#detail-content .detail-at').boundingBox();
   assert.ok(at.height < 30, 'tidspunktet brytes over to linjer');
