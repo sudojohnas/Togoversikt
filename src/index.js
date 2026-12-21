@@ -8,7 +8,8 @@ import { PT_SNAPSHOT_MAX_AGE_MS, addDays as addPtDays, ptSnapshotDateForWindow, 
 
 const SIRI = 'https://siri.banenor.no/jbv';
 const ENTUR = 'https://api.entur.io/geocoder/v1/reverse';
-const TOGKART = 'https://api.togkart-prod.geodataonline.no/api/fares/getongoing';
+// Bane NOR moved Togkart's API in December 2026; the old geodataonline host only answers 503.
+const TOGKART = 'https://togkartapi.banenor.cloudgis.no/api/fares/getongoing';
 const GRAPH_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const GRAPH_CACHE_SECONDS = 31 * 24 * 60 * 60;
 const MAX_WORK_GRAPH_BYTES = 350 * 1024;
