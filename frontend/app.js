@@ -944,9 +944,10 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
     if (stop === lastSeen && !cancelled) {
       const departed = Boolean(stop.actual_departure);
       const d = departed ? minutesLate(stop.planned_departure, stop.actual_departure) : minutesLate(stop.planned_arrival, stop.actual_arrival);
-      // «Kjørte fra Lillestrøm 1 min forsinket», «Kom til Oslo lufthavn i rute».
+      // «Kjørte fra Lillestrøm 1 min forsinket», «Kom til Oslo lufthavn i rute»,
+      // «Kom fram til Steinkjer 3 min før tiden».
       const where = i === route.length - 1 ? 'Kom fram til' : stop.passing ? 'Passerte' : departed ? 'Kjørte fra' : 'Kom til';
-      const how = d == null ? '' : d >= 1 ? ` ${d} min forsinket` : ' i rute';
+      const how = d == null ? '' : d >= 1 ? ` ${d} min forsinket` : d <= -1 ? ` ${-d} min før tiden` : ' i rute';
       html += `<div class="rt-position">${where} ${esc(stop.name)}${how}</div>`;
     }
     return html;

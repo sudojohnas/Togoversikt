@@ -434,6 +434,19 @@ test('ny visning (BETA) viser ruta som tabell, med gul linje der toget var forsi
   assert.deepEqual(errors, []);
 });
 
+test('ny visning (BETA): et tog som er tidlig, står med «min før tiden» i den blå ruta', async t => {
+  // 2150 kjørte fra Lysaker 11:48, to minutter før planlagt 11:50.
+  const et = etXml().replace('<ActualDepartureTime>2026-06-15T11:50:00+02:00</ActualDepartureTime>', '<ActualDepartureTime>2026-06-15T11:48:00+02:00</ActualDepartureTime>');
+  assert.ok(et.includes('11:48'));
+  const {page, errors} = await openBoard(t, {api: {'/api/et': () => [200, 'application/xml', et]}});
+  await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
+  await page.waitForSelector('#detail-content #route');
+  await page.locator('#beta-switch').click();
+  await page.waitForSelector('#detail-content .rt-position');
+  assert.equal(await page.locator('#detail-content .rt-position').innerText(), 'Kjørte fra Lysaker 2 min før tiden');
+  assert.deepEqual(errors, []);
+});
+
 test('ny visning (BETA): avgangen er ikke grønn før toget har kjørt fra stoppet der det står', async t => {
   // 2150 har kommet til Lysaker i rute, men har ikke kjørt derfra ennå.
   const standing = '<RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName>'
