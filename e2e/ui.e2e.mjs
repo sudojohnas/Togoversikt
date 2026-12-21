@@ -398,6 +398,64 @@ test('ny visning (BETA): avgangen er ikke grønn før toget har kjørt fra stopp
   assert.deepEqual(errors, []);
 });
 
+test('togvisningen oppdaterer seg selv uten å hoppe, og bare med dagens tog', async t => {
+  // 2150 står på Lysaker, og kjører derfra 3 min forsinket mens togvisningen er åpen.
+  const call = departure => '<RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName>'
+    + '<AimedArrivalTime>2026-06-15T11:49:00+02:00</AimedArrivalTime><ActualArrivalTime>2026-06-15T11:49:00+02:00</ActualArrivalTime>'
+    + '<AimedDepartureTime>2026-06-15T11:52:00+02:00</AimedDepartureTime>'
+    + (departure ? `<ActualDepartureTime>2026-06-15T${departure}:00+02:00</ActualDepartureTime>` : '<ExpectedDepartureTime>2026-06-15T11:52:00+02:00</ExpectedDepartureTime>')
+    + '</RecordedCall>';
+  const base = etXml();
+  const start = base.indexOf('<EstimatedVehicleJourney>', base.indexOf('<VehicleRef>2150</VehicleRef>') - 600);
+  const end = base.indexOf('</EstimatedVehicleJourney>', start);
+  const withCall = departure => base.slice(0, start) + base.slice(start, end).replace(/<RecordedCall>.*?<\/RecordedCall>/, call(departure)) + base.slice(end);
+  let et = withCall(null), etRequests = 0;
+  const api = {'/api/sm': () => [200, 'application/xml', smXml()], '/api/et': () => { etRequests++; return [200, 'application/xml', et]; }};
+  const {page, errors} = await openBoard(t, {api, viewport: {width: 390, height: 500}});
+  await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
+  await page.waitForSelector('#detail-content #route');
+  await page.click('#beta-switch');
+  const departure = () => page.locator('#detail-content .rt-row', {hasText: 'Lysaker'}).locator('.rt-t').nth(1).innerText();
+  assert.equal((await departure()).trim(), '11:52');
+  assert.match(await page.locator('#detail-content .rt-position').innerText(), /^Kom til Lysaker i rute$/);
+  // Rull ned, og følg med på om «Henter togrute …» noen gang vises.
+  const scrollTop = await page.evaluate(() => {
+    const dialog = document.getElementById('detail');
+    dialog.scrollTop = 120;
+    window.sawLoading = false;
+    new MutationObserver(() => { if (document.querySelector('#detail-content .detail-loading')) window.sawLoading = true; })
+      .observe(document.getElementById('detail-content'), {childList: true, subtree: true});
+    return dialog.scrollTop;
+  });
+  assert.ok(scrollTop > 0);
+  et = withCall('11:55');
+  const tick = async seconds => {
+    await page.clock.setFixedTime(new Date(NOW.getTime() + seconds * 1000));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  };
+  // Like etter åpning: ingen ny henting.
+  const before = etRequests;
+  await tick(2);
+  await page.waitForTimeout(300);
+  assert.equal(etRequests, before);
+  await tick(11);
+  // waitForFunction venter ikke mens klokka står stille; spør heller selv.
+  for (let i = 0; i < 50 && !/Kjørte fra/.test(await page.locator('#detail-content .rt-position').innerText()); i++) await page.waitForTimeout(100);
+  assert.match(await page.locator('#detail-content .rt-position').innerText(), /^Kjørte fra Lysaker 3 min forsinket$/);
+  assert.match(await departure(), /11:52\s+11:55\s*\+3/);
+  assert.equal(await page.evaluate(() => document.getElementById('detail').scrollTop), scrollTop);
+  assert.equal(await page.evaluate(() => window.sawLoading), false);
+  // Valget av ny visning står seg gjennom oppdateringen.
+  assert.equal(await page.locator('#beta-switch').getAttribute('aria-checked'), 'true');
+  // Lukket togvisning oppdateres ikke.
+  await page.evaluate(() => document.getElementById('detail').close());
+  const closed = etRequests;
+  await tick(25);
+  await page.waitForTimeout(300);
+  assert.equal(etRequests, closed);
+  assert.deepEqual(errors, []);
+});
+
 test('ruta bruker våre stedsnavn når Bane NOR skriver et annet', async t => {
   // Som MSK, som Bane NOR kaller «Melhus» ved siden av MEL Melhus.
   const api = {'/api/sm': () => [200, 'application/xml', smXml()],

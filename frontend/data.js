@@ -1764,6 +1764,8 @@ async function wholeGraphRoute(item, date, locationCode) {
   } catch { return null; }
 }
 
+// force: true when the user asks for fresh data; 'live' for the train view's
+// own refresh, which asks the live feeds again but keeps the timetable.
 export async function trainDetail({journeyId,date,locationCode,locationName='',today,item,force=false}) {
   const withGraph=detail=>mergeDetailRouteWithGraph(detail,item?.graph_route || [],locationCode);
   if(item?.graph_only) {
@@ -1809,7 +1811,7 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
     if(archived) return withGraph(archived);
     // A planned journey may be absent from every live feed, for example when
     // it is cancelled before Togkart starts publishing it.
-    try { dataset=await getPlan(date,locationCode,force,item?.train_no?[item.train_no]:[],true); } catch { dataset=null; }
+    try { dataset=await getPlan(date,locationCode,force===true,item?.train_no?[item.train_no]:[],true); } catch { dataset=null; }
   } else {
     // An earlier date: the archive has what actually happened.
     if(date<today) {
@@ -1822,7 +1824,7 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
       const live=await liveEtJourney(journeyId,item,force);
       if(live) return withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
     }
-    dataset=await getPlan(date,locationCode,force,item?.train_no?[item.train_no]:[],true);
+    dataset=await getPlan(date,locationCode,force===true,item?.train_no?[item.train_no]:[],true);
   }
   const journey=dataset?.journeys?.find(x=>x.journey_id===journeyId);
   if(journey) return withGraph(detailFromJourney(journey,locationCode,dataset.source_time));

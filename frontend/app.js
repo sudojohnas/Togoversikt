@@ -895,10 +895,25 @@ function formationHtml(formation, open) {
   </div>`;
 }
 
-async function openDetail(itemKey, force=false) {
+// The open train view refreshes itself this often while the page is visible.
+// Bane NOR's data is cached for 20 s (Togkart) and 30 s (SIRI ET), so a
+// shorter interval would only show the same data again.
+const DETAIL_REFRESH_MS = 10000;
+let detailKey = null, detailRequest = 0, detailInFlight = 0, detailHtml = '', detailLoadedAt = 0;
+
+// silent: an automatic refresh. It keeps what is on screen, scroll position
+// and focus included, and only swaps the content when something changed.
+async function openDetail(itemKey, force=false, {silent=false}={}) {
   const dialog = $('detail');
-  $('detail-content').innerHTML = '<div class="detail-loading"><span class="spinner"></span> Henter togrute …</div>';
+  if (silent && (!dialog.open || detailKey !== itemKey)) return;
+  const request = ++detailRequest;
+  if (!silent) {
+    detailKey = itemKey;
+    detailHtml = '';
+    $('detail-content').innerHTML = '<div class="detail-loading"><span class="spinner"></span> Henter togrute …</div>';
+  }
   if (!dialog.open) { plannedPointsChoice = null; dialog.showModal(); updateClosePill(); }
+  detailInFlight++;
   try {
     const item = lastTrainItems.find(x => trainItemKey(x) === itemKey) || null;
     const journeyId = item?.journey_id || itemKey;
@@ -961,7 +976,10 @@ async function openDetail(itemKey, force=false) {
     ).join('')}</div>` : '';
     // The line (R12, L1, FLY2 …) as a small sign in front of the route, as on the board.
     const lineNo = [x.line, item?.line].find(line => line && line !== '-' && !/^graf\b/i.test(String(line))) || '';
-    $('detail-content').innerHTML = `
+    // A newer request, a closed view or another train: this answer is no longer wanted.
+    if (request !== detailRequest || !dialog.open || detailKey !== itemKey) return;
+    detailLoadedAt = Date.now();
+    const html = `
       <div class="detail-head"><div><div class="kicker">${esc(filterCategory(x))}</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${lineNo ? `<span class="detail-line">${esc(lineNo)}</span>` : ''}${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
       ${formationHtml(item?.formation, formationOpenFor === itemKey)}
       <div class="detail-grid">
@@ -975,6 +993,15 @@ async function openDetail(itemKey, force=false) {
       <div class="route-head"><h3>Rute</h3><div class="route-switches"><button id="beta-switch" class="planned-switch" type="button" role="switch" aria-checked="${routeBeta}"><span class="planned-track" aria-hidden="true"></span>Ny visning (BETA)</button>${plannedCount ? `<button id="planned-switch" class="planned-switch" type="button" role="switch" aria-checked="${showPlanned}"><span class="planned-track" aria-hidden="true"></span>Punkter uten sanntidsdata</button>` : ''}</div></div>
       ${plannedCount ? `<p id="planned-note" class="planned-note"${showPlanned ? '' : ' hidden'}>Noen punkter har ikke sanntidsdata. De viser planlagte tidspunkt.</p>` : ''}
       <div id="route-view">${routeView(showPlanned)}</div>`;
+    if (silent && html === detailHtml) return;
+    const scrolled = [dialog, $('detail-content')].map(el => [el, el.scrollTop]);
+    const focusedId = silent && $('detail-content').contains(document.activeElement) ? document.activeElement.id : '';
+    $('detail-content').innerHTML = html;
+    detailHtml = html;
+    if (silent) {
+      for (const [el, top] of scrolled) el.scrollTop = top;
+      if (focusedId) $(focusedId)?.focus({preventScroll: true});
+    }
     // The page's CSP refuses inline style attributes, so each set's share of the row is set here.
     $('detail-content').querySelectorAll('.formation-set[data-cars]').forEach(set => { set.style.flexGrow = set.dataset.cars; });
     const refresh = $('detail-refresh');
@@ -1016,9 +1043,25 @@ async function openDetail(itemKey, force=false) {
       $('formation-detail').hidden = !open;
     };
   } catch (e) {
+    // An automatic refresh that fails leaves the train view as it was.
+    if (silent || request !== detailRequest || detailKey !== itemKey) return;
+    detailHtml = '';
     $('detail-content').innerHTML = `<p class="error">${esc(e.message)}</p>`;
+  } finally {
+    detailInFlight--;
   }
 }
+
+// Today's trains move; an earlier day's are done.
+function refreshOpenDetail() {
+  if (!$('detail').open || !detailKey || detailInFlight || document.hidden) return;
+  if ($('date').value < localDate(new Date())) return;
+  if (Date.now() - detailLoadedAt < DETAIL_REFRESH_MS - 1000) return;
+  openDetail(detailKey, 'live', {silent: true});
+}
+setInterval(refreshOpenDetail, DETAIL_REFRESH_MS);
+// Back on the page after a while: refresh at once instead of waiting.
+document.addEventListener('visibilitychange', refreshOpenDetail);
 $('search-clear').addEventListener('click', () => {
   const input = $('station-search');
   input.value = '';
