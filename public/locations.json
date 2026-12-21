@@ -865,7 +865,7 @@
     "kind": "Stasjon"
   },
   {
-    "name": "Gropa Grustak Ss",
+    "name": "Gropa grustak sidespor",
     "code": "GGS",
     "kind": "Stoppested"
   },
@@ -1110,7 +1110,7 @@
     "kind": "Blokkpost"
   },
   {
-    "name": "Holmen Ss",
+    "name": "Holmen sidespor",
     "code": "HMS",
     "kind": "Stoppested"
   },
@@ -1160,7 +1160,7 @@
     "kind": "Stasjon"
   },
   {
-    "name": "Hovdmoen Ind.Sp.",
+    "name": "Hovdmoen industrispor",
     "code": "HIS",
     "kind": "Stoppested"
   },
@@ -1405,7 +1405,7 @@
     "kind": "Stasjon"
   },
   {
-    "name": "Kornsjø Grense",
+    "name": "Kornsjø grense",
     "code": "KOG",
     "kind": "Stoppested"
   },
@@ -1745,7 +1745,7 @@
     "kind": "Stoppested"
   },
   {
-    "name": "Mangå Ss",
+    "name": "Mangå sidespor",
     "code": "MAS",
     "kind": "Stoppested"
   },
@@ -2178,7 +2178,7 @@
     "kind": "Stasjon"
   },
   {
-    "name": "Rieber + Søn A/S S",
+    "name": "Rieber & Søn sidespor",
     "code": "RSS",
     "kind": "Stoppested"
   },
@@ -2638,7 +2638,7 @@
     "kind": "Stasjon"
   },
   {
-    "name": "SoknabrPA_UKets Ss",
+    "name": "Soknabrukets sidespor",
     "code": "SBS",
     "kind": "Stoppested"
   },
@@ -2738,13 +2738,13 @@
     "kind": "Stasjon"
   },
   {
-    "name": "Steinvik",
-    "code": "SNV",
+    "name": "Steinsrud – Sørli",
+    "code": "STESRI",
     "kind": "Stoppested"
   },
   {
-    "name": "STESRI",
-    "code": "STESRI",
+    "name": "Steinvik",
+    "code": "SNV",
     "kind": "Stoppested"
   },
   {
@@ -3103,7 +3103,7 @@
     "kind": "Stasjon"
   },
   {
-    "name": "Verdal Industrispo",
+    "name": "Verdal industrispor",
     "code": "VES",
     "kind": "Stoppested"
   },
