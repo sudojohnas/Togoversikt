@@ -4685,3 +4685,22 @@ body {
 :root[data-theme="dark"] .mc-time small.mc-passing {
   color: #8ab9e0;
 }
+
+/* The long part of a detail label or value runs on in the same line, and is
+   left out on mobile so each box keeps to one line of label and one of value. */
+.detail-grid span.detail-long {
+  display: inline;
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+:root[data-theme="dark"] .detail-grid span.detail-long {
+  color: inherit;
+}
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
+  .detail-grid span.detail-long {
+    display: none;
+  }
+}

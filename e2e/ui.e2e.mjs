@@ -144,6 +144,10 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   await card('61').click();
   await page.waitForSelector('#detail-content h2');
   assert.match(await page.locator('#detail-content h2').innerText(), /Tog 61/);
+  // Mobil: korte overskrifter og «Nei» i feltene.
+  const grid = () => page.locator('#detail-content .detail-grid').innerText();
+  assert.doesNotMatch(await grid(), /valgt punkt|uten stopp/i);
+  assert.match(await grid(), /Stopp\s+Nei/i);
   await page.evaluate(() => document.getElementById('detail').close());
   // PC: tidene står som før, og passerende tog har hake.
   await page.setViewportSize({width: 1280, height: 800});
@@ -153,6 +157,12 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   assert.equal(await card('5816').locator('.pass-cell svg').count(), 1);
   assert.equal(await card('2150').locator('.pass-cell svg').count(), 0);
   assert.equal(await card('61').locator('.track-cell small').count(), 0);
+  // PC: de lange tekstene står som før.
+  await card('61').click();
+  await page.waitForSelector('#detail-content .detail-grid');
+  assert.match(await grid(), /Status ved valgt punkt/i);
+  assert.match(await grid(), /Nei – passerer uten stopp/i);
+  await page.evaluate(() => document.getElementById('detail').close());
   // En telefon i landskap har ikke Passering-kolonnen; «Passerer» står under sporet.
   await page.setViewportSize({width: 667, height: 375});
   await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 5);

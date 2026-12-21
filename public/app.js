@@ -41,8 +41,8 @@
       ${Lo(r?.formation,yi===e)}
       <div class="detail-grid">
         ${i.operator?`<div><span>Operat\xF8r</span><strong>${y(i.operator)}</strong></div>`:""}
-        <div><span>Status ved valgt punkt</span><strong>${i.passing?"Passerende \xB7 ":""}${y(i.status)}</strong></div>
-        ${i.passing?"<div><span>Stopp ved valgt punkt</span><strong>Nei \u2013 passerer uten stopp</strong></div>":""}
+        <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${i.passing?"Passerende \xB7 ":""}${y(i.status)}</strong></div>
+        ${i.passing?'<div><span>Stopp<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> \u2013 passerer uten stopp</span></strong></div>':""}
         ${s?"":`<div><span>Siste registrerte punkt</span><strong>${y(i.current_location)}</strong></div>`}
       </div>
       ${i.limited?'<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>':""}
