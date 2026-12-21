@@ -82,7 +82,7 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
   const {page, errors} = await openBoard(t, {api, viewport: {width: 1280, height: 800}});
   const heads = await page.locator('#table-panel thead th').allTextContents();
-  assert.deepEqual(heads, ['Ankomst', 'Avgang', 'Tog', 'Status', 'Spor']);
+  assert.deepEqual(heads, ['Ankomst', 'Avgang', 'Tog', 'Status', 'Spor', 'Passering']);
   const rows = page.locator('#rows .train-row');
   assert.equal(await rows.count(), 3);
   const times = async no => page.locator('#rows .train-row', {hasText: no}).locator('.time-cell').allInnerTexts();
@@ -114,8 +114,48 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   await page.waitForFunction(() => document.querySelectorAll('#rows .train-row').length === 5);
   await page.setViewportSize({width: 1280, height: 800});
   await page.click('#show-arrivals');
-  await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 4);
-  assert.deepEqual(await page.locator('#table-panel thead th').allTextContents(), ['Ankomst', 'Tog', 'Status', 'Spor']);
+  await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 5);
+  assert.deepEqual(await page.locator('#table-panel thead th').allTextContents(), ['Ankomst', 'Tog', 'Status', 'Spor', 'Passering']);
+  assert.deepEqual(errors, []);
+});
+
+test('et tog som passerer står én gang på mobil, og får hake i Passering-kolonnen på PC', async t => {
+  // 61 kjører gjennom på samme minutt; 5816 venter fra 12:30 til 12:36 og har to tider.
+  const trains = [BASE_TRAINS[0],
+    {no: '61', line: 'F6', origin: 'Oslo S', destination: 'Trondheim S', aimed: '12:15', arrival: '12:15', platform: '1', passing: true, started: true},
+    {no: '5816', origin: 'Alnabru', destination: 'Drammen', aimed: '12:36', arrival: '12:30', platform: '4', passing: true, started: true}];
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  const {page, errors} = await openBoard(t, {api});
+  const card = no => page.locator('#rows .train-row', {hasText: no});
+  await card('61').first().waitFor();
+  assert.equal(await card('61').count(), 1);
+  assert.equal((await card('61').locator('.mc-time small').innerText()).trim(), 'Passerer');
+  assert.equal(await card('61').locator('.mc-track em').count(), 0);
+  assert.deepEqual((await card('5816').locator('.mc-time small').allInnerTexts()).map(text => text.trim()), ['Ankomst', 'Avgang']);
+  assert.equal(await card('5816').locator('.mc-track em').count(), 0);
+  // Toget åpnes fra den sammenslåtte raden.
+  await card('61').click();
+  await page.waitForSelector('#detail-content h2');
+  assert.match(await page.locator('#detail-content h2').innerText(), /Tog 61/);
+  await page.evaluate(() => document.getElementById('detail').close());
+  // PC: tidene står som før, og passerende tog har hake.
+  await page.setViewportSize({width: 1280, height: 800});
+  await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 6);
+  assert.deepEqual(await card('61').locator('.time-cell').allInnerTexts(), ['12:15', '12:15']);
+  assert.equal(await card('61').locator('.pass-cell svg').count(), 1);
+  assert.equal(await card('5816').locator('.pass-cell svg').count(), 1);
+  assert.equal(await card('2150').locator('.pass-cell svg').count(), 0);
+  assert.equal(await card('61').locator('.track-cell small').count(), 0);
+  // En telefon i landskap har ikke Passering-kolonnen; «Passerer» står under sporet.
+  await page.setViewportSize({width: 667, height: 375});
+  await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 5);
+  assert.equal(await card('61').locator('.pass-cell').count(), 0);
+  assert.equal((await card('61').locator('.track-cell small').innerText()).trim(), 'Passerer');
+  // Bare ankomster på mobil: «Passerer» under tiden.
+  await page.setViewportSize({width: 390, height: 844});
+  await page.click('#show-arrivals');
+  await page.waitForFunction(() => [...document.querySelectorAll('#rows .train-row')].some(row => row.textContent.includes('5816')));
+  assert.equal((await card('5816').locator('.mc-time small').innerText()).trim(), 'Passerer');
   assert.deepEqual(errors, []);
 });
 

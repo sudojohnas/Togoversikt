@@ -3256,15 +3256,45 @@ th {
   #table-panel th {
     padding: 0 16px;
   }
+  /* Klokkeslettene trenger lite plass; resten går til rutene. */
   #table-panel th.col-time {
-    width: 13%;
+    width: 92px;
   }
   #table-panel th.col-status {
-    width: 17%;
+    width: 15%;
   }
   #table-panel th.col-track {
-    width: 9%;
+    width: 72px;
     text-align: center;
+  }
+  #table-panel th.col-pass {
+    width: 92px;
+    text-align: center;
+  }
+  /* Tynn strek mellom kolonnene. */
+  #table-panel thead th + th,
+  #rows .train-row > td:not(.mcard) + td:not(.mcard) {
+    border-left: 1px solid rgba(20, 32, 44, 0.09);
+  }
+  :root[data-theme="dark"] #table-panel thead th + th,
+  :root[data-theme="dark"] #rows .train-row > td:not(.mcard) + td:not(.mcard) {
+    border-left-color: rgba(255, 255, 255, 0.08);
+  }
+  #rows .train-row > td.pass-cell {
+    text-align: center;
+  }
+  .pass-cell svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: #1267a4;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vertical-align: middle;
+  }
+  :root[data-theme="dark"] .pass-cell svg {
+    stroke: #8ab9e0;
   }
   #rows .train-row > td {
     padding: 11px 16px;
@@ -3425,13 +3455,16 @@ th {
       padding: 9px 8px;
     }
     #table-panel th.col-time {
-      width: 14%;
+      width: 78px;
     }
     #table-panel th.col-status {
       width: 16%;
     }
     #table-panel th.col-track {
-      width: 10%;
+      width: 56px;
+    }
+    #table-panel th.col-pass {
+      width: 76px;
     }
     #rows .train-row > td.track-cell {
       padding: 6px 4px;
@@ -4639,4 +4672,11 @@ body {
 }
 :root[data-theme="dark"] .formation-coupler i {
   background: #4c6780;
+}
+/* Passerende tog med samme tid inn og ut står én gang på mobil. */
+.mc-time small.mc-passing {
+  color: #1267a4;
+}
+:root[data-theme="dark"] .mc-time small.mc-passing {
+  color: #8ab9e0;
 }

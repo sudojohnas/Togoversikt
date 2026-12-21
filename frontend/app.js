@@ -238,6 +238,8 @@ function mobileStatus(x) {
 // ett kort per ankomst og avgang.
 // Samme grense som i style.css: minst 721 px, eller minst 540 px i landskap (mobil liggende).
 const wideScreen = window.matchMedia?.('(min-width: 721px), (min-width: 540px) and (orientation: landscape)');
+// Bare PC får egen Passering-kolonne; en telefon i landskap har ikke plass til den.
+const pcScreen = window.matchMedia?.('(min-width: 721px)');
 const PAIR_ROWS_STORAGE_KEY = 'togoversikt-pair-rows';
 let pairSameTrain = true;
 try { pairSameTrain = localStorage.getItem(PAIR_ROWS_STORAGE_KEY) !== 'off'; } catch {}
@@ -271,7 +273,7 @@ document.addEventListener('click', e => { if (!e.target.closest('.view-options')
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('view-options-panel').hidden) { setViewOptionsOpen(false); $('view-options-toggle').focus(); }
 });
-wideScreen?.addEventListener?.('change', () => {
+for (const query of [wideScreen, pcScreen]) query?.addEventListener?.('change', () => {
   if (!$('results').hidden && !$('table-panel').hidden && lastTrainItems.length) renderTrainRows();
   else renderTableHead();
 });
@@ -280,7 +282,8 @@ function renderTableHead() {
   const times = pairedRows() ? '<th class="col-time">Ankomst</th><th class="col-time">Avgang</th>'
     : boardMode === 'both' ? '<th class="col-time">Tid</th><th class="col-event"><span class="sr-only">Ankomst eller avgang</span></th>'
     : `<th class="col-time">${boardMode === 'arrival' ? 'Ankomst' : 'Avgang'}</th>`;
-  document.querySelector('#table-panel thead').innerHTML = `<tr>${times}<th class="col-train">Tog</th><th class="col-status">Status</th><th class="col-track">Spor</th></tr>`;
+  const passing = pcScreen?.matches ? '<th class="col-pass">Passering</th>' : '';
+  document.querySelector('#table-panel thead').innerHTML = `<tr>${times}<th class="col-train">Tog</th><th class="col-status">Status</th><th class="col-track">Spor</th>${passing}</tr>`;
 }
 
 function tableTime(x) {
@@ -305,9 +308,33 @@ function tableRow(primary, timeCells) {
     ${timeCells}
     <td class="train-cell">${tableTrain(primary)}</td>
     <td class="status-cell">${mobileStatus({...primary, planned_time: '', delay_minutes: delayMinutes(primary)})}</td>
-    <td class="track-cell"><b>${esc(platform || '–')}</b>${primary.passing ? '<small>Passerer</small>' : ''}</td>
+    <td class="track-cell"><b>${esc(platform || '–')}</b>${primary.passing && !pcScreen?.matches ? '<small>Passerer</small>' : ''}</td>
+    ${pcScreen?.matches ? `<td class="pass-cell">${primary.passing ? PASSING_CHECK : ''}</td>` : ''}
     ${mobileCard(primary)}
   </tr>`;
+}
+
+const PASSING_CHECK = '<svg viewBox="0 0 24 24" role="img" aria-label="Passerer"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+// Et tog som passerer uten stopp, står én gang med «Passerer» når ankomst og
+// avgang har samme planlagte tid. Venter det, for eksempel på et kryssingsspor,
+// står ankomst og avgang hver for seg.
+function mergePassings(items) {
+  const key = x => `${x.journey_id}::${Number(x.occurrence) || 0}`;
+  const plannedClock = x => String(x.planned_time || x.time || '');
+  const arrivals = new Map();
+  for (const x of items) if (x.passing && x.event_type === 'arrival') arrivals.set(key(x), x);
+  const merged = new Set();
+  for (const x of items) {
+    const arrival = x.passing && x.event_type === 'departure' ? arrivals.get(key(x)) : null;
+    if (arrival && plannedClock(arrival) === plannedClock(x)) merged.add(key(x));
+  }
+  if (!merged.size) return items;
+  return items.flatMap(x => {
+    if (!x.passing || !merged.has(key(x))) return [x];
+    if (x.event_type === 'arrival') return [];
+    return [{...x, passing_row: true}];
+  });
 }
 
 // Slår sammen ankomst og avgang for samme tog og samme besøk.
@@ -324,8 +351,12 @@ function pairEvents(items) {
 }
 
 function singleRow(x) {
-  const event = boardMode === 'both' ? `<td class="event-cell">${x.event_type === 'arrival' ? 'Ankomst' : x.event_type === 'graph' ? 'Rutegraf' : 'Avgang'}</td>` : '';
+  const event = boardMode === 'both' ? `<td class="event-cell">${eventLabel(x)}</td>` : '';
   return tableRow(x, `<td class="time-cell">${tableTime(x)}</td>${event}`);
+}
+
+function eventLabel(x) {
+  return x.passing_row ? 'Passerer' : x.event_type === 'arrival' ? 'Ankomst' : x.event_type === 'graph' ? 'Rutegraf' : 'Avgang';
 }
 
 function pairRow(pair) {
@@ -335,14 +366,18 @@ function pairRow(pair) {
 function mobileCard(x) {
   const cancelled = String(x.status || '').includes('Innstilt');
   const time = cancelled ? (x.planned_time || x.time) : x.time;
-  const event = boardMode === 'both' ? `<small>${x.event_type === 'arrival' ? 'Ankomst' : 'Avgang'}</small>` : '';
+  // På mobil står «Passerer» bare under tiden. Et tog som venter og har to
+  // tider, står med ankomst og avgang.
+  const passingLabel = x.passing_row || (x.passing && boardMode !== 'both');
+  const event = passingLabel ? '<small class="mc-passing">Passerer</small>'
+    : boardMode === 'both' ? `<small>${x.event_type === 'arrival' ? 'Ankomst' : 'Avgang'}</small>` : '';
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const platform = String(x.platform || '').trim();
   return `<td class="mcard">
       <div class="mc-time"><b>${esc(time)}</b>${event}</div>
       <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
       <div class="mc-status">${mobileStatus(x)}</div>
-      <div class="mc-track"><small>Spor</small><b>${esc(platform || '–')}</b>${x.passing ? '<em>Passerer</em>' : ''}</div>
+      <div class="mc-track"><small>Spor</small><b>${esc(platform || '–')}</b></div>
     </td>`;
 }
 
@@ -383,7 +418,7 @@ function overdueDisplay(x) {
 function unconfirmedNote(x) {
   if (!x || x.actual_time || x.graph_only) return '';
   if (/Innstilt|Passert|Ankommet/.test(String(x.status || ''))) return '';
-  const kind = x.event_type === 'arrival' ? 'ankomst' : 'avgang';
+  const kind = x.passing_row ? 'passering' : x.event_type === 'arrival' ? 'ankomst' : 'avgang';
   const expected = delayMinutes(x) ? x.time : '';
   // Hver del holdes samlet på én linje; skilleprikken forsvinner der teksten brytes.
   const note = (...parts) => `<small class="unconfirmed-note"><span class="note-parts">${parts.map((part, i) => `<span class="note-part">${i ? '<span class="sr-only">· </span>' : ''}${esc(part)}</span>`).join('')}</span></small>`;
@@ -477,7 +512,7 @@ function renderTrainRows() {
   }
   renderGraphSourceNotice(items);
   const shown = items.map(overdueDisplay);
-  const rows = pairedRows() ? pairEvents(shown) : shown;
+  const rows = pairedRows() ? pairEvents(shown) : boardMode === 'both' ? mergePassings(shown) : shown;
   const remaining = Math.max(0, rows.length - visibleRowCount);
   $('show-more').hidden = !remaining;
   $('show-more-btn').textContent = `Vis flere tog (${remaining} til)`;
