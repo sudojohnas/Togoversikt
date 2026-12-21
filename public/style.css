@@ -5227,6 +5227,8 @@ body {
   color: var(--rt-mute);
   font-size: 13px;
   font-weight: 700;
+}
+.rt-c.rt-track {
   line-height: 17px;
 }
 /* Points without real-time data: a lower row, small grey text, a hollow dot. */
