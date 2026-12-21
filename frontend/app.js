@@ -797,7 +797,7 @@ async function openDetail(itemKey, force=false) {
       <div class="detail-grid">
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
         <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(x.status)}</strong></div>
-        ${x.passing ? '<div><span>Stopp<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> – passerer uten stopp</span></strong></div>' : ''}
+        ${x.passing ? '<div><span>Stopper<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> – passerer uten stopp</span></strong></div>' : ''}
         ${fullyCancelled ? '' : `<div><span>Sist registrert</span><strong>${esc(x.current_location)}</strong></div>`}
       </div>
       ${x.limited ? '<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>' : ''}

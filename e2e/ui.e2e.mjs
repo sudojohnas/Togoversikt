@@ -147,7 +147,7 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   // Mobil: korte overskrifter og «Nei» i feltene.
   const grid = () => page.locator('#detail-content .detail-grid').innerText();
   assert.doesNotMatch(await grid(), /valgt punkt|uten stopp/i);
-  assert.match(await grid(), /Stopp\s+Nei/i);
+  assert.match(await grid(), /Stopper\s+Nei/i);
   // At toget passerer, står i Stopp-feltet; status er bare status.
   assert.doesNotMatch(await grid(), /Passerende/i);
   await page.evaluate(() => document.getElementById('detail').close());
