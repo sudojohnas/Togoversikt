@@ -147,6 +147,14 @@ function deepValue(obj,key) {
 }
 const isoClock = iso => iso ? String(iso).slice(11,16) : null;
 const isoDate = iso => iso ? String(iso).slice(0,10) : null;
+// Bane NOR marks a point «passing» when nothing is done there, also where the
+// train is planned to stand still, for example waiting for a train the other
+// way on a single track (5782 at Lassemoen 02:18–02:34). With a minute or more
+// between planned arrival and departure, the train stops there.
+function plannedDwell(arrival, departure) {
+  const dwell=Date.parse(departure || '')-Date.parse(arrival || '');
+  return Number.isFinite(dwell) && dwell>=60000;
+}
 function parseCall(call={}, state='planned') {
   const aimedArr=call.AimedArrivalTime || '', aimedDep=call.AimedDepartureTime || '';
   const expectedArr=call.ExpectedArrivalTime || '', expectedDep=call.ExpectedDepartureTime || '';
@@ -162,7 +170,7 @@ function parseCall(call={}, state='planned') {
     actual_arrival_iso:actualArr, actual_departure_iso:actualDep,
     planned:isoClock(planned), expected:isoClock(expected), actual:isoClock(actual),
     platform:call.DeparturePlatformName || call.ArrivalPlatformName || '',
-    passing:[call.DepartureBoardingActivity,call.ArrivalBoardingActivity].some(v=>String(v || '').toLowerCase()==='passthru'),
+    passing:[call.DepartureBoardingActivity,call.ArrivalBoardingActivity].some(v=>String(v || '').toLowerCase()==='passthru') && !plannedDwell(aimedArr,aimedDep),
     status_raw:cancelled?'cancelled':raw, state,
   };
 }
@@ -341,7 +349,7 @@ export async function parseTogkart(data) {
         expected_arrival_iso:expectedArr, expected_departure_iso:expectedDep,
         actual_arrival_iso:actualArr, actual_departure_iso:actualDep,
         planned:isoClock(planned), expected:isoClock(expected), actual:isoClock(actual),
-        platform:String(stop.track ?? stop.planned_track ?? ''), passing:String(stop.activity || '').toUpperCase()==='P',
+        platform:String(stop.track ?? stop.planned_track ?? ''), passing:String(stop.activity || '').toUpperCase()==='P' && !plannedDwell(aimedArr,aimedDep),
         status_raw:cancelled?'cancelled':'',
         state:(actualArr || actualDep || (Number.isInteger(currentIndex) && index===stops.length-1 && currentIndex>=index))?'recorded':'estimated',
         reached:Number.isInteger(currentIndex) && index===stops.length-1 && currentIndex>=index,

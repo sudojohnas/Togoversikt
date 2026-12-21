@@ -208,8 +208,27 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('i ruta er et punkt der toget venter et stopp, selv om Bane NOR kaller det passering', async t => {
+  // 823 er meldt som passering i Lillestrøm, men står der fra 12:38 til 12:44.
+  const at = time => `2026-06-15T${time}:00+02:00`;
+  const et = etXml().replace(/(<VehicleRef>823<\/VehicleRef>[\s\S]*?)(<\/EstimatedCalls>)/, `$1`
+    + `<EstimatedCall><StopPointRef>LLS</StopPointRef><StopPointName>Lillestrøm</StopPointName><AimedArrivalTime>${at('12:38')}</AimedArrivalTime><ExpectedArrivalTime>${at('12:41')}</ExpectedArrivalTime><ArrivalBoardingActivity>passThru</ArrivalBoardingActivity><AimedDepartureTime>${at('12:44')}</AimedDepartureTime><ExpectedDepartureTime>${at('12:46')}</ExpectedDepartureTime><DepartureBoardingActivity>passThru</DepartureBoardingActivity></EstimatedCall>`
+    + `<EstimatedCall><StopPointRef>EVL</StopPointRef><StopPointName>Eidsvoll</StopPointName><ArrivalBoardingActivity>passThru</ArrivalBoardingActivity><AimedArrivalTime>${at('13:10')}</AimedArrivalTime><ExpectedArrivalTime>${at('13:12')}</ExpectedArrivalTime><AimedDepartureTime>${at('13:10')}</AimedDepartureTime><ExpectedDepartureTime>${at('13:12')}</ExpectedDepartureTime><DepartureBoardingActivity>passThru</DepartureBoardingActivity></EstimatedCall>$2`);
+  assert.ok(et.includes('LLS') && et.includes('EVL'));
+  const {page, errors} = await openBoard(t, {api: {'/api/et': () => [200, 'application/xml', et]}});
+  await page.locator('#rows .train-row', {hasText: '823'}).first().click();
+  await page.waitForSelector('#detail-content .route-table');
+  const row = name => page.locator('#detail-content .rt-row', {hasText: name});
+  assert.doesNotMatch(await row('Lillestrøm').getAttribute('class'), /\bpassing\b/);
+  assert.match(await row('Lillestrøm').getAttribute('class'), /\bstops\b/);
+  // Kjører rett gjennom Eidsvoll (samme tid inn og ut): passering som før.
+  assert.match(await row('Eidsvoll').getAttribute('class'), /\bpassing\b/);
+  assert.deepEqual(errors, []);
+});
+
 test('et tog som passerer står én gang på mobil, og får hake i Passering-kolonnen på PC', async t => {
-  // 61 kjører gjennom på samme minutt; 5816 venter fra 12:30 til 12:36 og har to tider.
+  // 61 kjører gjennom på samme minutt. 5816 er meldt som passering, men venter fra
+  // 12:30 til 12:36 (for eksempel på et kryssende tog): det er et stopp.
   const trains = [BASE_TRAINS[0],
     {no: '61', line: 'F6', origin: 'Oslo S', destination: 'Trondheim S', aimed: '12:15', arrival: '12:15', platform: '1', passing: true, started: true},
     {no: '5816', origin: 'Alnabru', destination: 'Drammen', aimed: '12:36', arrival: '12:30', platform: '4', passing: true, started: true}];
@@ -242,7 +261,7 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 6);
   assert.deepEqual(await card('61').locator('.time-cell').allInnerTexts(), ['12:15', '12:15']);
   assert.equal(await card('61').locator('.pass-cell svg').count(), 1);
-  assert.equal(await card('5816').locator('.pass-cell svg').count(), 1);
+  assert.equal(await card('5816').locator('.pass-cell svg').count(), 0);
   assert.equal(await card('2150').locator('.pass-cell svg').count(), 0);
   assert.equal(await card('61').locator('.track-cell small').count(), 0);
   // Et godstog uten linje får ikke noe linjemerke.
@@ -264,11 +283,13 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
     assert.equal(await card('61').locator('.pass-cell').count(), 0);
     assert.equal((await card('61').locator('.track-cell small').innerText()).trim(), 'Passerer');
   }
-  // Bare ankomster på mobil: «Passerer» under tiden.
+  // Bare ankomster på mobil: 5816, som venter her, står som en ankomst.
   await page.setViewportSize({width: 390, height: 844});
   await page.click('#show-arrivals');
   await page.waitForFunction(() => [...document.querySelectorAll('#rows .train-row')].some(row => row.textContent.includes('5816')));
-  assert.equal((await card('5816').locator('.mc-time small').innerText()).trim(), 'Passerer');
+  // Som andre ankomster, uten «Passerer» under tiden.
+  assert.equal(await card('5816').locator('.mc-time small').count(), 0);
+  assert.equal((await card('5816').locator('.mc-time').innerText()).trim(), '12:30');
   assert.deepEqual(errors, []);
 });
 

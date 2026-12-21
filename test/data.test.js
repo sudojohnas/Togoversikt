@@ -110,6 +110,27 @@ test('uses Togkart final-stop position as arrival evidence without inventing an 
   }
 });
 
+test('a point marked «passing» where the train waits a minute or more is a stop (5782 at Lassemoen, 22.12)', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>String(url)==='/locations.json'
+    ? new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'))
+    : originalFetch(url);
+  const t=clock=>Date.parse(`2026-12-22T${clock}+01:00`)/1000;
+  try {
+    const data=await parseTogkart({Fares:[{train_no:5782,train_id:'5782:2026-12-21',origin:'BO',destination:'TND',stopindex:0,stops:[
+      {city:'EIT',sta:t('00:21:42'),std:t('00:21:42'),activity:'P'},
+      {city:'SGD',sta:t('00:53:00'),std:t('00:57:00'),activity:'P'},
+      {city:'LSM',sta:t('02:18:00'),std:t('02:34:00'),activity:'P'},
+      {city:'NSK',sta:t('01:50:00'),std:t('01:50:30'),activity:'P'},
+      {city:'GRG',sta:t('03:02:00'),std:t('03:10:00'),activity:'S'},
+    ]}]});
+    assert.deepEqual(data.journeys[0].route.map(call=>[call.code,call.passing]),
+      [['EIT',true],['SGD',false],['LSM',false],['NSK',true],['GRG',false]]);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test('a train that has arrived but not left is not «Passert» (3701 at Oslo S, 21.12)', async () => {
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>String(url)==='/locations.json'
