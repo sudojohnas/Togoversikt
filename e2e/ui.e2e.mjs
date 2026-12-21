@@ -744,7 +744,7 @@ test('på større skjerm står Lukk på høyde med Oppdater, og pillen kommer n�
   assert.deepEqual(errors, []);
 });
 
-test('startsiden har tips-knapp under kortene og OBS etter den', async t => {
+test('startsiden har velkomsttekst, tips-knapp under den og OBS etter den', async t => {
   const {server, url} = await startServer();
   const context = await browser.newContext({viewport: {width: 390, height: 844}});
   const page = await context.newPage();
@@ -754,10 +754,13 @@ test('startsiden har tips-knapp under kortene og OBS etter den', async t => {
   await page.goto(url);
   assert.equal(await page.locator('#welcome .kicker').count(), 0, '«Kom i gang» skal være borte');
   const order = await page.evaluate(() => {
-    const grid = document.querySelector('.welcome-grid'), tips = document.getElementById('tips-open'), obs = document.querySelector('.welcome-warning');
-    return [grid.compareDocumentPosition(tips) & Node.DOCUMENT_POSITION_FOLLOWING, tips.compareDocumentPosition(obs) & Node.DOCUMENT_POSITION_FOLLOWING];
+    const note = document.querySelector('.welcome-note'), tips = document.getElementById('tips-open'), obs = document.querySelector('.welcome-warning');
+    return [note.compareDocumentPosition(tips) & Node.DOCUMENT_POSITION_FOLLOWING, tips.compareDocumentPosition(obs) & Node.DOCUMENT_POSITION_FOLLOWING];
   });
-  assert.ok(order[0] && order[1], 'rekkefølgen skal være kortene, tips-knappen, OBS');
+  assert.ok(order[0] && order[1], 'rekkefølgen skal være velkomstteksten, tips-knappen, OBS');
+  // Velkomstteksten står der kortene Live, Rute, Plan og Arkiv sto.
+  assert.equal(await page.locator('.welcome-grid').count(), 0);
+  assert.match(await page.locator('.welcome-note').innerText(), /^Velkommen! .*Trykk på et tog for å se hele ruten\..*Jeg håper den blir til hjelp for deg!$/);
   await page.click('#tips-open');
   await page.waitForSelector('#tips-dialog[open]');
   assert.match(await page.locator('#tips-dialog').innerText(), /Legg til på Hjem-skjerm/);
@@ -847,10 +850,9 @@ test('«Fjern alle valg» gjør det lett å vise bare én togtype i ett spor', a
   assert.deepEqual(errors, []);
 });
 
-test('Arkiv-kortet teller arkiverte dager, og kalenderen stopper ved arkivets grense', async t => {
+test('kalenderen stopper ved arkivets grense', async t => {
   const dates = Array.from({length: 15}, (_, index) => `2026-06-${String(index + 1).padStart(2, '0')}`);
   const {page, errors} = await openBoard(t, {api: {'/api/archive-days': () => [200, 'application/json', JSON.stringify({dates})]}});
-  assert.equal(await page.locator('#archive-days').innerText(), 'Dagens arkiv går 15 dager tilbake.');
   await page.click('#date-display');
   await page.waitForSelector('#value-picker[open]');
   await page.click('#cal-prev');

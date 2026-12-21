@@ -458,32 +458,14 @@ th {
   line-height: 1.55;
   max-width: 680px;
 }
-.welcome-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-}
-@media (max-width: 1000px) {
-  .welcome-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-.welcome-grid strong {
-  font-size: 14px;
-  margin-bottom: 5px;
-}
-.welcome-grid span {
-  display: block;
-  color: #65727e;
-  font-size: 12px;
-  line-height: 1.45;
+/* Velkomsthilsen under søketeksten, der kortene Live, Rute, Plan og Arkiv sto. */
+.welcome .welcome-note {
+  margin-top: 14px;
 }
 [hidden] {
   display: none !important;
 }
 @media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
-  .welcome-grid {
-    grid-template-columns: 1fr;
-  }
   .welcome h2 {
     font-size: 23px;
   }
@@ -1903,7 +1885,6 @@ th {
   color: #93a8b9;
 }
 :root[data-theme="dark"] .welcome p,
-:root[data-theme="dark"] .welcome-grid span,
 :root[data-theme="dark"] .welcome-warning p {
   color: #a9b9c7;
 }
@@ -2219,36 +2200,6 @@ td {
 .note {
   line-height: 1.5;
 }
-.welcome-grid > div {
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-}
-.welcome-grid strong {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.welcome-grid strong::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #36a265;
-  box-shadow: 0 0 0 3px rgba(54, 162, 101, 0.16);
-}
-.welcome-grid > div:nth-child(2) strong::before {
-  background: #2866a9;
-  box-shadow: 0 0 0 3px rgba(40, 102, 169, 0.16);
-}
-.welcome-grid > div:nth-child(3) strong::before {
-  background: #8b97a3;
-  box-shadow: 0 0 0 3px rgba(139, 151, 163, 0.18);
-}
-.welcome-grid > div:nth-child(4) strong::before {
-  background: #c27a12;
-  box-shadow: 0 0 0 3px rgba(194, 122, 18, 0.18);
-}
 .welcome-warning {
   border: 1px solid #f0d6d8;
   border-radius: var(--r-md);
@@ -2445,7 +2396,6 @@ body.scroll-locked {
   .board-mode button {
     font-size: 12px;
   }
-  .welcome-grid > div,
   .welcome-warning {
     padding: 12px 14px;
   }
@@ -2509,10 +2459,6 @@ body.scroll-locked {
 }
 :root[data-theme="dark"] .train-row:hover {
   filter: brightness(1.12);
-}
-:root[data-theme="dark"] .welcome-grid > div {
-  background: #0b1d2d;
-  border-color: var(--line);
 }
 :root[data-theme="dark"] .welcome-warning {
   background: #2a1820;
@@ -2605,8 +2551,7 @@ body.scroll-locked {
 .operational-notices {
   margin-top: 8px;
 }
-.operational-notice,
-.welcome-grid > div {
+.operational-notice {
   padding: 11px 14px;
 }
 .route-graphs {
@@ -2626,10 +2571,6 @@ td {
 .welcome {
   margin-top: 10px;
   padding: 22px 24px;
-}
-.welcome-grid {
-  gap: 8px;
-  margin-top: 16px;
 }
 .welcome-warning {
   margin-top: 14px;
@@ -2676,16 +2617,6 @@ td {
   }
   .welcome {
     padding: 16px 14px;
-  }
-  .welcome-grid {
-    gap: 6px;
-    margin-top: 14px;
-  }
-  .welcome-grid > div {
-    padding: 9px 12px;
-  }
-  .welcome-grid span {
-    line-height: 1.4;
   }
   .welcome-warning {
     margin-top: 12px;
@@ -4307,24 +4238,6 @@ body {
 
 /* The four cards on a phone: two by two, so Tips, Støtt siden and Foreslå
    endringer are on the first screen. */
-@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
-  .welcome-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    margin-top: 12px;
-  }
-  .welcome-grid > div {
-    padding: 8px 10px;
-  }
-  .welcome-grid strong {
-    margin-bottom: 2px;
-    font-size: 13px;
-  }
-  .welcome-grid span {
-    font-size: 12px;
-    line-height: 1.35;
-  }
-}
 @media (max-width: 539px) {
   .welcome-actions .action-entry {
     gap: 6px;
@@ -4480,23 +4393,6 @@ body {
   cursor: not-allowed;
 }
 
-/* Small "Beta" label beside the Arkiv heading on the start page: a thin
-   grey outline, no fill. */
-.welcome-grid .beta-badge {
-  display: inline-block;
-  margin-left: 2px;
-  padding: 0 5px;
-  border: 1px solid #cfd6dd;
-  border-radius: 4px;
-  color: #65727e;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 16px;
-}
-:root[data-theme="dark"] .welcome-grid .beta-badge {
-  border-color: #3a4b5c;
-  color: #9eb0c1;
-}
 
 /* Note under a train that is past its planned time: each part stays on one
    line, and the dot between them is clipped away where the text wraps. */

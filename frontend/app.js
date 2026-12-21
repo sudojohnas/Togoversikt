@@ -1,4 +1,4 @@
-import { archiveDayCount, blockpostCodes, dailyGraphName, formationSummary, getArchiveDays, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
+import { blockpostCodes, dailyGraphName, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1492,11 +1492,3 @@ $('source-card').addEventListener('keydown', e => {
 setInterval(checkForUpdates, BOARD_REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdates(); });
 
-// The Arkiv card on the start page says how many days back actual times go,
-// counted from the archive until it holds all 31.
-(async () => {
-  try {
-    const days = archiveDayCount(await getArchiveDays(), localDate(new Date()));
-    if (days > 0) $('archive-days').textContent = `Dagens arkiv går ${days} ${days === 1 ? 'dag' : 'dager'} tilbake.`;
-  } catch {}
-})();
