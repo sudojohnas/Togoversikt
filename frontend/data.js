@@ -1127,10 +1127,20 @@ export function parseTrainFormation(xml='') {
     const cars=[];
     for(const [,tag,attributeText,,inner] of body.matchAll(/<(?:\w+:)?(Wagon|Engine)\b([^>]*?)(\/>|>([\s\S]*?)<\/(?:\w+:)?\1>)/g)) {
       const attributes=xmlAttributes(attributeText);
-      cars.push({kind:tag==='Engine'?'engine':'wagon',id:attributes.id || '',type:attributes.type || '',
+      // XDE76 is the short power unit in the middle of a type 76 set: no seats, no number.
+      cars.push({kind:tag==='Engine'?'engine':/^XDE/i.test(attributes.type || '')?'power':'wagon',id:attributes.id || '',type:attributes.type || '',
         number:attributes.commercialNumber || '',closed:String(attributes.state || '').toUpperCase()==='CLOSED',
         services:[...String(inner || '').matchAll(/category="([^"]+)"/g)].map(match=>match[1])});
     }
+    // Bane NOR numbers the type 76 wagons by place in the list and skips the fourth,
+    // where it expects the power unit. Listed from the other end, the power unit is
+    // third: it gets wagon 3 and the wagon beside it none. Give the number back.
+    cars.forEach((car,index)=>{
+      if(car.kind!=='power' || !car.number) return;
+      const neighbour=[cars[index+1],cars[index-1]].find(other=>other?.kind==='wagon' && !other.number);
+      if(neighbour) neighbour.number=car.number;
+      car.number='';
+    });
     if(cars.length) parts.push({...formationSet(cars),cars});
   }
   // Bane NOR lists the wagons from one end at some stations and from the other
@@ -1147,7 +1157,7 @@ export function parseTrainFormation(xml='') {
 export function formationSummary(formation) {
   const parts=formation?.parts || [];
   const cars=parts.flatMap(part=>part.cars);
-  const wagons=cars.filter(car=>car.kind==='wagon').length, engines=cars.length-wagons;
+  const wagons=cars.filter(car=>car.kind==='wagon').length, engines=cars.filter(car=>car.kind==='engine').length;
   const sets=parts.filter(part=>part.set), types=[...new Set(sets.map(part=>part.type))];
   return [types.length?`Type ${types.join(' + ')}`:'',sets.length?`${sets.length} sett`:'',engines?(engines===1?'Lok':`${engines} lok`):'',
     wagons?`${wagons} ${wagons===1?'vogn':'vogner'}`:''].filter(Boolean).join(' · ');

@@ -1416,6 +1416,20 @@ test('the wagons stand in the same order whichever end Bane NOR lists them from'
   assert.deepEqual(parseTrainFormation(toSets),parseTrainFormation(formation1003));
 });
 
+test('the power unit of a type 76 has no wagon number, and the wagon beside it gets it back', () => {
+  // Train 425 at Støren on 21 December 2026: Bane NOR gave the power unit wagon 3 and the BC76 none.
+  const listed=(cars)=>`<tf:TrainFormation xmlns:tf="x" direction="FROM"><tf:Vehicle><tf:TrainPart type="MAIN">${cars.map(([id,type,number,services=[]])=>wagon(id,type,number,services)).join('')}</tf:TrainPart></tf:Vehicle></tf:TrainFormation>`;
+  const train425=parseTrainFormation(listed([['76505','BMB76',1],['76405','BPB76',2],['76605','XDE76',3],['76305','BC76','',['wheelchair']],['76205','BPA76',4],['76105','BMA76',5]]));
+  const cars=train425.parts[0].cars;
+  assert.deepEqual(cars.map(car=>car.kind),['wagon','wagon','power','wagon','wagon','wagon']);
+  assert.deepEqual(cars.map(car=>car.number),['1','2','','3','4','5']);
+  assert.equal(train425.parts[0].set,'76-05');
+  assert.equal(formationSummary(train425),'Type 76 · 1 sett · 5 vogner');
+  // Listed from the other end, Bane NOR numbers it right; it stays as it is.
+  const train423=parseTrainFormation(listed([['76105','BMA76',1],['76205','BPA76',2],['76305','BC76',3,['wheelchair']],['76605','XDE76',''],['76405','BPB76',4],['76505','BMB76',5]]));
+  assert.deepEqual(train423.parts[0].cars.map(car=>car.number),['1','2','3','','4','5']);
+});
+
 test('an engine-hauled train has no sets, only an engine and wagons', () => {
   const formation=parseTrainFormation('<tf:TrainFormation xmlns:tf="x"><tf:Vehicle><tf:TrainPart type="MAIN"><tf:Engine id="2256" type="EL 18" length="18.5" state="CLOSED"/></tf:TrainPart>'
     +`<tf:TrainPart type="MAIN">${wagon('7012','B7',1)}${wagon('7044','B7',2)}</tf:TrainPart><tf:TrainPart type="MAIN">${wagon('7130','BF14',3)}</tf:TrainPart></tf:Vehicle></tf:TrainFormation>`);

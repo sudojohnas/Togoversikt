@@ -720,6 +720,8 @@ const SERVICE_ICONS = {
 };
 const serviceIcon = key => `<svg viewBox="0 0 24 24" aria-hidden="true">${SERVICE_ICONS[key][1]}</svg>`;
 let formationOpenFor = null;
+// How wide each kind of vehicle is drawn, against a wagon; also each set's share of the row.
+const CAR_WIDTH = {wagon: 1, engine: 0.8, power: 0.35};
 function formationHtml(formation, open) {
   const parts = formation?.parts || [];
   if (!parts.some(part => part.cars.some(car => car.kind === 'wagon'))) return '';
@@ -734,13 +736,14 @@ function formationHtml(formation, open) {
   let closed = 0;
   const car = c => {
     if (c.kind === 'engine') return '<div class="formation-car engine" title="Lok"><span class="formation-number">Lok</span></div>';
+    if (c.kind === 'power') return '<div class="formation-car power" title="Kraftenhet"><span class="sr-only">Kraftenhet</span></div>';
     const services = Object.keys(SERVICE_ICONS).filter(key => c.services.includes(key));
     services.forEach(key => used.add(key));
     if (c.closed) closed++;
     const title = [c.number ? `Vogn ${c.number}` : 'Vogn', c.type, c.closed ? 'stengt' : '', ...services.map(key => SERVICE_ICONS[key][0].toLowerCase())].filter(Boolean).join(' · ');
     return `<div class="formation-car${c.closed ? ' closed' : ''}" title="${esc(title)}"><span class="formation-number">${esc(c.number)}</span>${services.length ? `<span class="formation-icons">${services.map(serviceIcon).join('')}</span>` : ''}</div>`;
   };
-  const sets = groups.map(group => `<div class="formation-set" data-cars="${group.cars.length}"><div class="formation-cars">${group.cars.map(car).join('')}</div>${group.set ? `<div class="formation-set-label">${esc(group.set)}</div>` : ''}</div>`)
+  const sets = groups.map(group => `<div class="formation-set" data-cars="${group.cars.reduce((sum, c) => sum + (CAR_WIDTH[c.kind] ?? 1), 0)}"><div class="formation-cars">${group.cars.map(car).join('')}</div>${group.set ? `<div class="formation-set-label">${esc(group.set)}</div>` : ''}</div>`)
     .join('<div class="formation-coupler" aria-hidden="true"><i></i></div>');
   const legend = [...[...used].map(key => `<span>${serviceIcon(key)}${SERVICE_ICONS[key][0]}</span>`),
     closed ? `<span><i class="formation-closed-swatch"></i>${closed} ${closed === 1 ? 'vogn' : 'vogner'} stengt</span>` : ''].filter(Boolean).join('');

@@ -4572,6 +4572,14 @@ body {
   background: repeating-linear-gradient(135deg, #f1f3f5 0 4px, #e3e8ec 4px 8px);
   color: #98a2ab;
 }
+.formation-car.power {
+  flex: 0.35;
+  border-radius: 3px;
+  background: #e3e8ec;
+}
+:root[data-theme="dark"] .formation-car.power {
+  background: #1d3448;
+}
 .formation-car.engine {
   flex: 0.8;
   color: #66727f;
