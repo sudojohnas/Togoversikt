@@ -4780,5 +4780,81 @@ body {
   }
   .detail-grid > .detail-stop + div:last-child {
     grid-column: 1/-1;
+  }  /* The pill needs the whole row, also when there is no Operatør box; a
+     Status box that would then stand alone gets the whole row too. */
+  .detail-grid > .detail-seen,
+  .detail-grid > div:nth-child(odd):has(+ .detail-seen),
+  .detail-grid > div:nth-child(odd):has(+ .detail-stop + .detail-seen) {
+    grid-column: 1/-1;
+  }
+}
+
+/* Sist registrert: a «Vis i ruten ↓» pill that takes you to that stop in the
+   route. A long place name wraps beside the pill, which stays centred. */
+.detail-grid > .detail-seen {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.detail-seen > div {
+  flex: 1;
+  min-width: 0;
+}
+.seen-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1.5px solid #1267a4;
+  border-radius: 999px;
+  background: transparent;
+  color: #1267a4;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seen-pill svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.seen-pill:hover {
+  background: rgba(18, 103, 164, 0.08);
+}
+.seen-pill:focus-visible {
+  outline: 2px solid #1267a4;
+  outline-offset: 2px;
+}
+:root[data-theme="dark"] .seen-pill {
+  border-color: #8ab9e0;
+  color: #8ab9e0;
+}
+:root[data-theme="dark"] .seen-pill:hover {
+  background: rgba(138, 185, 224, 0.12);
+}
+:root[data-theme="dark"] .seen-pill:focus-visible {
+  outline-color: #8ab9e0;
+}
+.route-stop.flash {
+  animation: route-flash 1.6s ease-out;
+  border-radius: 8px;
+}
+@keyframes route-flash {
+  0%, 35% { background: rgba(18, 103, 164, 0.16); }
+  100% { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-stop.flash {
+    animation: none;
+    background: rgba(18, 103, 164, 0.14);
   }
 }

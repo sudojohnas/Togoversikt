@@ -223,6 +223,45 @@ test('et tog som er innstilt på hele ruta viser ikke «Sist registrert»', asyn
   assert.deepEqual(errors, []);
 });
 
+test('«Vis i ruten» ved Sist registrert ruller ned til stoppet i ruta', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 560}});
+  const open = async no => {
+    await page.locator('#rows .train-row', {hasText: no}).first().click();
+    await page.waitForSelector('#detail-content .detail-grid');
+  };
+  // Ikke registrert ennå: ingen pille.
+  await open('1175');
+  assert.equal(await page.locator('#seen-pill').count(), 0);
+  await page.evaluate(() => document.getElementById('detail').close());
+  await open('2150');
+  const pill = page.locator('#seen-pill');
+  assert.equal((await pill.innerText()).trim(), 'Vis i ruten');
+  // Pillen står på samme rad som stedet, og stedet står på én linje.
+  const [pillBox, placeBox] = await Promise.all([pill.boundingBox(), page.locator('#detail-content .detail-seen strong').boundingBox()]);
+  assert.ok(pillBox.x > placeBox.x + placeBox.width - 1, 'pillen står ikke til høyre for stedet');
+  assert.ok(placeBox.height < 30, 'stedet brytes');
+  const stop = page.locator('#route-last-seen');
+  assert.match(await stop.innerText(), /Lysaker/);
+  const inView = () => {
+    const box = document.getElementById('route-last-seen').getBoundingClientRect(), view = document.getElementById('detail').getBoundingClientRect();
+    return box.top >= view.top && box.bottom <= view.bottom;
+  };
+  const visible = () => page.evaluate(inView);
+  assert.equal(await visible(), false, 'stoppet er synlig før trykket, så testen sier ingenting');
+  await pill.click();
+  await page.waitForFunction(inView);
+  assert.match(await stop.getAttribute('class'), /flash/);
+  // Hele boksen kan trykkes på, ikke bare pillen.
+  await page.evaluate(() => { document.getElementById('detail').scrollTop = 0; });
+  await page.waitForFunction(() => {
+    const box = document.getElementById('route-last-seen').getBoundingClientRect(), view = document.getElementById('detail').getBoundingClientRect();
+    return box.bottom > view.bottom;
+  });
+  await page.locator('#detail-content .detail-seen > div').click();
+  await page.waitForFunction(inView);
+  assert.deepEqual(errors, []);
+});
+
 test('togvisningen og tipsene holder seg innenfor skjermen på en lav telefon', async t => {
   const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 560}});
   const inside = async selector => {

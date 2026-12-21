@@ -781,7 +781,7 @@ async function openDetail(itemKey, force=false) {
     const route = (x.route || []).map(stop => {
       const cls = stop.state === 'current' ? 'current' : stop.state === 'recorded' ? 'passed' : 'upcoming';
       const code = stop.code && stop.code !== stop.name ? ` <small>(${esc(stop.code)})</small>` : '';
-      return `<div class="route-stop ${cls} ${stop.selected ? 'selected' : ''}">
+      return `<div class="route-stop ${cls} ${stop.selected ? 'selected' : ''}"${stop === lastSeen ? ' id="route-last-seen"' : ''}>
         <div class="route-marker"></div>
         <div><strong>${esc(stop.name)}${code}${stop.passing ? '<em class="passing-badge">Passerende</em>' : ''}</strong>
         <span>${routeTime(stop)}${stop.platform ? ` · spor ${esc(stop.platform)}` : ''}${stop.status === 'Innstilt' ? ' · innstilt' : ''}</span></div>
@@ -805,7 +805,7 @@ async function openDetail(itemKey, force=false) {
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
         <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(x.status)}</strong></div>
         ${x.passing ? '<div class="detail-stop"><span>Stopper<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> – passerer uten stopp</span></strong></div>' : ''}
-        ${fullyCancelled ? '' : `<div><span>Sist registrert</span><strong>${esc(x.current_location)}${lastSeenAt ? ` <span class="detail-at">${esc(lastSeenAt)}</span>` : ''}</strong></div>`}
+        ${fullyCancelled ? '' : `<div${lastSeen ? ' class="detail-seen"' : ''}><div><span>Sist registrert</span><strong>${esc(x.current_location)}${lastSeenAt ? ` <span class="detail-at">${esc(lastSeenAt)}</span>` : ''}</strong></div>${lastSeen ? '<button type="button" class="seen-pill" id="seen-pill">Vis i ruten <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>' : ''}</div>`}
       </div>
       ${x.limited ? '<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>' : ''}
       ${sourceLinks}
@@ -815,6 +815,19 @@ async function openDetail(itemKey, force=false) {
     $('detail-content').querySelectorAll('.formation-set[data-cars]').forEach(set => { set.style.flexGrow = set.dataset.cars; });
     const refresh = $('detail-refresh');
     if (refresh) refresh.onclick = () => openDetail(itemKey, true);
+    // Sist registrert takes you down to that stop in the route, and lights it up briefly.
+    const seenBox = $('detail-content').querySelector('.detail-seen');
+    if (seenBox) seenBox.onclick = () => {
+      const stop = $('route-last-seen');
+      if (!stop) return;
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      stop.scrollIntoView({behavior: still ? 'auto' : 'smooth', block: 'center'});
+      stop.classList.remove('flash');
+      void stop.offsetWidth;
+      stop.classList.add('flash');
+      clearTimeout(stop.flashTimer);
+      stop.flashTimer = setTimeout(() => stop.classList.remove('flash'), 1700);
+    };
     const formationToggle = $('formation-toggle');
     if (formationToggle) formationToggle.onclick = () => {
       const open = formationToggle.getAttribute('aria-expanded') !== 'true';
