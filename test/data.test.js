@@ -110,6 +110,40 @@ test('uses Togkart final-stop position as arrival evidence without inventing an 
   }
 });
 
+test('a train that has arrived but not left is not «Passert» (3701 at Oslo S, 21.12)', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>String(url)==='/locations.json'
+    ? new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'))
+    : originalFetch(url);
+  const t=clock=>Date.parse(`2026-12-21T${clock}+01:00`)/1000;
+  const fare=(stopindex,stops)=>({Fares:[{train_no:3701,train_id:'3701:2026-12-21',origin:'DRM',destination:'GAR',line_no:'FLY1',stopindex,stops}]});
+  try {
+    // At Oslo S: arrived 04:34, leaves 04:40.
+    const atOslo=(await parseTogkart(fare(2,[
+      {city:'DRM',std:t('04:02:00'),ata:t('00:36:04'),atd:t('04:02:16')},
+      {city:'NTH',sta:t('04:32:10'),std:t('04:33:00'),ata:t('04:31:28'),atd:t('04:33:25')},
+      {city:'OSL',sta:t('04:36:00'),std:t('04:40:00'),eta:t('04:34:49'),ata:t('04:34:39')},
+      {city:'LLS',sta:t('04:49:00'),std:t('04:50:00')},
+      {city:'GAR',sta:t('05:02:00')},
+    ]))).journeys[0];
+    const oslo=atOslo.route[2];
+    assert.equal(journeyCallStatus(atOslo,oslo,'departure'),'I rute');
+    assert.equal(journeyCallStatus(atOslo,atOslo.route[1],'departure'),'Passert');
+    const detail=detailFromJourney(atOslo,'OSL','');
+    assert.equal(detail.status,'I rute');
+    assert.equal(detail.current_location,'Oslo S');
+    // At Drammen before 04:02: the set came in at 00:36, but the train has not started.
+    const atDrammen=(await parseTogkart(fare(0,[
+      {city:'DRM',std:t('04:02:00'),ata:t('00:36:04')},
+      {city:'OSL',sta:t('04:36:00'),std:t('04:40:00')},
+      {city:'GAR',sta:t('05:02:00')},
+    ]))).journeys[0];
+    assert.equal(journeyCallStatus(atDrammen,atDrammen.route[0],'departure'),'Planlagt');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test('treats a Togkart movement after terminal arrival as arrival, not departure', async () => {
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>String(url)==='/locations.json'

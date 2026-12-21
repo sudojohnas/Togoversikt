@@ -192,12 +192,12 @@ function callHasPassed(call) {
   if(!call) return false;
   // At a stop with a scheduled departure, arrival alone must not count as passed.
   // This keeps a passenger train at the platform as active until it actually departs.
-  if(callHasDeparture(call)) return Boolean(call.actual_departure_iso || callIsRecorded(call));
+  if(callHasDeparture(call)) return Boolean(call.actual_departure_iso || (callIsRecorded(call) && !call.awaiting_departure));
   // At the final stop there is no departure; actual arrival completes the call.
   return Boolean(call.actual_arrival_iso || call.actual_iso || callIsRecorded(call));
 }
 function journeyStarted(journey) {
-  return Boolean(journey?.route?.some(call => call.state==='recorded' &&
+  return Boolean(journey?.route?.some(call => call.state==='recorded' && !call.awaiting_departure &&
     (call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso)));
 }
 // Expected delay (whole minutes) for a journey that has not started yet, or null.
@@ -326,6 +326,10 @@ export async function parseTogkart(data) {
         status_raw:cancelled?'cancelled':'',
         state:(actualArr || actualDep || (Number.isInteger(currentIndex) && index===stops.length-1 && currentIndex>=index))?'recorded':'estimated',
         reached:Number.isInteger(currentIndex) && index===stops.length-1 && currentIndex>=index,
+        // Arrived, but the scheduled departure has not happened yet: the train is
+        // still at the platform. Togkart also records a set's arrival at the first
+        // stop long before it leaves (3701 at Drammen 00:36 for 04:02).
+        ...(actualArr && !actualDep && aimedDep ? {awaiting_departure:true} : {}),
         activity:stop.activity || ''
       };
     });
