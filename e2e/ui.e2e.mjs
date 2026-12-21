@@ -759,7 +759,7 @@ test('startsiden har fire kort om siden, tips-knapp under dem og OBS etter den',
   });
   assert.ok(order[0] && order[1], 'rekkefølgen skal være kortene, tips-knappen, OBS');
   assert.deepEqual(await page.locator('.welcome-feature strong').allInnerTexts(),
-    ['Sanntid fra Bane NOR', 'Rutegrafer, tolket', 'Hele ruta', 'Fremover og bakover']);
+    ['Sanntid fra Bane NOR', 'Tog fra rutegrafen', 'Hele ruta', 'Plan og arkiv']);
   // To og to på mobil, like høye i hver rad, og forklaringene starter likt.
   for (const viewport of [{width: 360, height: 780}, {width: 390, height: 844}, {width: 1280, height: 800}]) {
     await page.setViewportSize(viewport);
