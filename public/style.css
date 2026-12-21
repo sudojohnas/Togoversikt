@@ -3522,6 +3522,47 @@ th {
       font-size: 18px;
       line-height: 22px;
     }
+    /* Smale tidskolonner og sporkolonne; plassen går til togruta. */
+    #table-panel th.col-time {
+      width: 70px;
+    }
+    #table-panel th.col-time,
+    #rows .train-row > td.time-cell {
+      padding-left: 8px;
+      padding-right: 8px;
+    }
+    #table-panel th.col-time[data-short] {
+      font-size: 0;
+    }
+    #table-panel th.col-time[data-short]::before {
+      content: attr(data-short);
+      content: attr(data-short) / "";
+      font-size: 10.5px;
+    }
+    .tt b {
+      font-size: 17px;
+    }
+    /* Planlagt tid står overstreket under den nye tiden; ordet «Planlagt» leses bare opp. */
+    .tt small .planned-word {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .tt small .planned-clock {
+      text-decoration: line-through;
+    }
+    #table-panel th.col-track {
+      width: 50px;
+      padding-left: 4px;
+      padding-right: 4px;
+    }
+    #rows .train-row > td.track-cell {
+      padding-left: 4px;
+      padding-right: 4px;
+    }
   }
 }
 .sr-only {

@@ -498,6 +498,15 @@ test('liten telefon i landskap får samme visning som PC', async t => {
   const train = page.locator('#rows .train-row', {hasText: '2150'}).locator('.train-cell');
   const [route, meta] = await Promise.all(['.tr-route', '.tr-meta'].map(selector => train.locator(selector).boundingBox()));
   assert.ok(Math.abs(route.y - meta.y) < 4, 'ruta og tognummeret står ikke på samme linje');
+  // Smale tids- og sporkolonner med korte overskrifter; plassen går til togruta.
+  const widths = await page.$$eval('#table-panel thead th', heads => heads.map(head => head.getBoundingClientRect().width));
+  assert.ok(widths[0] <= 72 && widths[1] <= 72 && widths.at(-1) <= 52, `kolonnene er for brede: ${widths.join(', ')}`);
+  assert.deepEqual(await page.locator('#table-panel thead th').allTextContents(), ['Ankomst', 'Avgang', 'Tog', 'Status', 'Spor']);
+  assert.equal(await page.locator('#table-panel thead th').first().evaluate(head => getComputedStyle(head, '::before').content), '"Ank." / ""');
+  // Forsinket: ny tid, og den planlagte overstreket under, uten ordet «Planlagt».
+  const planned = page.locator('#rows .train-row', {hasText: '823'}).locator('.planned-clock').first();
+  assert.match(await planned.evaluate(el => getComputedStyle(el).textDecorationLine), /line-through/);
+  assert.equal(await planned.textContent(), '12:20');
   await page.setViewportSize({width: 667, height: 375});
   // Snudd til stående blir det mobilkort igjen.
   await page.setViewportSize({width: 375, height: 667});

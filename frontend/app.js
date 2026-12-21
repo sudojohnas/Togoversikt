@@ -289,9 +289,11 @@ for (const query of [wideScreen, pcScreen]) query?.addEventListener?.('change', 
 });
 
 function renderTableHead() {
-  const times = pairedRows() ? '<th class="col-time">Ankomst</th><th class="col-time">Avgang</th>'
+  // data-short: the heading on a phone on its side, where the time columns are narrow.
+  const timeHead = label => `<th class="col-time" data-short="${label === 'Ankomst' ? 'Ank.' : 'Avg.'}">${label}</th>`;
+  const times = pairedRows() ? timeHead('Ankomst') + timeHead('Avgang')
     : boardMode === 'both' ? '<th class="col-time">Tid</th><th class="col-event"><span class="sr-only">Ankomst eller avgang</span></th>'
-    : `<th class="col-time">${boardMode === 'arrival' ? 'Ankomst' : 'Avgang'}</th>`;
+    : timeHead(boardMode === 'arrival' ? 'Ankomst' : 'Avgang');
   const passing = pcScreen?.matches ? '<th class="col-pass">Passering</th>' : '';
   document.querySelector('#table-panel thead').innerHTML = `<tr>${times}<th class="col-train">Tog</th><th class="col-status">Status</th><th class="col-track">Spor</th>${passing}</tr>`;
 }
@@ -302,7 +304,9 @@ function tableTime(x) {
   const cancelled = String(x.status || '').includes('Innstilt');
   const delayed = String(x.status || '').includes('Forsinket');
   const time = cancelled ? (x.planned_time || x.time) : x.time;
-  const planned = delayed && x.planned_time && x.planned_time !== x.time ? `<small>Planlagt ${esc(x.planned_time)}</small>` : '';
+  // On a phone on its side the word is hidden and the planned time struck through.
+  const planned = delayed && x.planned_time && x.planned_time !== x.time
+    ? `<small><span class="planned-word">Planlagt </span><span class="planned-clock">${esc(x.planned_time)}</span></small>` : '';
   return `<span class="tt ${rowClass(x)}"><b>${esc(time)}</b>${planned}</span>`;
 }
 
