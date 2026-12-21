@@ -518,6 +518,28 @@ test('takes only passings from the graph, never a station SIRI already has', () 
   assert.equal(merged.route.filter(stop=>stop.graph_passing).length,1);
 });
 
+test('a long stop is one stop, whether the graph has its arrival or its departure', () => {
+  // Tog 2386 står på Røros fra 11:27 til 12:21. Rutegraf 11 tegner det som to
+  // biter: én som ender på Røros 11:27, og én som starter der 12:21.
+  const detail={source:'Bane NOR SIRI ET',route:[
+    {code:'GLM',name:'Glåmos',planned:'11:17',planned_arrival:'11:16',planned_departure:'11:17',state:'planned'},
+    {code:'ROS',name:'Røros',planned:'12:21',planned_arrival:'11:27',planned_departure:'12:21',state:'planned'},
+    {code:'OS',name:'Os',planned:'12:31',planned_arrival:'12:30',planned_departure:'12:31',state:'planned'},
+  ]};
+  const pieces=[
+    [{code:'GLM',time:'11:16'},{code:'RUG',name:'Rugeldalen',time:'11:21'},{code:'ROS',time:'11:27'}],
+    [{code:'ROS',time:'12:21'},{code:'OS',time:'12:31'}],
+    [{code:'GLM',time:'11:16'},{code:'ROS',time:'11:27'},{code:'ROS',time:'12:21'},{code:'OS',time:'12:31'}],
+  ];
+  for(const piece of pieces) {
+    const merged=mergeDetailRouteWithGraph(structuredClone(detail),piece,'ROS');
+    assert.equal(merged.route.filter(stop=>stop.code==='ROS').length,1,piece.map(point=>point.time).join(' '));
+    assert.equal(merged.route.filter(stop=>stop.selected).length,0);
+    assert.equal(merged.route.find(stop=>stop.code==='ROS').planned_arrival,'11:27');
+  }
+  assert.deepEqual(mergeDetailRouteWithGraph(structuredClone(detail),pieces[0],'ROS').route.map(stop=>stop.code),['GLM','RUG','ROS','OS']);
+});
+
 test('marks graph passings between SIRI-cancelled stops as cancelled', () => {
   const detail={source:'Bane NOR SIRI ET',route:[
     {code:'TBG',name:'Tønsberg',planned:'20:00',status:'Innstilt',state:'estimated'},

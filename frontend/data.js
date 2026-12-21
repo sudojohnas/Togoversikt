@@ -1509,14 +1509,23 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
     ...(archive?{plan_unavailable:false,plan_stale_since:null}:{})};
 }
 
+// A graph point is this stop when it is near any of the stop's times. A long
+// stop has its arrival and departure far apart (2386 at Røros: 11:27 and
+// 12:21), and the graph can draw either, or both as two pieces.
+function graphPointAtStop(stop, point) {
+  if(stop.code!==point.code) return false;
+  const times=[stop.planned_arrival,stop.planned_departure,stop.planned,stop.expected_arrival,stop.expected_departure,
+    stop.expected,stop.actual_arrival,stop.actual_departure,stop.actual].filter(Boolean);
+  return times.some(time=>clockDistance(time,point.time)<=30);
+}
+
 export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode='') {
   if(!detail?.route?.length || !graphRoute?.length) return detail;
   const route=detail.route, matches=[];
   let previousRouteIndex=-1;
   for(let graphIndex=0;graphIndex<graphRoute.length;graphIndex++) {
     const point=graphRoute[graphIndex];
-    const routeIndex=route.findIndex((stop,index)=>index>previousRouteIndex && stop.code===point.code &&
-      clockDistance(stop.planned || stop.actual || stop.expected,point.time)<=30);
+    const routeIndex=route.findIndex((stop,index)=>index>previousRouteIndex && graphPointAtStop(stop,point));
     if(routeIndex<0) continue;
     matches.push({graphIndex,routeIndex});
     previousRouteIndex=routeIndex;
@@ -1528,8 +1537,7 @@ export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode=''
   // graph only adds the points SIRI leaves out (block posts and stations the
   // train runs through), so a graph misread can never put a SIRI station in
   // the route twice or out of order.
-  const inSiriRoute=point=>route.some(stop=>stop.code===point.code &&
-    clockDistance(stop.planned || stop.actual || stop.expected,point.time)<=30);
+  const inSiriRoute=point=>route.some(stop=>graphPointAtStop(stop,point));
   const graphStops=graphRoute.flatMap((point,index)=>{
     const routeIndex=routeMatchByGraph.get(index);
     if(routeIndex!=null) return [route[routeIndex]];
