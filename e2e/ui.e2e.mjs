@@ -269,6 +269,18 @@ test('«Vis i ruten» ved Sist registrert ruller ned til stoppet i ruta', async 
   assert.deepEqual(errors, []);
 });
 
+test('ruta bruker våre stedsnavn når Bane NOR skriver et annet', async t => {
+  // Som MSK, som Bane NOR kaller «Melhus» ved siden av MEL Melhus.
+  const api = {'/api/sm': () => [200, 'application/xml', smXml()],
+    '/api/et': () => [200, 'application/xml', etXml().replaceAll('<StopPointName>Lysaker</StopPointName>', '<StopPointName>Lysaker gamle</StopPointName>')]};
+  const {page, errors} = await openBoard(t, {api});
+  await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
+  await page.waitForSelector('#detail-content .route-stop');
+  assert.match(await page.locator('#route-last-seen').innerText(), /^Lysaker\b/);
+  assert.doesNotMatch(await page.locator('#detail-content').innerText(), /Lysaker gamle/);
+  assert.deepEqual(errors, []);
+});
+
 test('togvisningen og tipsene holder seg innenfor skjermen på en lav telefon', async t => {
   const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 560}});
   const inside = async selector => {

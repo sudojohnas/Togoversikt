@@ -71,6 +71,9 @@ export async function trainGraphsForJourney(locationCode,date,route=[]) {
 export function placeName(name) {
   return typeof name === 'string' ? name.replace(/(^|\s)Bp\.?(?=\s|$)/g, '$1BP') : name;
 }
+// Our name for each location code, once the list has loaded. Bane NOR's live data
+// sometimes names a stop differently (MSK is «Melhus» there, next to MEL Melhus).
+let locationNameByCode = new Map();
 function searchKey(value='') {
   return String(value).replaceAll('.','').toLocaleLowerCase('no').replaceAll('ø','o').replaceAll('æ','ae').replaceAll('å','a')
     .normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
@@ -99,8 +102,14 @@ export function locationSearchRank(item, q) {
   return distance<=allowed ? {rank:3,distance} : null;
 }
 async function locations() {
-  if (!locationsPromise) locationsPromise = fetch('/locations.json').then(r => { if(!r.ok) throw new Error('Kunne ikke laste stedskoder'); return r.json(); })
-    .then(items => items.map(item => ({...item, name: placeName(item.name)})));
+  if (!locationsPromise) {
+    const promise = fetch('/locations.json').then(r => { if(!r.ok) throw new Error('Kunne ikke laste stedskoder'); return r.json(); })
+      .then(items => items.map(item => ({...item, name: placeName(item.name)})));
+    locationsPromise = promise;
+    // A failed load is tried again next time instead of being remembered.
+    promise.then(items => { locationNameByCode = new Map(items.map(item => [item.code, item.name])); },
+      () => { if (locationsPromise === promise) locationsPromise = null; });
+  }
   return locationsPromise;
 }
 export async function searchLocations(q, limit=15) {
@@ -141,7 +150,7 @@ function parseCall(call={}, state='planned') {
   const raw=call.DepartureStatus || call.ArrivalStatus || '';
   const cancelled=String(raw).toLowerCase()==='cancelled' || String(deepValue(call,'Cancellation') || '').toLowerCase()==='true';
   return {
-    code:call.StopPointRef || '', name:placeName(call.StopPointName) || call.StopPointRef || '',
+    code:call.StopPointRef || '', name:locationNameByCode.get(call.StopPointRef) || placeName(call.StopPointName) || call.StopPointRef || '',
     planned_iso:planned, expected_iso:expected, actual_iso:actual,
     aimed_arrival_iso:aimedArr, aimed_departure_iso:aimedDep,
     expected_arrival_iso:expectedArr, expected_departure_iso:expectedDep,
@@ -237,6 +246,11 @@ export function smFallbackStatus(call, eventType='auto') {
   // Stop Monitoring alone does not tell us whether the journey has actually begun.
   // The ET enrichment below upgrades started journeys to "I rute".
   return 'Planlagt';
+}
+// ET with our own place names: the location list is loaded alongside the feed.
+async function etFrom(textPromise) {
+  const [text] = await Promise.all([textPromise, locations().catch(() => null)]);
+  return parseEt(text);
 }
 function parseEt(xml) {
   const root=parser.parse(xml); const service=root?.Siri?.ServiceDelivery || {};
@@ -669,7 +683,7 @@ async function getLiveEt(force=false) {
   if(!force && liveEtCache && Date.now()-liveEtCache.ts<45000) return liveEtCache.data;
   if(!force && liveEtPromise) return liveEtPromise;
   const promise=(async()=>{
-    const data=parseEt(await fetchText('/api/et')); liveEtCache={ts:Date.now(),data}; return data;
+    const data=await etFrom(fetchText('/api/et')); liveEtCache={ts:Date.now(),data}; return data;
   })();
   if(!force) liveEtPromise=promise;
   try { return await promise; }
@@ -682,7 +696,7 @@ async function getFilteredEt(item, force=false) {
   if(item.line) p.set('Lines.LineDirection.LineRef',item.line); if(item.direction_ref) p.set('Lines.LineDirection.DirectionRef',item.direction_ref);
   const entry={ts:Date.now()};
   entry.promise=(async()=>{
-    const data=parseEt(await fetchText(`/api/et?${p}`)); filteredEtCache.set(key,{ts:Date.now(),data}); return data;
+    const data=await etFrom(fetchText(`/api/et?${p}`)); filteredEtCache.set(key,{ts:Date.now(),data}); return data;
   })();
   if(!force) filteredEtCache.set(key,entry);
   try { return await entry.promise; }
@@ -694,7 +708,7 @@ async function getLocationEt(locationCode, force=false) {
   const entry={ts:Date.now()};
   const p=new URLSearchParams({StopPointRef:key});
   entry.promise=(async()=>{
-    const data=parseEt(await fetchText(`/api/et?${p}`));
+    const data=await etFrom(fetchText(`/api/et?${p}`));
     locationEtCache.set(key,{ts:Date.now(),data});
     return data;
   })();
@@ -713,7 +727,7 @@ async function getTrainsEt(trainNumbers=[], force=false) {
   if(!force && cached && Date.now()-cached.ts<45000) return cached.data || cached.promise;
   const entry={ts:Date.now()};
   entry.promise=(async()=>{
-    const data=parseEt(await fetchText(`/api/et?${new URLSearchParams({TrainNumbers:key})}`));
+    const data=await etFrom(fetchText(`/api/et?${new URLSearchParams({TrainNumbers:key})}`));
     trainsEtCache.set(key,{ts:Date.now(),data}); return data;
   })();
   trainsEtCache.set(key,entry);
