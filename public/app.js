@@ -41,7 +41,7 @@
       ${Lo(r?.formation,yi===e)}
       <div class="detail-grid">
         ${i.operator?`<div><span>Operat\xF8r</span><strong>${y(i.operator)}</strong></div>`:""}
-        <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${i.passing?"Passerende \xB7 ":""}${y(i.status)}</strong></div>
+        <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${y(i.status)}</strong></div>
         ${i.passing?'<div><span>Stopp<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> \u2013 passerer uten stopp</span></strong></div>':""}
         ${s?"":`<div><span>Siste registrerte punkt</span><strong>${y(i.current_location)}</strong></div>`}
       </div>

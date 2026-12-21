@@ -148,6 +148,8 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   const grid = () => page.locator('#detail-content .detail-grid').innerText();
   assert.doesNotMatch(await grid(), /valgt punkt|uten stopp/i);
   assert.match(await grid(), /Stopp\s+Nei/i);
+  // At toget passerer, står i Stopp-feltet; status er bare status.
+  assert.doesNotMatch(await grid(), /Passerende/i);
   await page.evaluate(() => document.getElementById('detail').close());
   // PC: tidene står som før, og passerende tog har hake.
   await page.setViewportSize({width: 1280, height: 800});
