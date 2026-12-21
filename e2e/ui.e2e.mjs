@@ -184,6 +184,11 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   assert.equal(await card('5816').locator('.pass-cell svg').count(), 1);
   assert.equal(await card('2150').locator('.pass-cell svg').count(), 0);
   assert.equal(await card('61').locator('.track-cell small').count(), 0);
+  // Et godstog uten linje får ikke noe linjemerke.
+  await card('5816').first().click();
+  await page.waitForSelector('#detail-content .detail-head p');
+  assert.equal(await page.locator('#detail-content .detail-line').count(), 0);
+  await page.evaluate(() => document.getElementById('detail').close());
   // PC: de lange tekstene står som før.
   await card('61').click();
   await page.waitForSelector('#detail-content .detail-grid');
@@ -232,6 +237,8 @@ test('«Vis i ruten» ved Sist registrert ruller ned til stoppet i ruta', async 
   // Ikke registrert ennå: ingen pille.
   await open('1175');
   assert.equal(await page.locator('#seen-pill').count(), 0);
+  // Linja står som et merke foran strekningen.
+  assert.equal(await page.locator('#detail-content .detail-head p .detail-line').innerText(), 'R21');
   await page.evaluate(() => document.getElementById('detail').close());
   await open('2150');
   const pill = page.locator('#seen-pill');

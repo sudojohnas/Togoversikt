@@ -798,8 +798,10 @@ async function openDetail(itemKey, force=false) {
     const sourceLinks=graphLinks.length ? `<div class="detail-source-links"><span>Rutegraf hos Bane NOR</span>${graphLinks.map(link=>
       `<a class="detail-source-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.name)} <span aria-hidden="true">↗</span></a>`
     ).join('')}</div>` : '';
+    // The line (R12, L1, FLY2 …) as a small sign in front of the route, as on the board.
+    const lineNo = [x.line, item?.line].find(line => line && line !== '-' && !/^graf\b/i.test(String(line))) || '';
     $('detail-content').innerHTML = `
-      <div class="detail-head"><div><div class="kicker">${esc(filterCategory(x))}</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
+      <div class="detail-head"><div><div class="kicker">${esc(filterCategory(x))}</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${lineNo ? `<span class="detail-line">${esc(lineNo)}</span>` : ''}${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
       ${formationHtml(item?.formation, formationOpenFor === itemKey)}
       <div class="detail-grid">
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}

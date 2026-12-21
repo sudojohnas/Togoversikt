@@ -4865,3 +4865,37 @@ body {
     background: rgba(18, 103, 164, 0.14);
   }
 }
+
+/* Line sign in front of the route in the train view: «[R12] Kongsberg → Eidsvoll». */
+.detail-head p .detail-line {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  margin-right: 8px;
+  padding: 0 7px;
+  border: 1.5px solid currentColor;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: 2px;
+  font-variant-numeric: tabular-nums;
+}
+/* The route line («[R12] Kongsberg → Eidsvoll») runs under the Oppdater
+   button too, so a line sign does not push a long route onto two lines. */
+.detail-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0;
+}
+.detail-head > div {
+  display: contents;
+}
+.detail-head > .detail-refresh {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: start;
+}
+.detail-head p {
+  grid-column: 1 / -1;
+}
