@@ -269,7 +269,7 @@ test('«Vis i ruten» ved Sist registrert ruller ned til stoppet i ruta', async 
   assert.deepEqual(errors, []);
 });
 
-test('blokkposter er skjult i ruta til bryteren slås på, og valget huskes ikke', async t => {
+test('punkter uten sanntidsdata er skjult i ruta til bryteren slås på, og valget huskes ikke', async t => {
   const blockpost = '<EstimatedCall><StopPointRef>KJM</StopPointRef><StopPointName>Kjerringmyrene Bp.</StopPointName><AimedDepartureTime>2026-06-15T12:15:00+02:00</AimedDepartureTime></EstimatedCall>';
   const et = etXml().replace('<DeparturePlatformName>2</DeparturePlatformName></EstimatedCall>', `<DeparturePlatformName>2</DeparturePlatformName></EstimatedCall>${blockpost}`);
   assert.ok(et.includes('KJM'));
@@ -280,8 +280,8 @@ test('blokkposter er skjult i ruta til bryteren slås på, og valget huskes ikke
     await page.waitForSelector('#detail-content .route-stop');
   };
   const stop = page.locator('#detail-content .route-stop', {hasText: 'Kjerringmyrene BP'});
-  const toggle = page.locator('#blockpost-switch');
-  const note = page.locator('#blockpost-note');
+  const toggle = page.locator('#planned-switch');
+  const note = page.locator('#planned-note');
   await open('2150');
   assert.equal(await stop.isVisible(), false, 'blokkposten vises før bryteren er slått på');
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
@@ -293,9 +293,10 @@ test('blokkposter er skjult i ruta til bryteren slås på, og valget huskes ikke
   assert.equal(await stop.isVisible(), true);
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   assert.match(await note.innerText(), /ikke sanntidsdata/);
+  assert.match(await toggle.innerText(), /Vis punkter uten sanntidsdata/);
   // Oppdater beholder valget.
   await page.click('#detail-refresh');
-  await page.waitForSelector('#blockpost-switch[aria-checked="true"]');
+  await page.waitForSelector('#planned-switch[aria-checked="true"]');
   assert.equal(await stop.isVisible(), true);
   // Lukket og åpnet igjen: av.
   await page.evaluate(() => document.getElementById('detail').close());
@@ -303,10 +304,19 @@ test('blokkposter er skjult i ruta til bryteren slås på, og valget huskes ikke
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
   assert.equal(await stop.isVisible(), false);
   await page.evaluate(() => document.getElementById('detail').close());
-  // Et tog uten blokkposter får ingen bryter.
+  // Et tog uten slike punkter får ingen bryter.
   await open('823');
   assert.equal(await toggle.count(), 0);
   assert.equal(await page.locator('#detail-content h3', {hasText: 'Rute'}).count(), 1);
+  await page.evaluate(() => document.getElementById('detail').close());
+  // Åpnet fra et punkt uten sanntidsdata (her en blokkpost): bryteren står på fra start.
+  await page.evaluate(() => { document.getElementById('station-search').dataset.code = 'RÅS'; });
+  await open('2150');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  assert.equal(await stop.isVisible(), true);
+  assert.equal(await note.isVisible(), true);
+  await toggle.click();
+  assert.equal(await stop.isVisible(), false);
   assert.deepEqual(errors, []);
 });
 

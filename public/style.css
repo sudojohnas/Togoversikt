@@ -4963,9 +4963,9 @@ body {
   fill: #7389a0;
 }
 
-/* «Vis blokkposter» beside the Rute heading. Blokkposter have no real-time data,
+/* «Vis punkter uten sanntidsdata» beside the Rute heading. Blokkposter and graph-only points have no real-time data,
    so the route hides them until the switch is turned on. */
-.route:not(.show-blockposts) > .route-blockpost {
+.route:not(.show-planned) > .route-planned-only {
   display: none;
 }
 .route-head {
@@ -4978,7 +4978,7 @@ body {
 .detail .route-head h3 {
   margin: 0;
 }
-.blockpost-switch {
+.planned-switch {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -4993,7 +4993,7 @@ body {
   font-weight: 700;
   cursor: pointer;
 }
-.blockpost-track {
+.planned-track {
   position: relative;
   flex: none;
   width: 36px;
@@ -5002,7 +5002,7 @@ body {
   background: #c9d2da;
   transition: background 0.15s;
 }
-.blockpost-track::after {
+.planned-track::after {
   content: "";
   position: absolute;
   top: 3px;
@@ -5014,18 +5014,18 @@ body {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   transition: left 0.15s;
 }
-.blockpost-switch[aria-checked="true"] .blockpost-track {
+.planned-switch[aria-checked="true"] .planned-track {
   background: #1267a4;
 }
-.blockpost-switch[aria-checked="true"] .blockpost-track::after {
+.planned-switch[aria-checked="true"] .planned-track::after {
   left: 17px;
 }
-.blockpost-switch:focus-visible {
+.planned-switch:focus-visible {
   outline: 2px solid #1267a4;
   outline-offset: 3px;
   border-radius: 6px;
 }
-.blockpost-note {
+.planned-note {
   margin: -2px 0 12px;
   padding: 7px 10px;
   border: 1px solid #f0d9a0;
@@ -5035,26 +5035,26 @@ body {
   font-size: 12.5px;
   font-weight: 600;
 }
-.blockpost-note[hidden] {
+.planned-note[hidden] {
   display: none;
 }
-:root[data-theme="dark"] .blockpost-switch {
+:root[data-theme="dark"] .planned-switch {
   color: #9fb0bf;
 }
-:root[data-theme="dark"] .blockpost-track {
+:root[data-theme="dark"] .planned-track {
   background: #34495c;
 }
-:root[data-theme="dark"] .blockpost-switch[aria-checked="true"] .blockpost-track {
+:root[data-theme="dark"] .planned-switch[aria-checked="true"] .planned-track {
   background: #4a8fc6;
 }
-:root[data-theme="dark"] .blockpost-note {
+:root[data-theme="dark"] .planned-note {
   border-color: #6b5320;
   background: #2e2410;
   color: #f2d18b;
 }
 @media (prefers-reduced-motion: reduce) {
-  .blockpost-track,
-  .blockpost-track::after {
+  .planned-track,
+  .planned-track::after {
     transition: none;
   }
 }
