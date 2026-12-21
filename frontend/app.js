@@ -619,9 +619,10 @@ function resetFilters() {
   renderTrainRows();
 }
 
-function applyTrainData(d) {
+// silent: the board's own refresh. Shows as many trains as before and keeps
+// the trains on screen where they are.
+function applyTrainData(d, {silent=false}={}) {
   lastDataSignature = dataSignature(d);
-  $('update-notice').hidden = true;
   if (d.location_code) $('station-search').dataset.code = d.location_code;
   if (d.location) { $('station-search').value = d.location; syncSearchClear(); }
   if (activeLocationCode && d.location_code && activeLocationCode !== d.location_code) {
@@ -631,7 +632,7 @@ function applyTrainData(d) {
   activeLocationCode = d.location_code || activeLocationCode;
   lastTrainItems = d.items || [];
   lastBoardFrom = $('from').value || '00:00';
-  visibleRowCount = ROW_PAGE_SIZE;
+  if (!silent) visibleRowCount = ROW_PAGE_SIZE;
   renderDataWarning(d);
   lastOperationalNotices = d.operational_notices || [];
   renderOperationalNotices();
@@ -642,8 +643,32 @@ function applyTrainData(d) {
   $('results').removeAttribute('aria-busy');
   $('train-loading').hidden = true;
   $('table-panel').hidden = false;
-  renderTrainRows();
+  if (silent) keepRowsInPlace(renderTrainRows);
+  else renderTrainRows();
   updateNextDayButton();
+}
+
+// The first train row on screen, and where it stands. After the board is
+// drawn again, the page is scrolled so it stands there again: trains that
+// left above it do not pull it up, new ones do not push it down. A train that
+// is gone is replaced by the next one that is still there.
+function keepRowsInPlace(render) {
+  const rows = [...$('rows').querySelectorAll('.train-row')];
+  const tableTop = $('table-panel').getBoundingClientRect().top;
+  const visible = rows.findIndex(row => row.getBoundingClientRect().bottom > 0);
+  const anchors = tableTop < 0 && visible >= 0
+    ? rows.slice(visible).map(row => ({id: row.dataset.id, top: row.getBoundingClientRect().top})) : [];
+  const focusedId = document.activeElement?.classList?.contains('train-row') ? document.activeElement.dataset.id : null;
+  render();
+  const byId = id => [...$('rows').querySelectorAll('.train-row')].find(row => row.dataset.id === id);
+  for (const anchor of anchors) {
+    const row = byId(anchor.id);
+    if (!row) continue;
+    const shift = row.getBoundingClientRect().top - anchor.top;
+    if (shift) window.scrollBy({top: shift, left: 0, behavior: 'instant'});
+    break;
+  }
+  if (focusedId) byId(focusedId)?.focus({preventScroll: true});
 }
 
 async function loadRouteGraphs(requestId) {
@@ -693,7 +718,6 @@ async function loadTrains(allowModeFallback=true) {
   $('next-day').hidden = true;
   $('show-more').hidden = true;
   $('data-warning').hidden = true;
-  $('update-notice').hidden = true;
   loadRouteGraphs(requestId);
   try {
     let d = await queryTrains(currentTrainQuery());
@@ -1367,23 +1391,60 @@ document.addEventListener('keydown', e => {
 });
 if (location.hash === '#togkart') showTrainMap();
 
+// Today's board refreshes itself this often while the page is visible.
+const BOARD_REFRESH_MS = 30000;
+let boardPointerDown = false, pendingBoardData = null, lastScrollAt = 0;
+
+// Fetches the board again in the background and shows it without loading
+// or scrolling. Nothing is swapped while a finger or the mouse is down on
+// the page, or while it scrolls, so a train does not move away under a tap
+// or a swipe; it waits until the page is still.
 async function checkForUpdates() {
-  if (updateCheckRunning || $('results').hidden || !$('station-search').dataset.code) return;
+  if (updateCheckRunning || $('results').hidden || $('table-panel').hidden || !$('station-search').dataset.code) return;
   if ($('date').value !== localDate(new Date()) || document.hidden) return;
   updateCheckRunning = true;
   try {
-    const requestedCode = $('station-search').dataset.code;
-    const checkFrom = autoFromNow ? localTime(new Date()) : ($('from').value || '00:00');
-    const d = await queryTrains(currentTrainQuery(checkFrom));
-    const signature = dataSignature(d);
-    if ($('station-search').dataset.code !== requestedCode) return;
-    if (lastDataSignature !== null && signature !== lastDataSignature) $('update-notice').hidden = false;
+    const requestId = loadRequestId, query = currentTrainQuery(autoFromNow ? localTime(new Date()) : ($('from').value || '00:00'));
+    const d = await queryTrains(query);
+    // A new search, another mode or date while this was under way wins.
+    if (requestId !== loadRequestId || $('station-search').dataset.code !== query.locationCode ||
+      boardMode !== query.eventType || $('date').value !== query.date) return;
+    const changedFrom = autoFromNow && $('from').value !== query.fromTime;
+    if (!changedFrom && dataSignature(d) === lastDataSignature) return;
+    pendingBoardData = {d, fromTime: changedFrom ? query.fromTime : null, requestId};
+    applyWhenStill();
   } catch (_) {
     // Bakgrunnssjekk skal aldri forstyrre brukeren.
   } finally {
     updateCheckRunning = false;
   }
 }
+
+function applyPendingBoardData() {
+  const pending = pendingBoardData;
+  pendingBoardData = null;
+  if (!pending || pending.requestId !== loadRequestId) return;
+  if (pending.fromTime) { $('from').value = pending.fromTime; syncPickerButtons(); }
+  applyTrainData(pending.d, {silent: true});
+}
+const STILL_MS = 400;
+let stillTimer = 0;
+function applyWhenStill() {
+  clearTimeout(stillTimer);
+  if (!pendingBoardData) return;
+  const wait = STILL_MS - (Date.now() - lastScrollAt);
+  if (boardPointerDown) return;
+  if (wait > 0) { stillTimer = setTimeout(applyWhenStill, wait); return; }
+  applyPendingBoardData();
+}
+document.addEventListener('pointerdown', () => { boardPointerDown = true; }, true);
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => {
+  boardPointerDown = false;
+  // Let the tap finish (and open a train) before the board changes.
+  lastScrollAt = Math.max(lastScrollAt, Date.now());
+  applyWhenStill();
+}, true);
+window.addEventListener('scroll', () => { lastScrollAt = Date.now(); if (pendingBoardData) applyWhenStill(); }, {passive: true});
 
 
 $('filter-open').addEventListener('click', () => { renderFilterOptions(); $('filter-dialog').showModal(); });
@@ -1428,9 +1489,7 @@ $('source-card').addEventListener('keydown', e => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); refreshTrains(); }
 });
 
-$('apply-update').addEventListener('click', refreshTrains);
-
-setInterval(checkForUpdates, 60000);
+setInterval(checkForUpdates, BOARD_REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdates(); });
 
 // The Arkiv card on the start page says how many days back actual times go,

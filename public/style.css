@@ -477,7 +477,6 @@ th {
   font-size: 12px;
   line-height: 1.45;
 }
-.update-notice[hidden],
 [hidden] {
   display: none !important;
 }
@@ -490,33 +489,6 @@ th {
   }
   .welcome p {
     font-size: 14px;
-  }
-}
-.update-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid #b7cbe0;
-  background: #eef5fb;
-  color: #24445f;
-  font-weight: 750;
-}
-.update-notice button {
-  font-size: 12px;
-  background: #244d70;
-  border-color: #244d70;
-}
-@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
-  .update-notice {
-    position: sticky;
-    top: 6px;
-    z-index: 15;
-    margin: 7px 0;
-    box-shadow: 0 5px 18px rgba(31, 57, 80, 0.12);
-  }
-  .update-notice button {
-    height: 32px;
   }
 }
 .train-loading {
@@ -1945,11 +1917,6 @@ th {
 :root[data-theme="dark"] .summary-update-card:active {
   background: #19384f;
 }
-:root[data-theme="dark"] .update-notice {
-  background: #102e48;
-  color: #bcdaf2;
-  border-color: #38617f;
-}
 :root[data-theme="dark"] .operational-notice {
   background: #302918;
   border-color: #8a6a20 #8a6a20 #8a6a20 #d59a00;
@@ -2203,13 +2170,8 @@ button:active:not(:disabled) {
     0 2px 6px -2px rgba(20, 32, 44, 0.3);
 }
 .blockpost-notice,
-.board-mode,
-.update-notice {
+.board-mode {
   border-radius: var(--r-md);
-}
-.update-notice button {
-  border-radius: var(--r-sm);
-  padding: 0 14px;
 }
 .operational-notice {
   border-radius: var(--r-lg);
@@ -2655,13 +2617,6 @@ body.scroll-locked {
   min-height: 36px;
   padding: 6px 11px;
 }
-.update-notice {
-  margin: 8px 0;
-  padding: 5px 6px 5px 12px;
-}
-.update-notice button {
-  height: 30px;
-}
 td {
   padding: 8px 10px;
 }
@@ -2769,9 +2724,6 @@ th {
 }
 .detail-grid span {
   letter-spacing: 0.05em;
-}
-.update-notice {
-  font-size: 12px;
 }
 .welcome-warning {
   border-left: 1px solid #f0d6d8;
@@ -3837,9 +3789,6 @@ body {
   .site-menu-panel {
     top: calc(62px + env(safe-area-inset-top) + var(--app-top-extra));
     max-height: calc(100dvh - 76px - env(safe-area-inset-top) - var(--app-top-extra) - env(safe-area-inset-bottom));
-  }
-  .update-notice {
-    top: calc(6px + env(safe-area-inset-top) + var(--app-top-extra));
   }
 }
 @media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {

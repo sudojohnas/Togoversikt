@@ -456,6 +456,50 @@ test('togvisningen oppdaterer seg selv uten å hoppe, og bare med dagens tog', a
   assert.deepEqual(errors, []);
 });
 
+test('tavla oppdaterer seg selv uten å laste eller flytte togene man ser på', async t => {
+  // 20 tog fra 12:05. De to første forsvinner, og ett blir forsinket, mens man ser på tavla.
+  const clock = minutes => `12:${String(minutes).padStart(2, '0')}`;
+  const all = Array.from({length: 20}, (_, i) => ({no: String(3000 + i), line: 'L1', origin: 'Spikkestad', destination: 'Lillestrøm',
+    aimed: clock(5 + i * 2), platform: String(1 + (i % 4)), started: true}));
+  let trains = all;
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  const {page, errors} = await openBoard(t, {api, viewport: {width: 390, height: 600}});
+  const rows = page.locator('#rows .train-row');
+  await page.waitForFunction(() => document.querySelectorAll('#rows .train-row').length === 20);
+  // Rull så tog 3010 står øverst på skjermen.
+  const anchor = page.locator('#rows .train-row', {hasText: '3010'});
+  await page.evaluate(() => { const row = [...document.querySelectorAll('#rows .train-row')].find(r => r.textContent.includes('3010')); window.scrollBy(0, row.getBoundingClientRect().top - 40); });
+  const topBefore = (await anchor.boundingBox()).y;
+  await page.evaluate(() => {
+    window.sawLoading = false;
+    new MutationObserver(() => { if (!document.getElementById('train-loading').hidden) window.sawLoading = true; })
+      .observe(document.getElementById('train-loading'), {attributes: true});
+  });
+  trains = [...all.slice(2, 12), {...all[12], expected: clock(5 + 12 * 2 + 4)}, ...all.slice(13)];
+  const tick = async seconds => {
+    await page.clock.setFixedTime(new Date(NOW.getTime() + seconds * 1000));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  };
+  // Mens fingeren er nede, endres ingenting.
+  await page.mouse.move(5, 300);
+  await page.mouse.down();
+  // SIRI ET mellomlagres 45 s i nettleseren, så gå så langt fram at begge kildene er nye.
+  await tick(46);
+  await page.waitForTimeout(800);
+  assert.equal(await rows.count(), 20);
+  await page.mouse.up();
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 48 * 1000));
+  for (let i = 0; i < 30 && await rows.count() !== 18; i++) await page.waitForTimeout(100);
+  assert.equal(await rows.count(), 18);
+  assert.equal(await page.locator('#rows .train-row', {hasText: '3000'}).count(), 0);
+  assert.match(await page.locator('#rows .train-row', {hasText: '3012'}).locator('.mc-status').innerText(), /\+4 min/);
+  // Toget øverst på skjermen står der det sto, selv om to tog over det er borte.
+  assert.ok(Math.abs((await anchor.boundingBox()).y - topBefore) < 2, `toget flyttet seg fra ${topBefore} til ${(await anchor.boundingBox()).y}`);
+  assert.equal(await page.evaluate(() => window.sawLoading), false);
+  assert.ok(await page.locator('#update-notice').count() === 0);
+  assert.deepEqual(errors, []);
+});
+
 test('ruta bruker våre stedsnavn når Bane NOR skriver et annet', async t => {
   // Som MSK, som Bane NOR kaller «Melhus» ved siden av MEL Melhus.
   const api = {'/api/sm': () => [200, 'application/xml', smXml()],
