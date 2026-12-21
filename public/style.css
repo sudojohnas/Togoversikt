@@ -4754,3 +4754,20 @@ body {
     font-size: 20px;
   }
 }
+
+/* «Hjerkinn 03:58» under Sist registrert: the time a little lighter, and never
+   on a line of its own apart from its digits. */
+.detail-grid span.detail-at {
+  display: inline;
+  margin: 0;
+  color: var(--mute, #65727e);
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="dark"] .detail-grid span.detail-at {
+  color: #9eb0c1;
+}

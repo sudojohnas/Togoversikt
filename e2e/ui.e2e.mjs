@@ -169,6 +169,10 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   const grid = () => page.locator('#detail-content .detail-grid').innerText();
   assert.doesNotMatch(await grid(), /valgt punkt|uten stopp/i);
   assert.match(await grid(), /Stopper\s+Nei/i);
+  // Med fire felt får stedet og tidspunktet plass i den halve bredden, og tiden brytes ikke.
+  assert.match(await grid(), /Sist registrert\s+Lysaker 11:50/i);
+  const at = await page.locator('#detail-content .detail-at').boundingBox();
+  assert.ok(at.height < 30, 'tidspunktet brytes over to linjer');
   // At toget passerer, står i Stopp-feltet; status er bare status.
   assert.doesNotMatch(await grid(), /Passerende/i);
   await page.evaluate(() => document.getElementById('detail').close());
@@ -214,7 +218,8 @@ test('et tog som er innstilt på hele ruta viser ikke «Sist registrert»', asyn
     return text;
   };
   assert.doesNotMatch(await labels('1175'), /Sist registrert/i);
-  assert.match(await labels('2150'), /Sist registrert/i);
+  // Tidspunktet for siste registrering står bak stedet.
+  assert.match(await labels('2150'), /Sist registrert\s+Lysaker 11:50/i);
   assert.deepEqual(errors, []);
 });
 

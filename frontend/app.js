@@ -773,6 +773,9 @@ async function openDetail(itemKey, force=false) {
     if (shouldApplyGraphCancellationDetail(item)) {
       Object.assign(x,markGraphCancelledDetail(x),{source_url:item.graph_url || x.source_url});
     }
+    // When the train was last registered: the time at the stop it was last seen at.
+    const lastSeen = (x.route || []).findLast(stop => stop.state === 'current') || (x.route || []).findLast(stop => stop.state === 'recorded');
+    const lastSeenAt = lastSeen && lastSeen.name === x.current_location ? (lastSeen.actual_departure || lastSeen.actual_arrival || lastSeen.actual || '') : '';
     // A train cancelled on its whole route will not be registered anywhere.
     const fullyCancelled = (x.route || []).length > 1 && x.route.every(stop => stop.status === 'Innstilt');
     const route = (x.route || []).map(stop => {
@@ -802,7 +805,7 @@ async function openDetail(itemKey, force=false) {
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
         <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(x.status)}</strong></div>
         ${x.passing ? '<div><span>Stopper<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> – passerer uten stopp</span></strong></div>' : ''}
-        ${fullyCancelled ? '' : `<div><span>Sist registrert</span><strong>${esc(x.current_location)}</strong></div>`}
+        ${fullyCancelled ? '' : `<div><span>Sist registrert</span><strong>${esc(x.current_location)}${lastSeenAt ? ` <span class="detail-at">${esc(lastSeenAt)}</span>` : ''}</strong></div>`}
       </div>
       ${x.limited ? '<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>' : ''}
       ${sourceLinks}
