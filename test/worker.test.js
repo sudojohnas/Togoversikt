@@ -679,18 +679,20 @@ test('a single slow SIRI round gives no alert, two in a row do', async () => {
   }
 });
 
-test('reports a Togkart archive outage once a day, not every hour', async () => {
+test('reports a Togkart archive outage once a day, and says the API may have moved after a day', async () => {
   const originalFetch=globalThis.fetch;
   const notifications=[], values=new Map();
   const store={
     async get(key,type){ const value=values.get(key); return type==='json' && value ? JSON.parse(value) : value || null; },
     async put(key,value){ values.set(key,value); },
+    async delete(key){ values.delete(key); },
     async list(){ return {keys:[],list_complete:true}; },
   };
+  let togkartDown=true;
   globalThis.fetch=async (url,options={})=>{
     const href=String(url);
-    if(href.startsWith('https://ntfy.sh/')) { notifications.push(String(options.body)); return new Response('ok'); }
-    if(href.includes('togkart')) return new Response('nede',{status:503});
+    if(href.startsWith('https://ntfy.sh/')) { notifications.push({title:options.headers.Title,body:String(options.body)}); return new Response('ok'); }
+    if(href.includes('togkart')) return togkartDown ? new Response('nede',{status:503}) : Response.json({Fares:[]});
     return new Response('<Siri></Siri>');
   };
   const env={NTFY_TOPIC_URL:'https://ntfy.sh/test-topic',ROUTE_GRAPHS:store};
@@ -700,9 +702,23 @@ test('reports a Togkart archive outage once a day, not every hour', async () => 
     await run('2026-10-08T07:08:00+02:00');
     await run('2026-10-08T08:08:00+02:00');
     assert.equal(notifications.length,1);
-    assert.match(notifications[0],/Togkart-arkiv: Togkart svarte 503/);
+    assert.equal(notifications[0].title,'Togoversikt: cron-feil');
+    assert.match(notifications[0].body,/Togkart-arkiv: Togkart svarte 503 \(feilet første gang 8\. oktober kl\. 06:08\)/);
+    assert.doesNotMatch(notifications[0].body,/VITE_API_ROOT/);
+    // Et døgn senere: fortsatt nede, og varselet sier at adressen kan være flyttet.
     await run('2026-10-09T06:08:00+02:00');
     assert.equal(notifications.length,2);
+    assert.equal(notifications[1].title,'Togoversikt: Togkart nede i 1 døgn');
+    assert.match(notifications[1].body,/har feilet uten stopp siden 8\. oktober kl\. 06:08/);
+    assert.match(notifications[1].body,/VITE_API_ROOT togkart\.banenor\.no/);
+    // En runde som virker, nullstiller starttidspunktet.
+    togkartDown=false;
+    await run('2026-10-09T07:08:00+02:00');
+    assert.equal(values.has('cron-status:togkart-outage'),false);
+    togkartDown=true;
+    await run('2026-10-10T07:08:00+02:00');
+    assert.equal(notifications.length,3);
+    assert.match(notifications[2].body,/feilet første gang 10\. oktober kl\. 07:08/);
   } finally {
     globalThis.fetch=originalFetch;
   }

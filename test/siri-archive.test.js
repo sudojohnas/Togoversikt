@@ -211,7 +211,7 @@ test('the scheduled job archives SIRI ET every third minute and the archive endp
     values.delete('siri-archive:v1:2026-10-08');
     await run('2026-10-08T06:08:00+02:00');
     assert.ok(values.has('siri-archive:v1:2026-10-08'));
-    assert.deepEqual(JSON.parse(values.get('cron-status:last-error')).problems,['Togkart-arkiv: Togkart svarte 503']);
+    assert.deepEqual(JSON.parse(values.get('cron-status:last-error')).problems,['Togkart-arkiv: Togkart svarte 503 (feilet første gang 8. oktober kl. 06:08)']);
 
     const response=await worker.fetch(new Request('https://togoversikt.no/api/togkart-archive?date=2026-10-08'),{ROUTE_GRAPHS:store},{});
     assert.equal(response.status,200);

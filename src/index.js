@@ -555,6 +555,38 @@ async function siriFailureStreak(store, scheduledAt) {
   }
 }
 
+// When the Togkart archive started failing, so the alert can say how long
+// Togkart has been gone. An outage of a day or more is rarely Bane NOR having
+// a bad day: in December 2026 they moved the API to a new address and the old
+// one answered 503 for good. The start is written once per outage and removed
+// on the first round that works again.
+const TOGKART_OUTAGE_KEY='cron-status:togkart-outage';
+const TOGKART_MOVED_AFTER_MS=24*60*60*1000;
+const OSLO_DAY_TIME=new Intl.DateTimeFormat('nb-NO',{timeZone:'Europe/Oslo',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+async function togkartOutageSince(store, scheduledAt) {
+  if(!store) return scheduledAt;
+  try {
+    const previous=await store.get(TOGKART_OUTAGE_KEY,'json');
+    const since=Date.parse(previous?.since || '');
+    if(Number.isFinite(since) && since<=scheduledAt.getTime()) return new Date(since);
+    await store.put(TOGKART_OUTAGE_KEY,JSON.stringify({since:scheduledAt.toISOString()}),{expirationTtl:60*24*60*60});
+  } catch {}
+  return scheduledAt;
+}
+async function clearTogkartOutage(store) {
+  if(!store || typeof store.delete!=='function') return;
+  try { if(await store.get(TOGKART_OUTAGE_KEY)) await store.delete(TOGKART_OUTAGE_KEY); } catch {}
+}
+export function togkartOutageAlert(error, since, now) {
+  const lasted=now.getTime()-since.getTime(), from=OSLO_DAY_TIME.format(since);
+  if(lasted<TOGKART_MOVED_AFTER_MS) return {title:null,message:`Togkart-arkiv: ${error} (feilet første gang ${from})`};
+  const days=Math.floor(lasted/TOGKART_MOVED_AFTER_MS);
+  return {title:`Togoversikt: Togkart nede i ${days} døgn`,
+    message:`Togkart-arkiv: ${error} (har feilet uten stopp siden ${from})\n`
+      +'Så lenge er sjelden et kort brudd hos Bane NOR. Kanskje har de flyttet API-et: '
+      +'se hvilken VITE_API_ROOT togkart.banenor.no bruker, og oppdater TOGKART i src/index.js.'};
+}
+
 // What actually happened on a date: the Togkart archive and the SIRI archive
 // combined, one journey per train.
 async function togkartArchive(request, store) {
@@ -1147,6 +1179,7 @@ export default {
     ctx.waitUntil((async()=>{
       const log={event:'scheduled_complete',date,minute};
       const problems=[];
+      let alertTitle=null;
       // A failed snapshot is only logged: /api/pt then asks Bane NOR directly.
       const ptTask=ptDays==null ? null : storePtSnapshot(env.ROUTE_GRAPHS,addDateDays(date,ptDays),fetchProductionTimetable,scheduledAt)
         .then(result=>{ log.pt_snapshot=result; },error=>{ log.pt_snapshot_error=errorMessage(error); });
@@ -1176,8 +1209,18 @@ export default {
         // The day after tomorrow may not be published yet; that is no error.
         if(failures.length && days<2) problems.push(`${failures.length} rutegrafdeler feilet (${graphDate})`);
       } else if(slot===8) {
-        try { log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS); if(!env.ROUTE_GRAPHS) problems.push('Togkart-arkiv: KV mangler'); }
-        catch(error) { log.archive_error=errorMessage(error); problems.push(`Togkart-arkiv: ${log.archive_error}`); }
+        try {
+          log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS);
+          if(!env.ROUTE_GRAPHS) problems.push('Togkart-arkiv: KV mangler');
+          await clearTogkartOutage(env.ROUTE_GRAPHS);
+        } catch(error) {
+          log.archive_error=errorMessage(error);
+          const since=await togkartOutageSince(env.ROUTE_GRAPHS,scheduledAt);
+          log.togkart_down_since=since.toISOString();
+          const alert=togkartOutageAlert(log.archive_error,since,scheduledAt);
+          problems.push(alert.message);
+          if(alert.title) alertTitle=alert.title;
+        }
       } else if(minute===5) {
         try { log.retention=await maintainKvRetention(env.ROUTE_GRAPHS,scheduledAt,30); }
         catch(error) { log.retention_error=errorMessage(error); problems.push(`KV-retention: ${log.retention_error}`); }
@@ -1196,7 +1239,7 @@ export default {
         // once a day; any other problem once an hour.
         const togkartOnly=problems.every(problem=>problem.startsWith('Togkart-arkiv:'));
         const scope=togkartOnly?date:`${date}:${scheduledAt.getUTCHours()}`;
-        await notifyNtfy(env,'Togoversikt: cron-feil',problems.join('\n'),`cron:${scope}:${problems.join('|').slice(0,120)}`,togkartOnly?26*60*60:60*60);
+        await notifyNtfy(env,togkartOnly && alertTitle || 'Togoversikt: cron-feil',problems.join('\n'),`cron:${scope}:${problems.join('|').slice(0,120)}`,togkartOnly?26*60*60:60*60);
       }
     })().catch(async error=>{
       const message=errorMessage(error);
