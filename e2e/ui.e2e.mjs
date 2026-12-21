@@ -373,6 +373,31 @@ test('ny visning (BETA) viser ruta som tabell, med gul linje der toget var forsi
   assert.deepEqual(errors, []);
 });
 
+test('ny visning (BETA): avgangen er ikke grønn før toget har kjørt fra stoppet der det står', async t => {
+  // 2150 har kommet til Lysaker i rute, men har ikke kjørt derfra ennå.
+  const standing = '<RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName>'
+    + '<AimedArrivalTime>2026-06-15T11:49:00+02:00</AimedArrivalTime><ActualArrivalTime>2026-06-15T11:49:00+02:00</ActualArrivalTime>'
+    + '<AimedDepartureTime>2026-06-15T11:52:00+02:00</AimedDepartureTime><ExpectedDepartureTime>2026-06-15T11:52:00+02:00</ExpectedDepartureTime></RecordedCall>';
+  const base = etXml();
+  const start = base.indexOf('<EstimatedVehicleJourney>', base.indexOf('<VehicleRef>2150</VehicleRef>') - 600);
+  const end = base.indexOf('</EstimatedVehicleJourney>', start);
+  const journey = base.slice(start, end).replace(/<RecordedCall>.*?<\/RecordedCall>/, standing);
+  assert.ok(journey.includes('ActualArrivalTime') && !journey.includes('ActualDepartureTime'));
+  const api = {'/api/sm': () => [200, 'application/xml', smXml()], '/api/et': () => [200, 'application/xml', base.slice(0, start) + journey + base.slice(end)]};
+  const {page, errors} = await openBoard(t, {api});
+  await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
+  await page.waitForSelector('#detail-content #route');
+  await page.click('#beta-switch');
+  await page.waitForSelector('#detail-content .route-table');
+  const lysaker = page.locator('#detail-content .rt-row', {hasText: 'Lysaker'});
+  assert.match(await page.locator('#detail-content .rt-position').innerText(), /^Kom til Lysaker i rute$/);
+  const [arrival, departure] = await lysaker.locator('.rt-t .rt-now > span').all();
+  assert.equal(await arrival.getAttribute('class'), 'ok');
+  assert.equal(await departure.innerText(), '11:52');
+  assert.equal(await departure.getAttribute('class'), 'rt-exp');
+  assert.deepEqual(errors, []);
+});
+
 test('ruta bruker våre stedsnavn når Bane NOR skriver et annet', async t => {
   // Som MSK, som Bane NOR kaller «Melhus» ved siden av MEL Melhus.
   const api = {'/api/sm': () => [200, 'application/xml', smXml()],

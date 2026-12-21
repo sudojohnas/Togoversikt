@@ -812,6 +812,9 @@ function cancelledStretches(route) {
 function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
   if (!route.length) return '<div id="route" class="route-table"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
   const done = stop => stop.state === 'recorded' || stop.state === 'current';
+  // Where the train stands now (Kom til Hamar), it has not left yet: the
+  // departure gets its colour once it is registered or the train is seen further on.
+  const departed = stop => stop.state === 'recorded' || Boolean(stop.actual_departure);
   const live = stop => !isPlannedOnly(stop);
   // A point without real-time data takes the colour of the next point that has it.
   const tone = i => {
@@ -836,7 +839,7 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
     else if (planOnly || !split) {
       const t = stop.actual || stop.expected || stop.planned || '';
       times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-now"><span class="rt-exp">${esc(t)}</span>${planOnly ? '<small>plan</small>' : ''}</span>` : ''}</div>`;
-    } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', done(stop))}</div>`;
+    } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', departed(stop))}</div>`;
     const cls = ['rt-row', done(stop) ? 'done' : 'ahead', stop.state === 'current' ? 'current' : '', stop.passing ? 'passing' : 'stops',
       planOnly ? 'route-planned-only' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
       i === 0 ? 'first' : '', i === route.length - 1 ? 'last' : '',
