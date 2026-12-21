@@ -239,7 +239,8 @@ function mobileStatus(x) {
 // Samme grense som i style.css: minst 721 px, eller minst 540 px i landskap (mobil liggende).
 const wideScreen = window.matchMedia?.('(min-width: 721px), (min-width: 540px) and (orientation: landscape)');
 // Bare PC får egen Passering-kolonne; en telefon i landskap har ikke plass til den.
-const pcScreen = window.matchMedia?.('(min-width: 721px)');
+// A computer or tablet: wide and tall. A phone on its side is wide but low.
+const pcScreen = window.matchMedia?.('(min-width: 721px) and (min-height: 501px)');
 const PAIR_ROWS_STORAGE_KEY = 'togoversikt-pair-rows';
 let pairSameTrain = true;
 try { pairSameTrain = localStorage.getItem(PAIR_ROWS_STORAGE_KEY) !== 'off'; } catch {}

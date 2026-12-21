@@ -11,13 +11,15 @@ const arrivalCall = ({arrival, arrivalExpected, platform = '1', passing}) => (ar
   : '') + (passing ? '<ArrivalBoardingActivity>passThru</ArrivalBoardingActivity><DepartureBoardingActivity>passThru</DepartureBoardingActivity>' : '');
 
 // formation: Bane NORs <Extensions> med tf:TrainFormation, lagt inn som den er.
-function smVisit({no, line = '', operator = 'VY', origin, destination, aimed, expected, platform = '1', arrival, arrivalExpected, passing, formation = ''}) {
+// arrivalOnly: toget ender her og har ingen avgang.
+function smVisit({no, line = '', operator = 'VY', origin, destination, aimed, expected, platform = '1', arrival, arrivalExpected, passing, formation = '', arrivalOnly}) {
   return `<MonitoredStopVisit><ItemIdentifier>${DATE}:${no}:OSL</ItemIdentifier><MonitoredVehicleJourney>`
     + `<LineRef>${line}</LineRef><FramedVehicleJourneyRef><DatedVehicleJourneyRef>${no}:${DATE}</DatedVehicleJourneyRef></FramedVehicleJourneyRef>`
     + `<OperatorRef>${operator}</OperatorRef><ProductCategoryRef>Lt</ProductCategoryRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef>`
     + `<OriginName>${origin}</OriginName><DestinationName>${destination}</DestinationName><VehicleRef>${no}</VehicleRef>`
-    + `<MonitoredCall>${arrivalCall({arrival, arrivalExpected, platform, passing})}<AimedDepartureTime>${at(aimed)}</AimedDepartureTime><ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime>`
-    + `<DepartureStatus>noReport</DepartureStatus><DeparturePlatformName>${platform}</DeparturePlatformName></MonitoredCall>${formation}</MonitoredVehicleJourney></MonitoredStopVisit>`;
+    + `<MonitoredCall>${arrivalCall({arrival, arrivalExpected, platform, passing})}`
+    + (arrivalOnly ? '' : `<AimedDepartureTime>${at(aimed)}</AimedDepartureTime><ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime><DepartureStatus>noReport</DepartureStatus><DeparturePlatformName>${platform}</DeparturePlatformName>`)
+    + `</MonitoredCall>${formation}</MonitoredVehicleJourney></MonitoredStopVisit>`;
 }
 
 export const BASE_TRAINS = [
@@ -35,15 +37,16 @@ export function smXml(trains = BASE_TRAINS) {
 }
 
 // cancelled: toget er innstilt på hele ruta (Oslo S og Lillestrøm).
-function etJourney({no, line = '', origin, destination, aimed, expected, platform = '1', started, arrival, arrivalExpected, passing, cancelled}) {
+function etJourney({no, line = '', origin, destination, aimed, expected, platform = '1', started, arrival, arrivalExpected, passing, cancelled, arrivalOnly}) {
   const recorded = started
     ? `<RecordedCalls><RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName><AimedDepartureTime>${at('11:50')}</AimedDepartureTime><ActualDepartureTime>${at('11:50')}</ActualDepartureTime></RecordedCall></RecordedCalls>`
     : '';
   return `<EstimatedVehicleJourney><LineRef>${line}</LineRef><DatedVehicleJourneyRef>${no}:${DATE}</DatedVehicleJourneyRef><OperatorRef>VY</OperatorRef>`
     + `<ProductCategoryRef>Lt</ProductCategoryRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><OriginName>${origin}</OriginName><DestinationName>${destination}</DestinationName><VehicleRef>${no}</VehicleRef>`
     + (cancelled ? '<Cancellation>true</Cancellation>' : '')
-    + recorded + `<EstimatedCalls><EstimatedCall><StopPointRef>OSL</StopPointRef><StopPointName>Oslo S</StopPointName>${arrivalCall({arrival, arrivalExpected, platform, passing})}<AimedDepartureTime>${at(aimed)}</AimedDepartureTime>`
-    + `<ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime><DeparturePlatformName>${platform}</DeparturePlatformName></EstimatedCall>`
+    + recorded + `<EstimatedCalls><EstimatedCall><StopPointRef>OSL</StopPointRef><StopPointName>Oslo S</StopPointName>${arrivalCall({arrival, arrivalExpected, platform, passing})}`
+    + (arrivalOnly ? '' : `<AimedDepartureTime>${at(aimed)}</AimedDepartureTime><ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime><DeparturePlatformName>${platform}</DeparturePlatformName>`)
+    + '</EstimatedCall>'
     + (cancelled ? `<EstimatedCall><StopPointRef>LLS</StopPointRef><StopPointName>Lillestrøm</StopPointName><AimedArrivalTime>${at('12:59')}</AimedArrivalTime></EstimatedCall>` : '')
     + '</EstimatedCalls></EstimatedVehicleJourney>';
 }

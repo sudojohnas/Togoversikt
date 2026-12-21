@@ -96,6 +96,15 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   const [arrival, departure] = await times('823');
   assert.match(arrival, /12:23\s+Planlagt 12:18/);
   assert.match(departure, /12:25\s+Planlagt 12:20/);
+  // «Planlagt 12:20» står på én linje, også i de smalere kolonnene på en mindre skjerm.
+  const oneLine = () => page.evaluate(() => [...document.querySelectorAll('#rows td.time-cell small')]
+    .every(small => small.getBoundingClientRect().height < 1.6 * parseFloat(getComputedStyle(small).fontSize) && small.scrollWidth <= small.clientWidth));
+  assert.ok(await oneLine(), 'planlagt tid brekker på 1280 px');
+  await page.setViewportSize({width: 800, height: 700});
+  assert.ok(await oneLine(), 'planlagt tid brekker på 800 px');
+  await page.setViewportSize({width: 844, height: 390});
+  assert.ok(await oneLine(), 'planlagt tid brekker på en telefon som ligger');
+  await page.setViewportSize({width: 1280, height: 800});
   assert.doesNotMatch((await times('2150')).join(' '), /Planlagt/);
   assert.equal((await page.locator('#rows .train-row', {hasText: '823'}).locator('.status-cell').innerText()).trim(), '+5 min');
   // 1175 starter her: ankomstcellen er tom, uten strek; bare skjermlesere hører «Ingen».
@@ -165,11 +174,14 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   assert.match(await grid(), /Status ved valgt punkt/i);
   assert.match(await grid(), /Nei – passerer uten stopp/i);
   await page.evaluate(() => document.getElementById('detail').close());
-  // En telefon i landskap har ikke Passering-kolonnen; «Passerer» står under sporet.
-  await page.setViewportSize({width: 667, height: 375});
-  await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 5);
-  assert.equal(await card('61').locator('.pass-cell').count(), 0);
-  assert.equal((await card('61').locator('.track-cell small').innerText()).trim(), 'Passerer');
+  // En telefon i landskap har ikke Passering-kolonnen, heller ikke en bred iPhone;
+  // «Passerer» står under sporet.
+  for (const viewport of [{width: 667, height: 375}, {width: 932, height: 430}]) {
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 5);
+    assert.equal(await card('61').locator('.pass-cell').count(), 0);
+    assert.equal((await card('61').locator('.track-cell small').innerText()).trim(), 'Passerer');
+  }
   // Bare ankomster på mobil: «Passerer» under tiden.
   await page.setViewportSize({width: 390, height: 844});
   await page.click('#show-arrivals');

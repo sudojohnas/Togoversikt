@@ -3259,8 +3259,17 @@ th {
     padding: 0 16px;
   }
   /* Klokkeslettene trenger lite plass; resten går til rutene. */
+  /* Wide enough for «Planlagt 12:14» under a delayed time on one line. */
   #table-panel th.col-time {
-    width: 92px;
+    width: 108px;
+  }
+  #table-panel th.col-time,
+  #rows .train-row > td.time-cell {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  #rows .train-row > td.time-cell small {
+    white-space: nowrap;
   }
   #table-panel th.col-status {
     width: 15%;
@@ -3452,9 +3461,7 @@ th {
     #rows .train-row > td {
       padding: 9px 8px;
     }
-    #table-panel th.col-time {
-      width: 78px;
-    }
+
     #table-panel th.col-status {
       width: 16%;
     }
@@ -4704,5 +4711,36 @@ body {
 @media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .detail-grid span.detail-long {
     display: none;
+  }
+}
+
+/* "Tips til bruk av siden" on a phone: as slim as Støtt siden and Foreslå
+   endringer below it, with the same icon, padding and text sizes. */
+@media (max-width: 539px) {
+  #tips-open {
+    gap: 6px;
+    padding: 9px 8px;
+  }
+  #tips-open .tips-entry-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+  }
+  #tips-open .tips-entry-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  #tips-open .tips-entry-text strong {
+    font-size: clamp(11.5px, 3.2vw, 12.5px);
+  }
+  #tips-open .tips-entry-text small {
+    overflow: hidden;
+    margin-top: 1px;
+    font-size: clamp(10px, 2.85vw, 11px);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #tips-open .tips-entry-chevron {
+    font-size: 20px;
   }
 }
