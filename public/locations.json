@@ -1121,6 +1121,11 @@
   },
   {
     "name": "Holmlia",
+    "code": "HLM",
+    "kind": "Stasjon"
+  },
+  {
+    "name": "Holmlia hp",
     "code": "HMA",
     "kind": "Stoppested"
   },
@@ -2488,6 +2493,11 @@
     "kind": "Blokkpost"
   },
   {
+    "name": "SKD",
+    "code": "SKD",
+    "kind": "Stoppested"
+  },
+  {
     "name": "Skeiane",
     "code": "SAS",
     "kind": "Stasjon"
@@ -2576,11 +2586,6 @@
     "name": "Skrårud Bp.",
     "code": "SKR",
     "kind": "Blokkpost"
-  },
-  {
-    "name": "Skøvde",
-    "code": "SKD",
-    "kind": "Stoppested"
   },
   {
     "name": "Skøyen",
