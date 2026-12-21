@@ -817,29 +817,6 @@ async function loadTrains(allowModeFallback=true) {
     $('rows').innerHTML = `<tr><td colspan="7" class="empty error">${esc(e.message)}</td></tr>`;
   }
 }
-function routeEventTime(label, actual, expected, planned) {
-  if (actual) return `${label==='ank.'?'Ank.':'Avg.'} ${esc(actual)}`;
-  if (expected) return `Forventet ${label} ${esc(expected)}`;
-  if (planned) return `Planlagt ${label} ${esc(planned)}`;
-  return '';
-}
-function routeTime(stop) {
-  const arrival=routeEventTime('ank.',stop.actual_arrival,stop.expected_arrival,stop.planned_arrival);
-  const departure=routeEventTime('avg.',stop.actual_departure,stop.expected_departure,stop.planned_departure);
-  const events=[arrival,departure].filter(Boolean);
-  if(events.length) return events.join(' · ');
-  if (stop.actual) return `${esc(stop.actual)}`;
-  if (stop.expected) return `Forventet ${esc(stop.expected)}`;
-  if (stop.planned && stop.planned_date) {
-    const date=new Date(`${stop.planned_date}T12:00:00Z`);
-    const label=Number.isNaN(date.getTime()) ? stop.planned_date : noticeDateFmt.format(date);
-    return `Planlagt ${esc(label)} kl. ${esc(stop.planned)}`;
-  }
-  if (stop.passing && stop.planned) return `Planlagt passering ${esc(stop.planned)}`;
-  if (stop.planned) return `Planlagt ${esc(stop.planned)}`;
-  return 'Tid ikke oppgitt';
-}
-
 // Formation at the chosen station, from Bane NOR's Stop Monitoring. Only the
 // summary shows until the button opens the wagons, so it takes one line.
 const SERVICE_ICONS = {
@@ -855,11 +832,9 @@ let formationOpenFor = null;
 // route graph knows): hidden when a train is opened, unless it was opened from
 // such a point. The choice holds through Oppdater but is not remembered.
 let plannedPointsChoice = null;
-// «Ny visning (BETA)»: the route as a table with arrival, departure and track,
-// and the line coloured by how late the train was. Remembered while it is tested.
-const ROUTE_BETA_STORAGE_KEY = 'togoversikt-route-beta';
-let routeBeta = false;
-try { routeBeta = localStorage.getItem(ROUTE_BETA_STORAGE_KEY) === 'on'; } catch {}
+// The explanation under the route: closed until opened, and kept open through
+// the automatic refresh.
+let routeLegendOpen = false;
 // Minutes late (negative when early), across midnight. With the difference in
 // seconds, as the board counts: late only once a whole minute has passed
 // (planned 08:05:30, arrived 08:06:10 is on time), early only a whole minute
@@ -930,6 +905,13 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
   const note = stretches.length === 1 && stretches[0].start === 0 && stretches[0].end === route.length - 1
     ? 'Innstilt på hele strekningen'
     : stretches.map(c => c.from === c.to ? `Innstilt ved ${c.from}` : `Innstilt fra ${c.from} til ${c.to}`).join(' · ');
+  // A train over midnight (from the route graphs) says which day, where the day changes.
+  const dayLabel = i => {
+    const day = route[i].planned_date;
+    if (!day || (i > 0 && route[i - 1].planned_date === day)) return '';
+    const date = new Date(`${day}T12:00:00Z`);
+    return `<small class="rt-day">${esc(Number.isNaN(date.getTime()) ? day : noticeDateFmt.format(date))}</small>`;
+  };
   const rows = route.map((stop, i) => {
     const planOnly = isPlannedOnly(stop), cancelled = stop.status === 'Innstilt';
     const arrivalOnlyEcho = stop.passing && stop.planned_arrival && stop.planned_arrival === stop.planned_departure;
@@ -948,7 +930,7 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
     const into = `in-${tones[i]}`, out = `out-${tones[i + 1] || 'ahead'}`;
     const nextLive = route.slice(i + 1).findIndex(live);
     const outLive = `outlive-${nextLive < 0 ? 'ahead' : tones[i + 1 + nextLive]}`;
-    let html = `<div class="${cls}"><div class="rt-c rt-line ${into} ${out} ${outLive} dot-${tones[i]}"><i></i></div><div class="rt-c rt-name"${stop === lastSeen ? ' id="route-last-seen"' : ''}><strong>${esc(stop.name)}</strong></div>${times}<div class="rt-c rt-track">${cancelled ? '' : esc(stop.platform || '')}</div></div>`;
+    let html = `<div class="${cls}"><div class="rt-c rt-line ${into} ${out} ${outLive} dot-${tones[i]}"><i></i></div><div class="rt-c rt-name"${stop === lastSeen ? ' id="route-last-seen"' : ''}><strong>${esc(stop.name)}</strong>${dayLabel(i)}</div>${times}<div class="rt-c rt-track">${cancelled ? '' : esc(stop.platform || '')}</div></div>`;
     if (stop === lastSeen && !cancelled) {
       const departed = Boolean(stop.actual_departure);
       const d = departed ? lateBy(stop, 'departure', stop.actual_departure) : lateBy(stop, 'arrival', stop.actual_arrival);
@@ -961,7 +943,27 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
     return html;
   }).join('');
   return `${note ? `<p class="rt-cancel-note">${esc(note)}</p>` : ''}<div id="route" class="route-table${showPlanned ? ' show-planned' : ''}"><div class="rt-h"></div><div class="rt-h">Sted</div><div class="rt-h">Ank.</div><div class="rt-h">Avg.</div><div class="rt-h rt-track">Spor</div>${rows}</div>
-    <div class="rt-legend"><span><i class="ok"></i>I rute</span><span><i class="late"></i>Forsinket</span><span><i class="cancelled"></i>Innstilt</span></div>`;
+    ${routeLegendHtml()}`;
+}
+// What the dots, colours and numbers in the route mean: a button that opens it.
+function routeLegendHtml() {
+  const row = (symbol, text) => `<span class="rt-legend-symbol" aria-hidden="true">${symbol}</span><span>${text}</span>`;
+  return `<details id="route-legend" class="rt-legend"${routeLegendOpen ? ' open' : ''}>
+    <summary>Forklaring<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <div class="rt-legend-grid">
+      ${row('<i class="lg-dot stop done"></i>', '<strong>Stopp</strong> – fylt når toget har vært der')}
+      ${row('<i class="lg-dot stop"></i>', '<strong>Stopp</strong> som toget ikke har kommet til ennå')}
+      ${row('<i class="lg-dot pass"></i>', '<strong>Passering</strong> – kjører gjennom uten å stoppe <em>(kursiv)</em>')}
+      ${row('<i class="lg-dot plan"></i>', '<strong>Uten sanntidsdata</strong> – bare planlagt tid')}
+      ${row('<i class="lg-dot current"></i>', '<strong>Sist registrert</strong> – der toget sist ble meldt')}
+      <span class="rt-legend-sep"></span>
+      ${row('<i class="lg-bar ok"></i>', '<strong>I rute</strong>')}
+      ${row('<i class="lg-bar late"></i>', '<strong>Forsinket</strong> – minst ett helt minutt')}
+      ${row('<i class="lg-bar cancelled"></i>', '<strong>Innstilt</strong>')}
+      <span class="rt-legend-sep"></span>
+      ${row('<b class="lg-num">+2</b>', 'Minutter forsinket, eller <strong>−1</strong> før tiden. Overstreket tid er planlagt tid.')}
+    </div>
+  </details>`;
 }
 // How wide each kind of vehicle is drawn, against a wagon; also each set's share of the row.
 const CAR_WIDTH = {wagon: 1, engine: 0.8, power: 0.35};
@@ -1009,6 +1011,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
   if (silent && (!dialog.open || detailKey !== itemKey)) return;
   const request = ++detailRequest;
   if (!silent) {
+    if (detailKey !== itemKey || !dialog.open) routeLegendOpen = false;
     detailKey = itemKey;
     detailHtml = '';
     $('detail-content').innerHTML = '<div class="detail-loading"><span class="spinner"></span> Henter togrute …</div>';
@@ -1056,17 +1059,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const fromPlannedPoint = blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && withoutLiveData(stop));
     if (plannedPointsChoice?.key !== itemKey) plannedPointsChoice = {key: itemKey, on: fromPlannedPoint};
     const showPlanned = plannedPointsChoice.on;
-    const classicRoute = showPlanned => `<div id="route" class="route${showPlanned ? ' show-planned' : ''}">${route || '<p class="muted">Ingen rutepunkter tilgjengelig.</p>'}</div>`;
-    const routeView = showPlanned => routeBeta ? routeTableHtml(x.route || [], {isPlannedOnly, lastSeen, showPlanned}) : classicRoute(showPlanned);
-    const route = (x.route || []).map(stop => {
-      const cls = `${stop.state === 'current' ? 'current' : stop.state === 'recorded' ? 'passed' : 'upcoming'}${isPlannedOnly(stop) ? ' route-planned-only' : ''}`;
-      const code = stop.code && stop.code !== stop.name ? ` <small>(${esc(stop.code)})</small>` : '';
-      return `<div class="route-stop ${cls} ${stop.selected ? 'selected' : ''}"${stop === lastSeen ? ' id="route-last-seen"' : ''}>
-        <div class="route-marker"></div>
-        <div><strong>${esc(stop.name)}${code}${stop.passing ? '<em class="passing-badge">Passerende</em>' : ''}</strong>
-        <span>${routeTime(stop)}${stop.platform ? ` · spor ${esc(stop.platform)}` : ''}${stop.status === 'Innstilt' ? ' · innstilt' : ''}</span></div>
-      </div>`;
-    }).join('');
+    const routeView = (x.route || []).length ? routeTableHtml(x.route, {isPlannedOnly, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];
     try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}
     const sourceUrl=x.source_url || item?.graph_url;
@@ -1094,9 +1087,9 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       </div>
       ${x.limited ? '<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>' : ''}
       ${sourceLinks}
-      <div class="route-head"><h3>Rute</h3><div class="route-switches"><button id="beta-switch" class="planned-switch" type="button" role="switch" aria-checked="${routeBeta}"><span class="planned-track" aria-hidden="true"></span>Ny visning (BETA)</button>${plannedCount ? `<button id="planned-switch" class="planned-switch" type="button" role="switch" aria-checked="${showPlanned}"><span class="planned-track" aria-hidden="true"></span>Punkter uten sanntidsdata</button>` : ''}</div></div>
+      <div class="route-head"><h3>Rute</h3><div class="route-switches">${plannedCount ? `<button id="planned-switch" class="planned-switch" type="button" role="switch" aria-checked="${showPlanned}"><span class="planned-track" aria-hidden="true"></span>Punkter uten sanntidsdata</button>` : ''}</div></div>
       ${plannedCount ? `<p id="planned-note" class="planned-note"${showPlanned ? '' : ' hidden'}>Noen punkter har ikke sanntidsdata. De viser planlagte tidspunkt.</p>` : ''}
-      <div id="route-view">${routeView(showPlanned)}</div>`;
+      <div id="route-view">${routeView}</div>`;
     if (silent && html === detailHtml) return;
     const scrolled = [dialog, $('detail-content')].map(el => [el, el.scrollTop]);
     const focusedId = silent && $('detail-content').contains(document.activeElement) ? document.activeElement.id : '';
@@ -1131,13 +1124,8 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       $('route').classList.toggle('show-planned', on);
       $('planned-note').hidden = !on;
     };
-    const betaSwitch = $('beta-switch');
-    if (betaSwitch) betaSwitch.onclick = () => {
-      routeBeta = betaSwitch.getAttribute('aria-checked') !== 'true';
-      try { localStorage.setItem(ROUTE_BETA_STORAGE_KEY, routeBeta ? 'on' : 'off'); } catch {}
-      betaSwitch.setAttribute('aria-checked', String(routeBeta));
-      $('route-view').innerHTML = routeView(plannedPointsChoice?.on ?? showPlanned);
-    };
+    const legend = $('route-legend');
+    if (legend) legend.ontoggle = () => { routeLegendOpen = legend.open; };
     const formationToggle = $('formation-toggle');
     if (formationToggle) formationToggle.onclick = () => {
       const open = formationToggle.getAttribute('aria-expanded') !== 'true';

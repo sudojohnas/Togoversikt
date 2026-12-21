@@ -338,9 +338,9 @@ test('punkter uten sanntidsdata er skjult i ruta til bryteren slås på, og valg
   const {page, errors} = await openBoard(t, {api});
   const open = async no => {
     await page.locator('#rows .train-row', {hasText: no}).first().click();
-    await page.waitForSelector('#detail-content .route-stop');
+    await page.waitForSelector('#detail-content .route-table');
   };
-  const stop = page.locator('#detail-content .route-stop', {hasText: 'Kjerringmyrene BP'});
+  const stop = page.locator('#detail-content .rt-row', {hasText: 'Kjerringmyrene BP'});
   const toggle = page.locator('#planned-switch');
   const note = page.locator('#planned-note');
   await open('2150');
@@ -381,7 +381,7 @@ test('punkter uten sanntidsdata er skjult i ruta til bryteren slås på, og valg
   assert.deepEqual(errors, []);
 });
 
-test('ny visning (BETA) viser ruta som tabell, med gul linje der toget var forsinket og rød der det er innstilt', async t => {
+test('ruta vises som tabell, med gul linje der toget var forsinket og rød der det er innstilt', async t => {
   // 823: 4 minutter forsinket fra Lysaker, og innstilt fra Lillestrøm til Eidsvoll.
   const base = etXml();
   const start = base.indexOf('<EstimatedVehicleJourney>', base.indexOf('<VehicleRef>823</VehicleRef>') - 600);
@@ -399,12 +399,9 @@ test('ny visning (BETA) viser ruta som tabell, med gul linje der toget var forsi
     await page.waitForSelector('#detail-content #route');
   };
   await open();
-  const beta = page.locator('#beta-switch');
-  assert.match(await beta.innerText(), /Ny visning \(BETA\)/);
-  assert.equal(await beta.getAttribute('aria-checked'), 'false');
-  assert.equal(await page.locator('#detail-content .route-table').count(), 0);
-  await beta.click();
-  assert.equal(await beta.getAttribute('aria-checked'), 'true');
+  // Den gamle visningen og bryteren for ny visning er borte.
+  assert.equal(await page.locator('#beta-switch').count(), 0);
+  assert.equal(await page.locator('#detail-content .route-stop').count(), 0);
   const table = page.locator('#detail-content .route-table');
   assert.equal(await table.count(), 1);
   assert.deepEqual(await table.locator('.rt-h').allInnerTexts(), ['', 'STED', 'ANK.', 'AVG.', 'SPOR']);
@@ -421,33 +418,40 @@ test('ny visning (BETA) viser ruta som tabell, med gul linje der toget var forsi
   assert.match(await table.locator('.rt-row', {hasText: 'Oslo S'}).locator('.rt-line').getAttribute('class'), /\bout-cancelled\b/);
   const colour = await lillestrom.locator('.rt-line').evaluate(el => getComputedStyle(el, '::before').backgroundColor);
   assert.equal(colour, 'rgb(199, 53, 63)');
-  assert.deepEqual(await page.locator('#detail-content .rt-legend span').allInnerTexts(), ['I rute', 'Forsinket', 'Innstilt']);
-  // Valget huskes mens visningen testes.
+  // Forklaringen er en lukket knapp med pil, og forklarer prikkene og fargene når den åpnes.
+  const legend = page.locator('#route-legend');
+  assert.equal(await legend.evaluate(el => el.open), false);
+  assert.equal((await legend.locator('summary').innerText()).trim(), 'Forklaring');
+  assert.equal(await legend.locator('summary svg').count(), 1);
+  assert.equal(await legend.locator('.rt-legend-grid').isVisible(), false);
+  await legend.locator('summary').click();
+  assert.equal(await legend.locator('.rt-legend-grid').isVisible(), true);
+  const text = await legend.locator('.rt-legend-grid').innerText();
+  for (const word of ['Stopp', 'Passering', 'Uten sanntidsdata', 'Sist registrert', 'I rute', 'Forsinket', 'Innstilt', 'Overstreket tid er planlagt tid']) {
+    assert.match(text, new RegExp(word));
+  }
+  // Står åpen gjennom Oppdater, men er lukket igjen når et tog åpnes på nytt.
+  await page.click('#detail-refresh');
+  await page.waitForSelector('#detail-content .route-table');
+  assert.equal(await page.locator('#route-legend').evaluate(el => el.open), true);
   await page.evaluate(() => document.getElementById('detail').close());
   await open();
-  assert.equal(await beta.getAttribute('aria-checked'), 'true');
-  assert.equal(await table.count(), 1);
-  await beta.click();
-  assert.equal(await table.count(), 0);
-  assert.ok(await page.locator('#detail-content .route-stop').count() > 0);
-  assert.equal(await page.evaluate(() => localStorage.getItem('togoversikt-route-beta')), 'off');
+  assert.equal(await page.locator('#route-legend').evaluate(el => el.open), false);
   assert.deepEqual(errors, []);
 });
 
-test('ny visning (BETA): et tog som er tidlig, står med «min før tiden» i den blå ruta', async t => {
+test('ruta: et tog som er tidlig, står med «min før tiden» i den blå ruta', async t => {
   // 2150 kjørte fra Lysaker 11:48, to minutter før planlagt 11:50.
   const et = etXml().replace('<ActualDepartureTime>2026-06-15T11:50:00+02:00</ActualDepartureTime>', '<ActualDepartureTime>2026-06-15T11:48:00+02:00</ActualDepartureTime>');
   assert.ok(et.includes('11:48'));
   const {page, errors} = await openBoard(t, {api: {'/api/et': () => [200, 'application/xml', et]}});
   await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
-  await page.waitForSelector('#detail-content #route');
-  await page.locator('#beta-switch').click();
   await page.waitForSelector('#detail-content .rt-position');
   assert.equal(await page.locator('#detail-content .rt-position').innerText(), 'Kjørte fra Lysaker 2 min før tiden');
   assert.deepEqual(errors, []);
 });
 
-test('ny visning (BETA): avgangen er ikke grønn før toget har kjørt fra stoppet der det står', async t => {
+test('ruta: avgangen er ikke grønn før toget har kjørt fra stoppet der det står', async t => {
   // 2150 har kommet til Lysaker i rute, men har ikke kjørt derfra ennå.
   const standing = '<RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName>'
     + '<AimedArrivalTime>2026-06-15T11:49:00+02:00</AimedArrivalTime><ActualArrivalTime>2026-06-15T11:49:00+02:00</ActualArrivalTime>'
@@ -460,8 +464,6 @@ test('ny visning (BETA): avgangen er ikke grønn før toget har kjørt fra stopp
   const api = {'/api/sm': () => [200, 'application/xml', smXml()], '/api/et': () => [200, 'application/xml', base.slice(0, start) + journey + base.slice(end)]};
   const {page, errors} = await openBoard(t, {api});
   await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
-  await page.waitForSelector('#detail-content #route');
-  await page.click('#beta-switch');
   await page.waitForSelector('#detail-content .route-table');
   const lysaker = page.locator('#detail-content .rt-row', {hasText: 'Lysaker'});
   assert.match(await page.locator('#detail-content .rt-position').innerText(), /^Kom til Lysaker i rute$/);
@@ -472,7 +474,7 @@ test('ny visning (BETA): avgangen er ikke grønn før toget har kjørt fra stopp
   assert.deepEqual(errors, []);
 });
 
-test('ny visning (BETA) regner forsinkelse som tavla: først når et helt minutt har gått', async t => {
+test('ruta regner forsinkelse som tavla: først når et helt minutt har gått', async t => {
   // Planlagt ankomst Lysaker 11:49:30. Hver runde: faktisk ankomst, og det tabellen skal vise.
   const cases = [
     ['11:50:10', '11:50', '', 'Kom til Lysaker i rute'],          // 40 sekunder sent
@@ -490,10 +492,7 @@ test('ny visning (BETA) regner forsinkelse som tavla: først når et helt minutt
     const journey = base.slice(start, end).replace(/<RecordedCall>.*?<\/RecordedCall>/, standing);
     const api = {'/api/et': () => [200, 'application/xml', base.slice(0, start) + journey + base.slice(end)]};
     const {page, errors} = await openBoard(t, {api});
-    await page.evaluate(() => localStorage.setItem('togoversikt-route-beta', 'on'));
     await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
-    await page.waitForSelector('#detail-content #route');
-    if (!await page.locator('#detail-content .route-table').count()) await page.click('#beta-switch');
     await page.waitForSelector('#detail-content .route-table');
     const arrival = page.locator('#detail-content .rt-row', {hasText: 'Lysaker'}).locator('.rt-t').first();
     assert.equal((await arrival.locator('.rt-now').innerText()).replace(/\s+/g, ''), shown + sign, actual);
@@ -517,8 +516,9 @@ test('togvisningen oppdaterer seg selv uten å hoppe, og bare med dagens tog', a
   const api = {'/api/sm': () => [200, 'application/xml', smXml()], '/api/et': () => { etRequests++; return [200, 'application/xml', et]; }};
   const {page, errors} = await openBoard(t, {api, viewport: {width: 390, height: 500}});
   await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
-  await page.waitForSelector('#detail-content #route');
-  await page.click('#beta-switch');
+  await page.waitForSelector('#detail-content .route-table');
+  // Forklaringen åpnes, og skal stå åpen gjennom oppdateringen.
+  await page.locator('#route-legend summary').click();
   const departure = () => page.locator('#detail-content .rt-row', {hasText: 'Lysaker'}).locator('.rt-t').nth(1).innerText();
   assert.equal((await departure()).trim(), '11:52');
   assert.match(await page.locator('#detail-content .rt-position').innerText(), /^Kom til Lysaker i rute$/);
@@ -549,8 +549,7 @@ test('togvisningen oppdaterer seg selv uten å hoppe, og bare med dagens tog', a
   assert.match(await departure(), /11:52\s+11:55\s*\+3/);
   assert.equal(await page.evaluate(() => document.getElementById('detail').scrollTop), scrollTop);
   assert.equal(await page.evaluate(() => window.sawLoading), false);
-  // Valget av ny visning står seg gjennom oppdateringen.
-  assert.equal(await page.locator('#beta-switch').getAttribute('aria-checked'), 'true');
+  assert.equal(await page.locator('#route-legend').evaluate(el => el.open), true);
   // Lukket togvisning oppdateres ikke.
   await page.evaluate(() => document.getElementById('detail').close());
   const closed = etRequests;
@@ -610,7 +609,7 @@ test('ruta bruker våre stedsnavn når Bane NOR skriver et annet', async t => {
     '/api/et': () => [200, 'application/xml', etXml().replaceAll('<StopPointName>Lysaker</StopPointName>', '<StopPointName>Lysaker gamle</StopPointName>')]};
   const {page, errors} = await openBoard(t, {api});
   await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
-  await page.waitForSelector('#detail-content .route-stop');
+  await page.waitForSelector('#detail-content .route-table');
   assert.match(await page.locator('#route-last-seen').innerText(), /^Lysaker\b/);
   assert.doesNotMatch(await page.locator('#detail-content').innerText(), /Lysaker gamle/);
   assert.deepEqual(errors, []);
@@ -1154,9 +1153,9 @@ for (const siriTrack of ['4','']) {
     const row = page.locator('#rows .train-row',{hasText:train.no});
     assert.equal((await row.locator('.mc-track b').innerText()).trim(),expectedTrack);
     await row.click();
-    const stop = page.locator('#detail .route-stop.selected');
+    const stop = page.locator('#detail .rt-row.selected');
     await stop.waitFor();
-    assert.match(await stop.innerText(),new RegExp(`spor ${expectedTrack}\\b`));
+    assert.equal((await stop.locator('.rt-track').innerText()).trim(),expectedTrack);
     assert.deepEqual(errors,[]);
   });
 }

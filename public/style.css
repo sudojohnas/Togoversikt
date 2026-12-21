@@ -334,77 +334,6 @@ th {
   margin-top: 3px;
   font-size: 14px;
 }
-.route {
-  margin-top: 4px;
-}
-.route-stop {
-  position: relative;
-  display: grid;
-  grid-template-columns: 20px 1fr;
-  gap: 8px;
-  min-height: 48px;
-}
-.route-stop:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  left: 7px;
-  top: 17px;
-  bottom: -3px;
-  width: 2px;
-  background: #c9d1d8;
-}
-.route-marker {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 3px solid #a7b1ba;
-  background: #fff;
-  margin-top: 2px;
-  z-index: 1;
-}
-.route-stop strong {
-  display: block;
-  font-size: 14px;
-}
-.route-stop span {
-  display: block;
-  margin-top: 2px;
-  color: #65717c;
-  font-size: 12px;
-}
-.route-stop.passed .route-marker {
-  background: #3b8f5a;
-  border-color: #3b8f5a;
-}
-.route-stop.current .route-marker {
-  background: #fff;
-  border-color: #2469aa;
-  box-shadow: 0 0 0 4px #dbeeff;
-}
-.route-stop.selected > div:last-child {
-  background: #f2f6fa;
-  padding: 5px 7px;
-  margin: -5px 0 5px -7px;
-}
-.route-stop strong small {
-  font-size: 10px;
-  color: #7c8791;
-  margin-left: 4px;
-  font-weight: 750;
-}
-.route-stop.current > div:last-child strong::after {
-  content: "Siste registrerte";
-  display: inline-block;
-  margin-left: 8px;
-  background: #e5f1fc;
-  color: #175b93;
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  vertical-align: 2px;
-  border-radius: 999px;
-  padding: 2px 7px;
-}
 .muted {
   color: #66727f;
 }
@@ -1620,26 +1549,7 @@ th {
     font-size: 11px;
   }
 }
-.passing-badge {
-  display: inline-block;
-  margin-left: 7px;
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: #eef2f5;
-  color: #55616c;
-  font-size: 9px;
-  font-style: normal;
-  font-weight: 800;
-  text-transform: none;
-  letter-spacing: 0;
-  vertical-align: 2px;
-}
-@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
-  .passing-badge {
-    margin-left: 5px;
-    font-size: 8px;
-  }
-}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::after,
@@ -1814,8 +1724,6 @@ th {
   color: #f0cc55;
 }
 :root[data-theme="dark"] .detail-head p,
-:root[data-theme="dark"] .route-stop span,
-:root[data-theme="dark"] .route-stop strong small,
 :root[data-theme="dark"] .train-loading div span {
   color: #9eb0c1;
 }
@@ -1848,25 +1756,6 @@ th {
 :root[data-theme="dark"] .filter-option {
   background: #10283b;
   border-color: #29465e;
-}
-:root[data-theme="dark"] .route-stop:not(:last-child)::before {
-  background: #476176;
-}
-:root[data-theme="dark"] .route-marker {
-  background: #0c2031;
-  border-color: #71889b;
-}
-:root[data-theme="dark"] .route-stop.current .route-marker {
-  background: #0c2031;
-  border-color: #5ba0da;
-  box-shadow: 0 0 0 4px #173b58;
-}
-:root[data-theme="dark"] .route-stop.selected > div:last-child {
-  background: #142e43;
-}
-:root[data-theme="dark"] .route-stop.current > div:last-child strong::after {
-  background: #173d5c;
-  color: #9fd0f6;
 }
 :root[data-theme="dark"] .calendar-day {
   background: #10283b;
@@ -1920,11 +1809,6 @@ th {
 :root[data-theme="dark"] .train-map-loading {
   background: #0d2233;
   color: #b9c9d6;
-}
-:root[data-theme="dark"] .passing-badge {
-  background: #1a3348;
-  color: #c6d5e1;
-  border-color: #365068;
 }
 :root[data-theme="dark"] .route-graph-chevron {
   border-color: #a9bac8;
@@ -2297,9 +2181,6 @@ body.scroll-locked {
   border-radius: var(--r-sm);
   box-shadow: var(--shadow-sm);
 }
-.route-stop.selected > div:last-child {
-  border-radius: var(--r-sm);
-}
 .filter-option {
   border-color: var(--line);
   border-radius: var(--r-md);
@@ -2490,10 +2371,6 @@ body.scroll-locked {
 .summary-filter span {
   display: block;
   margin-top: 1px;
-}
-:root[data-theme="dark"] .route-stop.passed .route-marker {
-  background: #3b8f5a;
-  border-color: #3b8f5a;
 }
 @media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .locate-inline {
@@ -4389,7 +4266,6 @@ body {
   cursor: not-allowed;
 }
 
-
 /* Note under a train that is past its planned time: each part stays on one
    line, and the dot between them is clipped away where the text wraps. */
 .unconfirmed-note,
@@ -4773,19 +4649,9 @@ body {
 :root[data-theme="dark"] .seen-pill:focus-visible {
   outline-color: #8ab9e0;
 }
-.route-stop.flash {
-  animation: route-flash 1.6s ease-out;
-  border-radius: 8px;
-}
 @keyframes route-flash {
   0%, 35% { background: rgba(18, 103, 164, 0.16); }
   100% { background: transparent; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .route-stop.flash {
-    animation: none;
-    background: rgba(18, 103, 164, 0.14);
-  }
 }
 
 /* Line sign in front of the route in the train view: «[R12] Kongsberg → Eidsvoll». */
@@ -4885,11 +4751,8 @@ body {
   fill: #7389a0;
 }
 
-/* «Vis punkter uten sanntidsdata» beside the Rute heading. Blokkposter and graph-only points have no real-time data,
+/* «Punkter uten sanntidsdata» beside the Rute heading. Blokkposter and graph-only points have no real-time data,
    so the route hides them until the switch is turned on. */
-.route:not(.show-planned) > .route-planned-only {
-  display: none;
-}
 .route-head {
   display: flex;
   align-items: center;
@@ -5303,28 +5166,141 @@ body {
   background: #3a1418;
   color: #ffb3ba;
 }
+/* «Forklaring» under the route: a button with an arrow, closed until opened. */
 .rt-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 10px;
-  color: #6b7782;
-  font-size: 11.5px;
+  --rt-ok: #3b8f5a;
+  --rt-late: #d9a400;
+  --rt-cancelled: #c7353f;
+  --rt-dot-ahead: #a7b1ba;
+  --rt-bg: #f1f5f8;
+  margin-top: 12px;
+  color: #5d6a76;
+  font-size: 12.5px;
+  line-height: 1.4;
 }
 :root[data-theme="dark"] .rt-legend {
-  color: #94a7b8;
+  --rt-dot-ahead: #6b7f92;
+  --rt-bg: #10273a;
+  color: #9eb0c1;
 }
-.rt-legend i {
-  display: inline-block;
+.rt-legend summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.rt-legend summary::-webkit-details-marker {
+  display: none;
+}
+.rt-legend summary svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease;
+}
+.rt-legend[open] summary svg {
+  transform: rotate(180deg);
+}
+.rt-legend summary:focus-visible {
+  outline: 2px solid #2b6ca7;
+  outline-offset: 2px;
+}
+.rt-legend-grid {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 9px 10px;
+  align-items: center;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--rt-bg);
+}
+.rt-legend-grid strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.rt-legend-symbol {
+  display: flex;
+  justify-content: center;
+}
+.rt-legend-sep {
+  grid-column: 1 / -1;
+  height: 1px;
+  margin: 1px 0;
+  background: var(--line);
+}
+/* The same dots and lines as in the route. */
+.lg-dot {
+  display: block;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--rt-dot-ahead);
+  border-radius: 50%;
+  background: var(--rt-bg);
+}
+.lg-dot.done {
+  border-color: var(--rt-ok);
+  background: var(--rt-ok);
+}
+.lg-dot.pass {
+  width: 7px;
+  height: 7px;
+  border: 0;
+  background: var(--rt-ok);
+}
+.lg-dot.plan {
+  width: 7px;
+  height: 7px;
+  border-width: 1.5px;
+}
+.lg-dot.current {
+  width: 12px;
+  height: 12px;
+  border: 3px solid #2469aa;
+  box-shadow: 0 0 0 3px #dbeeff;
+}
+:root[data-theme="dark"] .lg-dot.current {
+  border-color: #6aa9de;
+  box-shadow: 0 0 0 3px #123554;
+}
+.lg-bar {
+  display: block;
   width: 14px;
   height: 3px;
-  margin-right: 5px;
   border-radius: 2px;
-  vertical-align: 3px;
 }
-.rt-legend .ok { background: #3b8f5a; }
-.rt-legend .late { background: #d9a400; }
-.rt-legend .cancelled { background: #c7353f; }
+.lg-bar.ok { background: var(--rt-ok); }
+.lg-bar.late { background: var(--rt-late); }
+.lg-bar.cancelled { background: var(--rt-cancelled); }
+:root[data-theme="dark"] .lg-num {
+  color: #f0cc55;
+}
+.lg-num {
+  color: #8a6200;
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+/* Which day, on a train over midnight. */
+.rt-day {
+  display: block;
+  color: var(--rt-mute);
+  font-size: 11px;
+  font-weight: 600;
+}
 .rt-name.flash {
   animation: route-flash 1.6s ease-out;
   border-radius: 8px;
