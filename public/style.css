@@ -458,10 +458,6 @@ th {
   line-height: 1.55;
   max-width: 680px;
 }
-/* Velkomsthilsen under søketeksten, der kortene Live, Rute, Plan og Arkiv sto. */
-.welcome .welcome-note {
-  margin-top: 14px;
-}
 [hidden] {
   display: none !important;
 }
@@ -5337,5 +5333,143 @@ body {
   .rt-name.flash {
     animation: none;
     background: rgba(18, 103, 164, 0.14);
+  }
+}
+
+/* Startsiden: fire kort om hva siden gjør. Ikon og overskrift på én linje,
+   en kort forklaring under og en farget stripe øverst. Fire på rad på store
+   skjermer, to og to ellers. */
+.welcome-features {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.welcome-feature {
+  --hue: #2f9a5d;
+  --tint: rgba(47, 154, 93, 0.13);
+  position: relative;
+  overflow: hidden;
+  padding: 12px 13px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.welcome-feature.feature-graph {
+  --hue: #2866a9;
+  --tint: rgba(40, 102, 169, 0.12);
+}
+.welcome-feature.feature-route {
+  --hue: #7552c2;
+  --tint: rgba(117, 82, 194, 0.12);
+}
+.welcome-feature.feature-time {
+  --hue: #b86f0c;
+  --tint: rgba(194, 122, 18, 0.14);
+}
+:root[data-theme="dark"] .welcome-feature {
+  --hue: #5fcf8f;
+  --tint: rgba(95, 207, 143, 0.14);
+  border-color: #294157;
+  background: #10273a;
+}
+:root[data-theme="dark"] .welcome-feature.feature-graph {
+  --hue: #6fa8e0;
+  --tint: rgba(111, 168, 224, 0.15);
+}
+:root[data-theme="dark"] .welcome-feature.feature-route {
+  --hue: #a98ff0;
+  --tint: rgba(169, 143, 240, 0.15);
+}
+:root[data-theme="dark"] .welcome-feature.feature-time {
+  --hue: #f0b257;
+  --tint: rgba(240, 178, 87, 0.15);
+}
+.welcome-feature::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--hue);
+}
+.welcome-feature-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 6px;
+}
+.welcome-feature-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--hue);
+}
+.welcome-feature-icon svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.welcome-feature strong {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.welcome .welcome-feature p {
+  max-width: none;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.42;
+  text-wrap: pretty;
+}
+:root[data-theme="dark"] .welcome .welcome-feature p {
+  color: #9eb0c1;
+}
+@media (max-width: 860px) {
+  .welcome-features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
+  .welcome-features {
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .welcome-feature {
+    padding: 10px 10px 9px;
+  }
+  /* Plass til to linjer i overskriften, så forklaringene i samme rad starter likt. */
+  .welcome-feature-head {
+    gap: 7px;
+    min-height: 33px;
+    margin-bottom: 4px;
+  }
+  .welcome-feature-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+  .welcome-feature-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .welcome-feature strong {
+    font-size: 13px;
+  }
+  .welcome .welcome-feature p {
+    font-size: 12px;
+    line-height: 1.38;
   }
 }

@@ -744,7 +744,7 @@ test('på større skjerm står Lukk på høyde med Oppdater, og pillen kommer n�
   assert.deepEqual(errors, []);
 });
 
-test('startsiden har velkomsttekst, tips-knapp under den og OBS etter den', async t => {
+test('startsiden har fire kort om siden, tips-knapp under dem og OBS etter den', async t => {
   const {server, url} = await startServer();
   const context = await browser.newContext({viewport: {width: 390, height: 844}});
   const page = await context.newPage();
@@ -754,13 +754,29 @@ test('startsiden har velkomsttekst, tips-knapp under den og OBS etter den', asyn
   await page.goto(url);
   assert.equal(await page.locator('#welcome .kicker').count(), 0, '«Kom i gang» skal være borte');
   const order = await page.evaluate(() => {
-    const note = document.querySelector('.welcome-note'), tips = document.getElementById('tips-open'), obs = document.querySelector('.welcome-warning');
+    const note = document.querySelector('.welcome-features'), tips = document.getElementById('tips-open'), obs = document.querySelector('.welcome-warning');
     return [note.compareDocumentPosition(tips) & Node.DOCUMENT_POSITION_FOLLOWING, tips.compareDocumentPosition(obs) & Node.DOCUMENT_POSITION_FOLLOWING];
   });
-  assert.ok(order[0] && order[1], 'rekkefølgen skal være velkomstteksten, tips-knappen, OBS');
-  // Velkomstteksten står der kortene Live, Rute, Plan og Arkiv sto.
-  assert.equal(await page.locator('.welcome-grid').count(), 0);
-  assert.match(await page.locator('.welcome-note').innerText(), /^Velkommen! .*Trykk på et tog for å se hele ruten\..*Jeg håper den blir til hjelp for deg!$/);
+  assert.ok(order[0] && order[1], 'rekkefølgen skal være kortene, tips-knappen, OBS');
+  assert.deepEqual(await page.locator('.welcome-feature strong').allInnerTexts(),
+    ['Sanntid fra Bane NOR', 'Rutegrafer, tolket', 'Hele ruta', 'Fremover og bakover']);
+  // To og to på mobil, like høye i hver rad, og forklaringene starter likt.
+  for (const viewport of [{width: 360, height: 780}, {width: 390, height: 844}, {width: 1280, height: 800}]) {
+    await page.setViewportSize(viewport);
+    const boxes = await page.$$eval('.welcome-feature', cards => cards.map(card => {
+      const box = card.getBoundingClientRect(), text = card.querySelector('p').getBoundingClientRect();
+      return {top: Math.round(box.top), height: Math.round(box.height), text: Math.round(text.top), fits: card.scrollWidth <= card.clientWidth};
+    }));
+    const perRow = viewport.width >= 861 ? 4 : 2;
+    for (let i = 0; i < boxes.length; i += perRow) {
+      const row = boxes.slice(i, i + perRow);
+      assert.equal(new Set(row.map(box => box.top)).size, 1, `kortene står ikke på linje (${viewport.width} px)`);
+      assert.equal(new Set(row.map(box => box.height)).size, 1, `kortene er ikke like høye (${viewport.width} px)`);
+      assert.equal(new Set(row.map(box => box.text)).size, 1, `forklaringene starter ikke likt (${viewport.width} px)`);
+    }
+    assert.ok(boxes.every(box => box.fits), `noe går ut av kortene (${viewport.width} px)`);
+  }
+  await page.setViewportSize({width: 390, height: 844});
   await page.click('#tips-open');
   await page.waitForSelector('#tips-dialog[open]');
   assert.match(await page.locator('#tips-dialog').innerText(), /Legg til på Hjem-skjerm/);
