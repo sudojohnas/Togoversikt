@@ -194,6 +194,21 @@ test('et tog som er innstilt på hele ruta viser ikke «Sist registrert»', asyn
   assert.deepEqual(errors, []);
 });
 
+test('togvisningen og tipsene holder seg innenfor skjermen på en lav telefon', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 560}});
+  const inside = async selector => {
+    const box = await page.locator(selector).boundingBox();
+    return box.y >= 0 && box.y + box.height <= 560;
+  };
+  await page.locator('#rows .train-row', {hasText: '823'}).first().click();
+  await page.waitForSelector('#detail-content .detail-grid');
+  assert.ok(await inside('#detail'), 'togvisningen går utenfor skjermen');
+  await page.evaluate(() => document.getElementById('detail').close());
+  await page.evaluate(() => document.getElementById('tips-dialog').showModal());
+  assert.ok(await inside('#tips-dialog'), 'tipsene går utenfor skjermen');
+  assert.deepEqual(errors, []);
+});
+
 test('vognene fyller bredden i togvisningen, med ett og to sett', async t => {
   // Som tog 1003 ved Oslo S 21. desember: to type 75-sett med tre vogner hver.
   const wagon = (id, number, services = '') => `<tf:Wagon id="${id}" type="BMA75" length="20.8" state="OPEN" commercialNumber="${number}">${services}</tf:Wagon>`;

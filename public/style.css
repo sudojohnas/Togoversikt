@@ -272,7 +272,9 @@ th {
 }
 .detail {
   width: min(650px, calc(100vw - 24px));
-  max-height: 86vh;
+  /* vh counts the screen behind the browser's toolbars on iPhone, which in
+     Brave is a lot. A percentage is of the area the page can actually show. */
+  max-height: min(86vh, calc(100% - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   border: 0;
   background: #fff;
   color: #17202a;
