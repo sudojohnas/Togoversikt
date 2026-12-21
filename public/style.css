@@ -5164,23 +5164,11 @@ body {
 }
 /* The time the train came is on the row's middle line, like the name and the
    track; the planned time crossed out above it gets as much room below. */
-/* A row with a planned time crossed out above: the rest of the row moves down
-   to the line of the time the train came, and the line's dot with it. */
+/* A row with a planned time crossed out: both times together sit in the
+   middle of the row, level with the name, as much room above as below. */
 .rt-row:has(s) > .rt-c {
-  padding-top: 3px;
+  padding-top: 4px;
   padding-bottom: 4px;
-}
-.rt-row:has(s) > .rt-c:not(:has(s)) {
-  padding-top: 15px;
-}
-.rt-row:has(s) .rt-line::before {
-  height: calc(50% + 5px);
-}
-.rt-row:has(s) .rt-line::after {
-  top: calc(50% + 5px);
-}
-.rt-row:has(s) .rt-line i {
-  margin-top: 5.5px;
 }
 @media (min-width: 700px) {
   .route-table {
