@@ -16,6 +16,8 @@ let autoFromNow = true;
 let lastDataSignature = null;
 let updateCheckRunning = false;
 let lastTrainItems = [];
+// «Fra»-tiden tavla sist ble hentet med.
+let lastBoardFrom = '00:00';
 let activeLocationCode = null;
 let loadRequestId = 0;
 let boardMode = 'both';
@@ -183,7 +185,8 @@ async function updateSuggestions() {
 // Bane NORs prognose for tog som ikke har startet ennå (ikke en faktisk forsinkelse).
 function forecastNote(x) {
   const delay = Number(x.forecast_delay_minutes);
-  return String(x.status || '') === 'Planlagt' && Number.isFinite(delay) && delay >= 1 ? `Prognose +${delay} min` : '';
+  if (String(x.status || '') !== 'Planlagt' || !Number.isFinite(delay) || delay < 1) return '';
+  return x.forecast_event ? `Prognose ${x.forecast_event} +${delay} min` : `Prognose +${delay} min`;
 }
 
 function mobileOperator(x) {
@@ -310,12 +313,21 @@ function tableTrain(x) {
   return `<div class="tr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="tr-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}${type}</div>${unconfirmedNote(x)}`;
 }
 
-function tableRow(primary, timeCells) {
+// I en parrad gjelder statusen avgangen. Har bare ankomsten en prognose (toget
+// ventes sent inn, men skal likevel gå i rute), står den i statusen med «ankomst».
+function pairStatusItem(primary, other) {
+  const item = {...primary, planned_time: '', delay_minutes: delayMinutes(primary)};
+  if (forecastNote(primary) || !other || other.event_type !== 'arrival' || !forecastNote(other)) return item;
+  if (String(primary.status || '') !== 'Planlagt') return item;
+  return {...item, forecast_delay_minutes: other.forecast_delay_minutes, forecast_event: 'ankomst'};
+}
+
+function tableRow(primary, timeCells, other = null) {
   const platform = String(primary.platform || '').trim();
   return `<tr class="train-row ${rowClass(primary)}" tabindex="0" data-id="${esc(trainItemKey(primary))}">
     ${timeCells}
     <td class="train-cell">${tableTrain(primary)}</td>
-    <td class="status-cell">${mobileStatus({...primary, planned_time: '', delay_minutes: delayMinutes(primary)})}</td>
+    <td class="status-cell">${mobileStatus(pairStatusItem(primary, other))}</td>
     <td class="track-cell"><b>${esc(platform || '–')}</b>${primary.passing && !pcScreen?.matches ? '<small>Passerer</small>' : ''}</td>
     ${pcScreen?.matches ? `<td class="pass-cell">${primary.passing ? PASSING_CHECK : ''}</td>` : ''}
     ${mobileCard(primary)}
@@ -345,6 +357,21 @@ function mergePassings(items) {
   });
 }
 
+// En ankomst før «Fra»-tiden står på tavla så lenge toget står på stasjonen og
+// venter på avgang. I parraden hører den sammen med avgangen, men som eget kort
+// (mobil i stående, eller uten parrader) er den bare i veien: avgangskortet
+// viser toget. Ankomsten blir stående bare når den ikke er bekreftet ennå.
+function withoutPastArrivals(items) {
+  const visit = x => `${x.journey_id}::${Number(x.occurrence) || 0}`;
+  const departures = new Set(items.filter(x => x.event_type === 'departure').map(visit));
+  return items.filter(x => {
+    if (x.event_type !== 'arrival' || x.passing) return true;
+    if (!(Number(x.day_offset) < 0 || String(x.time || '') < lastBoardFrom)) return true;
+    if (departures.has(visit(x))) return false;
+    return !x.actual_time && Number(x.unconfirmed_remaining_minutes) > 0;
+  });
+}
+
 // Slår sammen ankomst og avgang for samme tog og samme besøk.
 function pairEvents(items) {
   const pairs = [], open = new Map();
@@ -368,7 +395,7 @@ function eventLabel(x) {
 }
 
 function pairRow(pair) {
-  return tableRow(pair.dep || pair.arr, `<td class="time-cell">${tableTime(pair.arr)}</td><td class="time-cell">${tableTime(pair.dep)}</td>`);
+  return tableRow(pair.dep || pair.arr, `<td class="time-cell">${tableTime(pair.arr)}</td><td class="time-cell">${tableTime(pair.dep)}</td>`, pair.dep && pair.arr);
 }
 
 function mobileCard(x) {
@@ -507,20 +534,21 @@ function bindTrainRows() {
 
 function renderTrainRows() {
   const items = filteredTrainItems();
+  const shown = items.map(overdueDisplay);
+  const visible = pairedRows() ? shown : withoutPastArrivals(shown);
   renderTableHead();
-  if (!items.length) {
+  if (!visible.length) {
     renderGraphSourceNotice([]);
     const noTrains = boardMode === 'arrival' ? 'Ingen ankomster funnet i valgt tidsrom.'
       : boardMode === 'departure' ? 'Ingen avganger funnet i valgt tidsrom.' : 'Ingen ankomster eller avganger funnet i valgt tidsrom.';
-    $('rows').innerHTML = `<tr><td colspan="${document.querySelectorAll('#table-panel thead th').length}" class="empty">${lastTrainItems.length ? 'Ingen tog samsvarer med filteret.' : noTrains}</td></tr>`;
+    $('rows').innerHTML = `<tr><td colspan="${document.querySelectorAll('#table-panel thead th').length}" class="empty">${lastTrainItems.length && !items.length ? 'Ingen tog samsvarer med filteret.' : noTrains}</td></tr>`;
     $('show-more').hidden = true;
     $('next-day').classList.remove('waiting');
     updateFilterSummary();
     return;
   }
-  renderGraphSourceNotice(items);
-  const shown = items.map(overdueDisplay);
-  const rows = pairedRows() ? pairEvents(shown) : boardMode === 'both' ? mergePassings(shown) : shown;
+  renderGraphSourceNotice(visible);
+  const rows = pairedRows() ? pairEvents(visible) : boardMode === 'both' ? mergePassings(visible) : visible;
   const remaining = Math.max(0, rows.length - visibleRowCount);
   $('show-more').hidden = !remaining;
   $('show-more-btn').textContent = `Vis flere tog (${remaining} til)`;
@@ -598,6 +626,7 @@ function applyTrainData(d) {
   }
   activeLocationCode = d.location_code || activeLocationCode;
   lastTrainItems = d.items || [];
+  lastBoardFrom = $('from').value || '00:00';
   visibleRowCount = ROW_PAGE_SIZE;
   renderDataWarning(d);
   lastOperationalNotices = d.operational_notices || [];

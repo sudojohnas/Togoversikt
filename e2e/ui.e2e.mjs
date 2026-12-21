@@ -499,6 +499,38 @@ test('liten telefon i landskap får samme visning som PC', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('ankomster før «Fra» skjules på mobil når toget har avgangskort, og prognosen for ankomsten står i parraden', async t => {
+  const trains = [
+    // Ikke startet: kommer inn 5 min sent, men avgangen 12:25 er i rute.
+    {no: '61', line: 'F4', origin: 'Oslo S', destination: 'Bergen', arrival: '12:06', arrivalExpected: '12:11', aimed: '12:25', platform: '15', started: false},
+    // Ikke startet: kom inn før «Fra» og venter på avgang 12:15.
+    {no: '80063', origin: 'Oslo S', destination: 'Bergen', arrival: '11:50', aimed: '12:15', platform: '16', started: false},
+    // Startet, kom inn 11:52 og står og venter på avgang 12:05.
+    {no: '2716', line: 'L2', origin: 'Ski', destination: 'Stabekk', arrival: '11:52', aimed: '12:05', platform: '8', started: true},
+    {...BASE_TRAINS[0], arrival: '12:08'},
+  ];
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  const {page, errors} = await openBoard(t, {api, viewport: {width: 844, height: 390}});
+  const row = no => page.locator('#rows .train-row', {hasText: no});
+  await row('61').waitFor();
+  // Landskap: ankomst og avgang på én rad. Avgangen er i rute, men ankomsten har en prognose.
+  assert.deepEqual(await row('61').locator('.time-cell').allInnerTexts(), ['12:06', '12:25']);
+  const status = (await row('61').locator('.status-cell').innerText()).replace(/\s+/g, ' ').trim();
+  assert.equal(status, 'Planlagt Prognose ankomst +5 min');
+  assert.deepEqual(await row('80063').locator('.time-cell').allInnerTexts(), ['11:50', '12:15']);
+  assert.deepEqual(await row('2716').locator('.time-cell').allInnerTexts(), ['11:52', '12:05']);
+  // Stående: bare avgangskortet for togene som allerede har kommet inn.
+  await page.setViewportSize({width: 390, height: 844});
+  await page.waitForFunction(() => document.querySelectorAll('#rows .train-row').length === 6);
+  const events = async no => (await row(no).locator('.mc-time small').allInnerTexts()).map(text => text.trim());
+  assert.deepEqual(await events('80063'), ['Avgang']);
+  assert.deepEqual(await events('2716'), ['Avgang']);
+  assert.deepEqual(await events('2150'), ['Ankomst', 'Avgang']);
+  assert.deepEqual(await events('61'), ['Ankomst', 'Avgang']);
+  assert.match(await row('61').first().locator('.mc-status').innerText(), /Prognose \+5 min/);
+  assert.deepEqual(errors, []);
+});
+
 test('menyen får uskarp bakgrunn og lukkes ved trykk utenfor', async t => {
   const {page, errors} = await openBoard(t);
   await page.click('#menu-toggle');
