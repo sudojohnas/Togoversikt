@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { archiveDayCount, oldestArchiveDate, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -1526,4 +1526,13 @@ test('a graph-only train shows its whole route from the other graphs', async () 
   } finally {
     globalThis.fetch=originalFetch;
   }
+});
+
+test('blokkposter skrives «BP»', () => {
+  assert.equal(placeName('Kjerringmyrene Bp.'), 'Kjerringmyrene BP');
+  assert.equal(placeName('Røykås Bp'), 'Røykås BP');
+  assert.equal(placeName('Lagerud Bp.B'), 'Lagerud Bp.B');
+  assert.equal(placeName('Bpstasjon'), 'Bpstasjon');
+  assert.equal(placeName('Oslo S'), 'Oslo S');
+  assert.equal(placeName(undefined), undefined);
 });

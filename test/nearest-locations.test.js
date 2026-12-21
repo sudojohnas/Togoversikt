@@ -63,7 +63,7 @@ test('frontend resolves the API station code without fuzzy name matching',async(
       Response.json({features:nearestFeatures(60.0206,11.1191,[frogner])});
     const location=await nearestLocation(60.0206,11.1191);
     assert.equal(location.code,'MVB');
-    assert.equal(location.name,'Melvoll Bp.');
+    assert.equal(location.name,'Melvoll BP');
   } finally {globalThis.fetch=original;}
 });
 

@@ -67,8 +67,12 @@ export async function trainGraphsForJourney(locationCode,date,route=[]) {
   }));
 }
 
+// Blokkposter are written «BP» everywhere in the app: Bane NOR writes «Bp» or «Bp.».
+export function placeName(name) {
+  return typeof name === 'string' ? name.replace(/(^|\s)Bp\.?(?=\s|$)/g, '$1BP') : name;
+}
 function searchKey(value='') {
-  return String(value).toLocaleLowerCase('no').replaceAll('ø','o').replaceAll('æ','ae').replaceAll('å','a')
+  return String(value).replaceAll('.','').toLocaleLowerCase('no').replaceAll('ø','o').replaceAll('æ','ae').replaceAll('å','a')
     .normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
 }
 function editDistance(a, b) {
@@ -95,7 +99,8 @@ export function locationSearchRank(item, q) {
   return distance<=allowed ? {rank:3,distance} : null;
 }
 async function locations() {
-  if (!locationsPromise) locationsPromise = fetch('/locations.json').then(r => { if(!r.ok) throw new Error('Kunne ikke laste stedskoder'); return r.json(); });
+  if (!locationsPromise) locationsPromise = fetch('/locations.json').then(r => { if(!r.ok) throw new Error('Kunne ikke laste stedskoder'); return r.json(); })
+    .then(items => items.map(item => ({...item, name: placeName(item.name)})));
   return locationsPromise;
 }
 export async function searchLocations(q, limit=15) {
@@ -136,7 +141,7 @@ function parseCall(call={}, state='planned') {
   const raw=call.DepartureStatus || call.ArrivalStatus || '';
   const cancelled=String(raw).toLowerCase()==='cancelled' || String(deepValue(call,'Cancellation') || '').toLowerCase()==='true';
   return {
-    code:call.StopPointRef || '', name:call.StopPointName || call.StopPointRef || '',
+    code:call.StopPointRef || '', name:placeName(call.StopPointName) || call.StopPointRef || '',
     planned_iso:planned, expected_iso:expected, actual_iso:actual,
     aimed_arrival_iso:aimedArr, aimed_departure_iso:aimedDep,
     expected_arrival_iso:expectedArr, expected_departure_iso:expectedDep,
@@ -245,7 +250,7 @@ function parseEt(xml) {
     const id=elem?.DatedVehicleJourneyRef || ''; const trainNo=elem?.VehicleRef || String(id).split(':')[0] || '–';
     journeys.push({journey_id:id || `${trainNo}:${route[0]?.planned_iso || ''}`,train_no:trainNo,line:elem?.LineRef || '',
       operator_code:operator,operator:OPERATOR_NAMES[operator] || operator || '',category:category(feature,product,operator),
-      origin:elem?.OriginName || route[0].name,destination:elem?.DestinationName || route.at(-1).name,direction_ref:elem?.DirectionRef || '',
+      origin:placeName(elem?.OriginName) || route[0].name,destination:placeName(elem?.DestinationName) || route.at(-1).name,direction_ref:elem?.DirectionRef || '',
       product,feature,route,cancelled:String(elem?.Cancellation || '').toLowerCase()==='true' || route.every(call=>call.status_raw==='cancelled'),
       source:'Bane NOR SIRI ET'});
   }
@@ -1215,7 +1220,7 @@ function parseSmRoot(root, locationCode, date, fromTime, toTime, includeOverdue=
     const status=window.overdue?'Forsinket':smFallbackStatus(c,eventType);
     items.push({journey_id:id,train_no:j.VehicleRef || String(id).split(':')[0] || '–',line:j.LineRef || j.PublishedLineName || '',
       category:category(feature,product,operator),operator:OPERATOR_NAMES[operator] || operator || '',operator_code:operator,
-      origin:j.OriginName || '',destination:j.DestinationName || '',direction_ref:j.DirectionRef || '',time:clock,
+      origin:placeName(j.OriginName) || '',destination:placeName(j.DestinationName) || '',direction_ref:j.DirectionRef || '',time:clock,
       planned_time:display.planned,expected_time:display.expected,actual_time:display.actual,
       active_until_time:isoClock(activeUntilIso(c,eventType)),platform:c.platform,passing:Boolean(c.passing),
       status,...(status==='Innstilt'?{siri_cancelled:true}:{}),...(visit.train_formation?{formation:visit.train_formation}:{}),
