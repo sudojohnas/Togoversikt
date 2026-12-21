@@ -289,6 +289,13 @@ test('vognene fyller bredden i togvisningen, med ett og to sett', async t => {
     const {page, errors} = await openBoard(t, {api, viewport});
     for (const [no, sets] of [['2150', 1], ['823', 2]]) {
       await page.locator('#rows .train-row', {hasText: no}).first().click();
+      await page.waitForSelector('#formation-toggle');
+      // Lukket er sammensetningen én tekstlinje, ikke en 42 px høy knapp med luft rundt.
+      const closed = await page.evaluate(() => {
+        const toggle = document.getElementById('formation-toggle').getBoundingClientRect();
+        return {height: toggle.height, gap: document.querySelector('#detail-content .detail-grid').getBoundingClientRect().top - toggle.bottom};
+      });
+      assert.ok(closed.height <= 30 && closed.gap <= 16, `for mye luft rundt sammensetningen: ${JSON.stringify(closed)}`);
       await page.click('#formation-toggle');
       await page.waitForSelector('#formation-detail:not([hidden]) .formation-car');
       const widths = await page.evaluate(() => ({

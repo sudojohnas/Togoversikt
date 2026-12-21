@@ -4494,12 +4494,19 @@ body {
 }
 /* Train formation at the chosen station: one line until the wagons are opened. */
 .formation {
-  margin-top: 12px;
+  margin-top: 8px;
+}
+/* The grid sits a little closer under the one-line formation than under the head. */
+.formation + .detail-grid {
+  margin-top: 14px;
 }
 .formation-toggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  /* Not the 42px every other button has: the line is text, not a button. */
+  height: auto;
+  min-height: 28px;
   padding: 2px 0;
   border: 0;
   background: none;
