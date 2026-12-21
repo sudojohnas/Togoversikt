@@ -1332,6 +1332,61 @@ test('reports route graphs Bane NOR has published but the server has not parsed 
 });
 
 
+test('a graph-only train is named by its whole route on the board, as in the train view', async () => {
+  const originalFetch=globalThis.fetch;
+  const pt='<Siri><ServiceDelivery><ProductionTimetableDelivery></ProductionTimetableDelivery></ServiceDelivery></Siri>';
+  const minute=time=>Number(time.slice(0,2))*60+Number(time.slice(3));
+  const piece=(no,stops)=>({journey_id:`graph:2099-02-01:9:${no}:${stops[0][0]}:1`,train_no:no,line_number:9,
+    origin_code:stops[0][0],destination_code:stops.at(-1)[0],work_hint:false,cancelled_hint:false,
+    route:stops.map(([code,time])=>({code,time,minute:minute(time)}))});
+  // Graf 9 har bare Marienborg–Trondheim S. Hele ruta starter på Lerkendal (graf 12).
+  const bundle={date:'2099-02-01',graphs_loaded:2,graphs_expected:2,missing:[],stale:[],pending:[],possible_work_trains:[
+    piece('11763',[['SVN','08:29'],['MBG','08:31'],['SKS','08:33'],['TND','08:35']]),
+    piece('11800',[['TND','08:40'],['SKS','08:42']]),
+  ]};
+  const requests=[];
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return Response.json([{code:'LRK',name:'Lerkendal'},{code:'SVN',name:'Marienborg'},
+      {code:'MBG',name:'Trondheim M'},{code:'SKS',name:'Skansen'},{code:'TND',name:'Trondheim S'},{code:'HMD',name:'Heimdal'}]);
+    if(path.startsWith('/api/pt')) return new Response(pt,{status:200});
+    if(path.startsWith('/api/daily-graphs-bundle')) return Response.json(bundle);
+    if(path.startsWith('/api/daily-graph-trains?')) {
+      requests.push(Object.fromEntries(new URL(path,'https://togoversikt.no').searchParams));
+      return Response.json({date:'2099-02-01',trains:[
+        {train_no:'11763',time:'08:35',lines:[12,9],route:[{code:'LRK',time:'08:26'},{code:'SVN',time:'08:29',arrival:'08:29'},
+          {code:'MBG',time:'08:31'},{code:'SKS',time:'08:33'},{code:'TND',time:'08:35'}]},
+        {train_no:'11800',time:'08:40',lines:[9,12],route:[{code:'TND',time:'08:40'},{code:'SKS',time:'08:42'},{code:'HMD',time:'08:50'}]},
+      ]});
+    }
+    if(path.startsWith('/api/daily-graph-train?')) throw new Error('Togvisningen skal bruke svaret fra tavla');
+    return Response.json({},{status:404});
+  };
+  try {
+    const result=await queryTrains({locationCode:'TND',location:'Trondheim S',date:'2099-02-01',today:'2099-01-01',fromTime:'08:00',toTime:'09:00',eventType:'both'});
+    // Ett oppslag for begge togene, selv om ankomst- og avgangstavla spør hver for seg.
+    assert.deepEqual(requests,[{date:'2099-02-01',location:'TND',trains:'11763@08:35,11800@08:40'}]);
+    const arriving=result.items.find(item=>item.train_no==='11763');
+    assert.equal(arriving.origin,'Lerkendal');
+    assert.equal(arriving.destination,'Trondheim S');
+    // Toget ender her: det er en ankomst, ikke en avgang.
+    assert.equal(arriving.event_type,'arrival');
+    const leaving=result.items.find(item=>item.train_no==='11800');
+    assert.equal(leaving.origin,'Trondheim S');
+    assert.equal(leaving.destination,'Heimdal');
+    assert.equal(leaving.event_type,'departure');
+    assert.equal(result.items.filter(item=>item.graph_only).length,2);
+    const departures=await queryTrains({locationCode:'TND',location:'Trondheim S',date:'2099-02-01',today:'2099-01-01',fromTime:'08:00',toTime:'09:00',eventType:'departure'});
+    assert.deepEqual(departures.items.filter(item=>item.graph_only).map(item=>item.train_no),['11800']);
+    const detail=await trainDetail({journeyId:arriving.journey_id,date:'2099-02-01',locationCode:'TND',today:'2099-01-01',item:arriving});
+    assert.equal(detail.origin,arriving.origin);
+    assert.equal(detail.destination,arriving.destination);
+    assert.deepEqual(detail.route.map(stop=>stop.name),['Lerkendal','Marienborg','Trondheim M','Skansen','Trondheim S']);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test('prefers a nonblank SIRI track on the board and keeps Togkart as fallback', () => {
   const id={journey_id:'1617:2026-12-07',train_no:'1617',time:'09:37'};
   const togkart={...id,platform:'2',source:'Bane NOR Togkart'};
@@ -1555,9 +1610,13 @@ test('a graph-only train shows its whole route from the other graphs', async () 
     assert.equal(grong.selected,true);
     assert.equal(grong.planned_arrival,'02:30');
     assert.equal(grong.planned_departure,'02:37');
+    // Svaret gjenbrukes, så tavla og togvisningen viser det samme.
+    const again=await trainDetail({journeyId:item.journey_id,date:'2026-12-20',locationCode:'GRG',today:'2026-12-19',item});
+    assert.equal(requested.length,1);
+    assert.equal(again.origin,'Bodø');
     // Uten svar fra den nye tjenesten vises biten fra grafen på stasjonen.
     globalThis.fetch=async url=>String(url)==='/locations.json'?Response.json([]):new Response('',{status:500});
-    const fallback=await trainDetail({journeyId:item.journey_id,date:'2026-12-20',locationCode:'GRG',today:'2026-12-19',item});
+    const fallback=await trainDetail({journeyId:item.journey_id,date:'2026-12-21',locationCode:'GRG',today:'2026-12-19',item});
     assert.deepEqual(fallback.route.map(stop=>stop.code),['GRG','TND']);
   } finally {
     globalThis.fetch=originalFetch;

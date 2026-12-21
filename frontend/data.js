@@ -1075,11 +1075,19 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
   // A train number that runs between stations in any graph is not a local move.
   const multiPointNumbers=new Set(possibleWorkTrains.filter(train=>new Set((train.route || []).map(stop=>stop.code)).size>1)
     .map(train=>String(train.train_no)));
-  const graphOnly=possibleWorkTrains.filter(train=>!siriCallNumbers.has(String(train.train_no)) &&
+  const graphCandidates=possibleWorkTrains.filter(train=>!siriCallNumbers.has(String(train.train_no)) &&
     (train.cancelled_hint || !cancelledNumbers.has(String(train.train_no)))).flatMap(train=>{
     const locationStops=graphStopsAt(train,locationCode);
     const stop=locationStops.find(item=>item.date===date) || locationStops[0];
-    if(!stop || stop.time<fromTime || stop.time>toTime) return [];
+    return !stop || stop.time<fromTime || stop.time>toTime ? [] : [{train,stop}];
+  });
+  // The piece in the graph at this station may be only part of the train's
+  // route. The whole route, as the train view shows it, names where the train
+  // starts and ends, and whether it arrives or leaves here.
+  const wholeRoutes=await graphWholeRoutes(date,locationCode,graphCandidates
+    .filter(({train})=>new Set((train.route || []).map(stop=>stop.code)).size>1)
+    .map(({train,stop})=>({train_no:String(train.train_no),time:stop.time})));
+  const graphOnly=graphCandidates.flatMap(({train,stop})=>{
     const metadata=metadataJourneyForTrain(metadataPlan.journeys,train.train_no,date);
     const route=(train.route || []).map(item=>({code:item.code,name:names.get(item.code) || item.code,time:item.time,
       ...(item.date?{date:item.date}:{})}));
@@ -1089,16 +1097,24 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
     // they can be trains that continue in a graph not shown here.
     const localMove=singlePoint && train.work_hint && !multiPointNumbers.has(String(train.train_no));
     const localName=localMove ? route[0].name : null;
+    const resolved=wholeRoutes.get(graphRouteKey(train.train_no,stop.time));
+    const whole=longerGraphRoute(resolved,route);
+    const ends=whole || route;
+    const event=resolved ? graphEventAt(ends,locationCode,stop.time) : null;
+    // A train that starts here is not an arrival, and one that ends here is not a departure.
+    if(event && eventType!=='auto' && event!==eventType) return [];
+    const endName=end=>names.get(end.code) || end.code;
     return [{journey_id:train.journey_id,train_no:String(train.train_no),line:metadata?.line || `Graf ${train.line_number}`,
       category:metadata?.category && metadata.category!=='Ukjent'?metadata.category:train.work_hint?'Bane NOR-bestilt':'Ukjent',
       operator:metadata?.operator && metadata.operator!=='Ukjent'?metadata.operator:'',
       operator_code:metadata?.operator_code || '',
-      origin:metadata?.origin || localName || (singlePoint?'Ikke oppgitt':names.get(train.origin_code) || train.origin_code),
-      destination:metadata?.destination || localName || (singlePoint?'Ikke oppgitt':names.get(train.destination_code) || train.destination_code),
-      direction_ref:metadata?.direction_ref || (singlePoint?'':train.destination_code || ''),time:stop.time,
+      origin:metadata?.origin || localName || (singlePoint?'Ikke oppgitt':whole?endName(whole[0]):names.get(train.origin_code) || train.origin_code),
+      destination:metadata?.destination || localName || (singlePoint?'Ikke oppgitt':whole?endName(whole.at(-1)):names.get(train.destination_code) || train.destination_code),
+      direction_ref:metadata?.direction_ref || (singlePoint?'':whole?.at(-1)?.code || train.destination_code || ''),time:stop.time,
       planned_time:stop.time,expected_time:null,actual_time:null,platform:'',passing:false,status:'Hentet fra rutegraf, ingen sanntidsdata',
       current_location:null,current_location_code:null,source:metadata?'Bane NOR SIRI PT + rutegraf':'Bane NOR rutegraf (tolket)',event_type:eventType,
       graph_fallback:true,graph_only:true,graph_route:route,graph_url:dailyGraphUrl(date,train.line_number),
+      ...(resolved?{graph_route_resolved:true}:{}),...(whole?{graph_whole_route:whole}:{}),...(event?{graph_event:event}:{}),
       ...((response.checked_at || response.source_time)?{graph_checked_at:response.checked_at || response.source_time}:{})}];
   });
   const combined=applyGraphCancellations([...confirmed,...graphOnly],graphResult,date,locationCode);
@@ -1352,8 +1368,8 @@ async function enrichSmItems(items, locationCode, eventType) {
 export function combineEventItems(arrivalItems=[],departureItems=[]) {
   const graphJourneys=new Set();
   const items=[
-    ...arrivalItems.map(item=>({...item,event_type:item.graph_only?'graph':'arrival'})),
-    ...departureItems.map(item=>({...item,event_type:item.graph_only?'graph':'departure'})),
+    ...arrivalItems.map(item=>({...item,event_type:item.graph_only?item.graph_event || 'graph':'arrival'})),
+    ...departureItems.map(item=>({...item,event_type:item.graph_only?item.graph_event || 'graph':'departure'})),
   ];
   // A graph-only item is an inference. If either event feed has an ordinary
   // record for the same train number, keep that record and discard the guess.
@@ -1643,21 +1659,93 @@ function graphRouteStop(stop, locationCode, extra={}) {
     selected:stop.code===locationCode,...extra};
 }
 
+const WHOLE_GRAPH_ROUTE_TIMEOUT_MS=15000;
+// The board waits this long for the whole routes before it shows the pieces.
+const BOARD_GRAPH_ROUTES_TIMEOUT_MS=8000;
+const GRAPH_ROUTES_BATCH=60;
+const GRAPH_ROUTE_CACHE_MS=5*60*1000;
+// The board and the train view share these answers, so both name a train the same.
+const wholeGraphRouteCache=new Map();
+const graphRouteKey=(trainNo,time)=>`${trainNo}@${time}`;
+
+// The whole route of each train ({train_no,time}) at this location: its stops
+// from the server, or null when the graphs have no more than the piece. A
+// train whose lookup failed is left out.
+export async function graphWholeRoutes(date, locationCode, trains, timeout=BOARD_GRAPH_ROUTES_TIMEOUT_MS) {
+  const now=Date.now(), cacheKey=train=>`${date}:${locationCode}:${graphRouteKey(train.train_no,train.time)}`;
+  const wanted=[...new Map(trains.filter(train=>train.train_no && /^\d{1,6}$/.test(String(train.train_no)) && /^\d{2}:\d{2}$/.test(String(train.time || '')))
+    .map(train=>[graphRouteKey(train.train_no,train.time),{train_no:String(train.train_no),time:train.time}])).values()];
+  for(const [key,entry] of wholeGraphRouteCache) if(now-entry.ts>GRAPH_ROUTE_CACHE_MS) wholeGraphRouteCache.delete(key);
+  const missing=wanted.filter(train=>!wholeGraphRouteCache.has(cacheKey(train)));
+  for(let index=0;index<missing.length;index+=GRAPH_ROUTES_BATCH) {
+    const batch=missing.slice(index,index+GRAPH_ROUTES_BATCH);
+    const request=(async()=>{
+      // One train, as the train view asks: the single lookup. More: one request for all.
+      if(batch.length===1) {
+        const [train]=batch;
+        const params=new URLSearchParams({date,train:train.train_no,location:locationCode,time:train.time});
+        const response=await fetchWithTimeout(`/api/daily-graph-train?${params}`,{timeout});
+        if(response.status===404) return new Map([[graphRouteKey(train.train_no,train.time),null]]);
+        if(!response.ok) throw new Error(`Datakilden svarte ${response.status}`);
+        const data=await response.json();
+        return new Map([[graphRouteKey(train.train_no,train.time),Array.isArray(data?.route)?data.route:null]]);
+      }
+      const params=new URLSearchParams({date,location:locationCode,trains:batch.map(train=>graphRouteKey(train.train_no,train.time)).join(',')});
+      const response=await fetchWithTimeout(`/api/daily-graph-trains?${params}`,{timeout});
+      if(!response.ok) throw new Error(`Datakilden svarte ${response.status}`);
+      const data=await response.json();
+      return new Map((data?.trains || []).map(train=>[graphRouteKey(train.train_no,train.time),Array.isArray(train.route)?train.route:null]));
+    })();
+    for(const train of batch) {
+      const key=cacheKey(train);
+      const entry={ts:now,promise:request.then(routes=>{
+        if(!routes.has(graphRouteKey(train.train_no,train.time))) throw new Error('Mangler i svaret');
+        return routes.get(graphRouteKey(train.train_no,train.time));
+      })};
+      // A failed lookup is asked again next time.
+      entry.promise.catch(()=>{ if(wholeGraphRouteCache.get(key)===entry) wholeGraphRouteCache.delete(key); });
+      wholeGraphRouteCache.set(key,entry);
+    }
+  }
+  const result=new Map();
+  await Promise.all(wanted.map(async train=>{
+    const entry=wholeGraphRouteCache.get(cacheKey(train));
+    try { result.set(graphRouteKey(train.train_no,train.time),await entry.promise); } catch {}
+  }));
+  return result;
+}
+
+// The whole route only counts when it has more than the piece at the station.
+function longerGraphRoute(stops, piece=[]) {
+  return Array.isArray(stops) && stops.length>piece.length ? stops : null;
+}
+
+// Whether the train arrives (ends) or leaves (starts) here, by its route.
+function graphEventAt(route, locationCode, time) {
+  if(!route?.length || route.length<2) return null;
+  const at=route.findIndex(stop=>stop.code===locationCode && stop.time===time);
+  const index=at>=0 ? at : route.findIndex(stop=>stop.code===locationCode);
+  if(index===route.length-1) return 'arrival';
+  if(index===0) return 'departure';
+  return null;
+}
+
 // A graph-only train is drawn in one graph per stretch of line, and the part
 // after midnight is on the next day's graph. The worker follows it through
 // the other graphs, so the route shows where it really starts and ends.
 // Falls back to the piece at this station when that fails.
-const WHOLE_GRAPH_ROUTE_TIMEOUT_MS=15000;
 async function wholeGraphRoute(item, date, locationCode) {
   const time=item.planned_time || item.time;
   if(!item.train_no || !date || !/^\d{2}:\d{2}$/.test(String(time || ''))) return null;
+  let stops;
+  // The board has already looked the train up: use the same answer.
+  if(item.graph_route_resolved) stops=item.graph_whole_route || null;
+  else {
+    const routes=await graphWholeRoutes(date,locationCode,[{train_no:String(item.train_no),time}],WHOLE_GRAPH_ROUTE_TIMEOUT_MS);
+    stops=longerGraphRoute(routes.get(graphRouteKey(item.train_no,time)),item.graph_route || []);
+  }
+  if(!stops) return null;
   try {
-    const params=new URLSearchParams({date,train:String(item.train_no),location:locationCode,time});
-    const response=await fetchWithTimeout(`/api/daily-graph-train?${params}`,{timeout:WHOLE_GRAPH_ROUTE_TIMEOUT_MS});
-    if(!response.ok) return null;
-    const data=await response.json();
-    const stops=Array.isArray(data?.route) ? data.route : [];
-    if(stops.length<=(item.graph_route || []).length) return null;
     let names=new Map();
     try { names=new Map((await locations()).map(location=>[location.code,location.name])); } catch {}
     for(const stop of item.graph_route || []) if(stop.name && stop.name!==stop.code) names.set(stop.code,stop.name);

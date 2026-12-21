@@ -491,6 +491,14 @@ test('liten telefon i landskap får samme visning som PC', async t => {
   assert.equal(await page.locator('#rows .train-row').count(), 3);
   assert.ok(await page.locator('#view-options-toggle').isVisible());
   assert.equal((await page.locator('#date-display').innerText()).trim(), 'Man. 15. juni');
+  // Lave rader i landskap, så flere tog får plass: ruta og tognummeret på samme linje.
+  await page.setViewportSize({width: 844, height: 390});
+  const heights = await page.$$eval('#rows .train-row', rows => rows.map(row => row.getBoundingClientRect().height));
+  assert.ok(heights.every(height => height <= 44), `radene er for høye i landskap: ${heights.join(', ')}`);
+  const train = page.locator('#rows .train-row', {hasText: '2150'}).locator('.train-cell');
+  const [route, meta] = await Promise.all(['.tr-route', '.tr-meta'].map(selector => train.locator(selector).boundingBox()));
+  assert.ok(Math.abs(route.y - meta.y) < 4, 'ruta og tognummeret står ikke på samme linje');
+  await page.setViewportSize({width: 667, height: 375});
   // Snudd til stående blir det mobilkort igjen.
   await page.setViewportSize({width: 375, height: 667});
   await page.waitForFunction(() => document.querySelectorAll('#rows .train-row').length === 4);

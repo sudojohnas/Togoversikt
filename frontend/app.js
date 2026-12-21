@@ -405,7 +405,7 @@ function mobileCard(x) {
   // tider, står med ankomst og avgang.
   const passingLabel = x.passing_row || (x.passing && boardMode !== 'both');
   const event = passingLabel ? '<small class="mc-passing">Passerer</small>'
-    : boardMode === 'both' ? `<small>${x.event_type === 'arrival' ? 'Ankomst' : 'Avgang'}</small>` : '';
+    : boardMode === 'both' ? `<small>${eventLabel(x)}</small>` : '';
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const platform = String(x.platform || '').trim();
   return `<td class="mcard">
@@ -905,6 +905,12 @@ async function openDetail(itemKey, force=false) {
       force,
     });
     if (!x) throw new Error('Toget finnes ikke lenger i datasettet');
+    // A graph-only train is named by its whole route. When the board could not
+    // look it up, the train view knows better: the board follows it.
+    if (item?.graph_only && x.origin && x.destination && (x.origin !== item.origin || x.destination !== item.destination)) {
+      for (const other of lastTrainItems.filter(other => other.journey_id === item.journey_id)) Object.assign(other, {origin: x.origin, destination: x.destination});
+      renderTrainRows();
+    }
     if (shouldApplyGraphCancellationDetail(item)) {
       Object.assign(x,markGraphCancelledDetail(x),{source_url:item.graph_url || x.source_url});
     }

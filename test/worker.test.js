@@ -898,3 +898,46 @@ test('a very long graph route is followed through every graph it passes', async 
     assert.deepEqual(data.lines,[13,12,9,8,7,6,19,16,17],location);
   }
 });
+
+test('the whole routes of several graph-only trains come in one request', async () => {
+  const oslo=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'});
+  const today=oslo.format(new Date());
+  const minute=time=>Number(time.slice(0,2))*60+Number(time.slice(3));
+  const piece=(line,no,stops)=>({journey_id:`graph:${today}:${line}:${no}:${stops[0][1]}:1`,train_no:no,line_number:line,
+    route:stops.map(([code,time])=>({code,time,minute:minute(time)}))});
+  // Tog 11763 som rutegrafene tegner det: Lerkendal–Marienborg i graf 12 og
+  // Marienborg–Trondheim S i graf 9. Bare biten i graf 9 går innom Trondheim S.
+  const parts={
+    12:[piece(12,'11763',[['LRK','08:26'],['SVN','08:29']])],
+    9:[piece(9,'11763',[['SVN','08:29'],['MBG','08:31'],['SKS','08:33'],['TND','08:35']]),
+      piece(9,'456',[['TND','09:00'],['SKS','09:02']])],
+  };
+  const reads=[];
+  const store={async get(key){
+    const match=/^daily-graph:[^:]+:(\d{4}-\d{2}-\d{2}):(\d+)$/.exec(key);
+    if(!match) return null;
+    reads.push(key);
+    return {date:match[1],numbers:[],possible_work_trains:match[1]===today?parts[match[2]] || []:[],
+      operational_markers:[],operational_sections:[],checked_at:new Date().toISOString()};
+  }};
+  const response=await worker.fetch(new Request(
+    `https://togoversikt.no/api/daily-graph-trains?date=${today}&location=TND&trains=11763@08:35,456@09:00,789@10:00`),{ROUTE_GRAPHS:store},{});
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.deepEqual(data.trains.map(train=>[train.train_no,train.time,train.route?.map(stop=>stop.code) || null]),[
+    ['11763','08:35',['LRK','SVN','MBG','SKS','TND']],
+    ['456','09:00',['TND','SKS']],
+    ['789','10:00',null],
+  ]);
+  assert.deepEqual(data.trains[0].lines,[12,9]);
+  // Hver grafdel leses bare én gang, selv om flere tog bruker den.
+  assert.equal(reads.length,new Set(reads).size);
+  // Samme rute som for ett tog om gangen.
+  const single=await (await worker.fetch(new Request(
+    `https://togoversikt.no/api/daily-graph-train?date=${today}&train=11763&location=TND&time=08:35`),{ROUTE_GRAPHS:store},{})).json();
+  assert.deepEqual(single.route,data.trains[0].route);
+  for(const trains of ['','11763','11763@8:35',Array.from({length:61},(_,i)=>`${i+1}@08:00`).join(',')]) {
+    const bad=await worker.fetch(new Request(`https://togoversikt.no/api/daily-graph-trains?date=${today}&location=TND&trains=${trains}`),{ROUTE_GRAPHS:store},{});
+    assert.equal(bad.status,400,trains.slice(0,20));
+  }
+});

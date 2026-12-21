@@ -3483,6 +3483,46 @@ th {
       white-space: normal;
     }
   }
+
+  /* Telefon i landskap: lave rader, så flere tog får plass på skjermen.
+     Ruta og tognummeret står på samme linje og brytes bare når det ikke er plass. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    #rows .train-row > td {
+      padding-top: 4px;
+      padding-bottom: 4px;
+    }
+    #rows .train-row > td.track-cell {
+      padding-top: 2px;
+      padding-bottom: 2px;
+    }
+    .tr-route,
+    .tr-meta {
+      display: inline;
+    }
+    .tr-route {
+      margin-right: 10px;
+      line-height: 20px;
+    }
+    .tr-meta {
+      line-height: 20px;
+      white-space: nowrap;
+    }
+    .tt b {
+      line-height: 20px;
+    }
+    .tt small,
+    .status-cell small {
+      margin-top: 0;
+      line-height: 13px;
+    }
+    .status-cell strong {
+      line-height: 20px;
+    }
+    .track-cell b {
+      font-size: 18px;
+      line-height: 22px;
+    }
+  }
 }
 .sr-only {
   position: absolute;
