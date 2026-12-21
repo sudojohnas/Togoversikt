@@ -293,7 +293,7 @@ test('punkter uten sanntidsdata er skjult i ruta til bryteren slås på, og valg
   assert.equal(await stop.isVisible(), true);
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   assert.match(await note.innerText(), /ikke sanntidsdata/);
-  assert.match(await toggle.innerText(), /Vis punkter uten sanntidsdata/);
+  assert.match(await toggle.innerText(), /Punkter uten sanntidsdata/);
   // Oppdater beholder valget.
   await page.click('#detail-refresh');
   await page.waitForSelector('#planned-switch[aria-checked="true"]');

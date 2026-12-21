@@ -832,7 +832,7 @@ async function openDetail(itemKey, force=false) {
       </div>
       ${x.limited ? '<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>' : ''}
       ${sourceLinks}
-      ${plannedCount ? `<div class="route-head"><h3>Rute</h3><button id="planned-switch" class="planned-switch" type="button" role="switch" aria-checked="${showPlanned}"><span class="planned-track" aria-hidden="true"></span>Vis punkter uten sanntidsdata</button></div>
+      ${plannedCount ? `<div class="route-head"><h3>Rute</h3><button id="planned-switch" class="planned-switch" type="button" role="switch" aria-checked="${showPlanned}"><span class="planned-track" aria-hidden="true"></span>Punkter uten sanntidsdata</button></div>
       <p id="planned-note" class="planned-note"${showPlanned ? '' : ' hidden'}>Disse punktene har ikke sanntidsdata. Tidene der er planlagte.</p>` : '<h3>Rute</h3>'}
       <div id="route" class="route${showPlanned ? ' show-planned' : ''}">${route || '<p class="muted">Ingen rutepunkter tilgjengelig.</p>'}</div>`;
     // The page's CSP refuses inline style attributes, so each set's share of the row is set here.

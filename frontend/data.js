@@ -124,7 +124,7 @@ export async function searchLocations(q, limit=15) {
   return items.map(item => {
     const score=locationSearchRank(item,needle);
     return score ? {...score,item} : null;
-  }).filter(Boolean).sort((a,b)=>a.rank-b.rank || a.distance-b.distance || a.item.name.length-b.item.name.length || a.item.name.localeCompare(b.item.name,'no'))
+  }).filter(Boolean).sort((a,b)=>a.rank-b.rank || a.distance-b.distance || Boolean(a.item.search_secondary)-Boolean(b.item.search_secondary) || a.item.name.length-b.item.name.length || a.item.name.localeCompare(b.item.name,'no'))
     .slice(0,limit).map(x=>x.item);
 }
 export async function nearestLocation(lat, lon) {

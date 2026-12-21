@@ -1122,7 +1122,8 @@
   {
     "name": "Holmlia",
     "code": "HLM",
-    "kind": "Stasjon"
+    "kind": "Stasjon",
+    "search_secondary": true
   },
   {
     "name": "Holmlia hp",
