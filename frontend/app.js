@@ -752,12 +752,14 @@ function routeTableCell(stop, kind, passed) {
   if (!planned && !real) return '';
   const d = minutesLate(planned, real);
   const shown = real || planned;
-  if (!actual && !d) return `<span class="${passed ? 'ok' : 'rt-exp'}">${esc(shown)}</span>`;
+  if (!actual && !d) return `<span class="rt-now"><span class="${passed ? 'ok' : 'rt-exp'}">${esc(shown)}</span></span>`;
   const tone = d >= 1 ? 'late' : 'ok';
-  return `${d ? `<s>${esc(planned)}</s>` : ''}<span class="${actual || passed ? tone : 'rt-exp'}">${esc(shown)}</span>${d ? `<span class="rt-delay ${tone}">${lateSign(d)}</span>` : ''}`;
+  return `${d ? `<s>${esc(planned)}</s>` : ''}<span class="rt-now"><span class="${actual || passed ? tone : 'rt-exp'}">${esc(shown)}</span>${d ? `<span class="rt-delay ${tone}">${lateSign(d)}</span>` : ''}</span>`;
 }
 // How late the train was where it was registered: arrival first, else departure.
 function stopDelay(stop) {
+  // A train passing through shows only the time it passed, its departure.
+  if (stop.passing && stop.actual_departure) return minutesLate(stop.planned_departure, stop.actual_departure);
   if (stop.actual_arrival) return minutesLate(stop.planned_arrival, stop.actual_arrival);
   if (stop.actual_departure) return minutesLate(stop.planned_departure, stop.actual_departure);
   return minutesLate(stop.planned_arrival || stop.planned_departure || stop.planned,
@@ -800,7 +802,7 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
     if (cancelled) times = '<div class="rt-c rt-cancelled">Innstilt</div>';
     else if (planOnly || !split) {
       const t = stop.actual || stop.expected || stop.planned || '';
-      times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-exp">${esc(t)}</span>${planOnly ? '<small>plan</small>' : ''}` : ''}</div>`;
+      times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-now"><span class="rt-exp">${esc(t)}</span>${planOnly ? '<small>plan</small>' : ''}</span>` : ''}</div>`;
     } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', done(stop))}</div>`;
     const cls = ['rt-row', done(stop) ? 'done' : 'ahead', stop.state === 'current' ? 'current' : '', stop.passing ? 'passing' : 'stops',
       planOnly ? 'route-planned-only' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
