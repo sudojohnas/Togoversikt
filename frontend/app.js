@@ -860,22 +860,28 @@ let plannedPointsChoice = null;
 const ROUTE_BETA_STORAGE_KEY = 'togoversikt-route-beta';
 let routeBeta = false;
 try { routeBeta = localStorage.getItem(ROUTE_BETA_STORAGE_KEY) === 'on'; } catch {}
-// Minutes late (negative when early), across midnight.
-function minutesLate(planned, real) {
+// Minutes late (negative when early), across midnight. With the difference in
+// seconds, as the board counts: late only once a whole minute has passed
+// (planned 08:05:30, arrived 08:06:10 is on time), early only a whole minute
+// or more before, then as the clocks shown differ.
+function minutesLate(planned, real, seconds) {
   const p = clockMinutes(planned), r = clockMinutes(real);
   if (p == null || r == null) return null;
   let d = r - p;
   if (d < -720) d += 1440;
   if (d > 720) d -= 1440;
-  return d;
+  if (!Number.isFinite(seconds)) return d;
+  if (seconds >= 0) return Math.floor(seconds / 60);
+  return seconds > -60 ? 0 : d;
 }
+const lateBy = (stop, kind, real) => minutesLate(stop[`planned_${kind}`], real, stop[`${kind}_late_seconds`]);
 const lateSign = d => d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0';
 // A point the train has passed without its own actual time (Bane NOR only
 // confirmed a later one) is coloured by the time it was expected there.
 function routeTableCell(stop, kind, passed) {
   const planned = stop[`planned_${kind}`], actual = stop[`actual_${kind}`], real = actual || stop[`expected_${kind}`];
   if (!planned && !real) return '';
-  const d = minutesLate(planned, real);
+  const d = lateBy(stop, kind, real);
   const shown = real || planned;
   if (!actual && !d) return `<span class="rt-now"><span class="${passed ? 'ok' : 'rt-exp'}">${esc(shown)}</span></span>`;
   const tone = d >= 1 ? 'late' : 'ok';
@@ -884,9 +890,11 @@ function routeTableCell(stop, kind, passed) {
 // How late the train was where it was registered: arrival first, else departure.
 function stopDelay(stop) {
   // A train passing through shows only the time it passed, its departure.
-  if (stop.passing && stop.actual_departure) return minutesLate(stop.planned_departure, stop.actual_departure);
-  if (stop.actual_arrival) return minutesLate(stop.planned_arrival, stop.actual_arrival);
-  if (stop.actual_departure) return minutesLate(stop.planned_departure, stop.actual_departure);
+  if (stop.passing && stop.actual_departure) return lateBy(stop, 'departure', stop.actual_departure);
+  if (stop.actual_arrival) return lateBy(stop, 'arrival', stop.actual_arrival);
+  if (stop.actual_departure) return lateBy(stop, 'departure', stop.actual_departure);
+  if (stop.planned_arrival && stop.expected_arrival) return lateBy(stop, 'arrival', stop.expected_arrival);
+  if (stop.planned_departure && stop.expected_departure) return lateBy(stop, 'departure', stop.expected_departure);
   return minutesLate(stop.planned_arrival || stop.planned_departure || stop.planned,
     stop.actual || stop.expected_arrival || stop.expected_departure || stop.expected);
 }
@@ -943,7 +951,7 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
     let html = `<div class="${cls}"><div class="rt-c rt-line ${into} ${out} ${outLive} dot-${tones[i]}"><i></i></div><div class="rt-c rt-name"${stop === lastSeen ? ' id="route-last-seen"' : ''}><strong>${esc(stop.name)}</strong></div>${times}<div class="rt-c rt-track">${cancelled ? '' : esc(stop.platform || '')}</div></div>`;
     if (stop === lastSeen && !cancelled) {
       const departed = Boolean(stop.actual_departure);
-      const d = departed ? minutesLate(stop.planned_departure, stop.actual_departure) : minutesLate(stop.planned_arrival, stop.actual_arrival);
+      const d = departed ? lateBy(stop, 'departure', stop.actual_departure) : lateBy(stop, 'arrival', stop.actual_arrival);
       // «Kjørte fra Lillestrøm 1 min forsinket», «Kom til Oslo lufthavn i rute»,
       // «Kom fram til Steinkjer 3 min før tiden».
       const where = i === route.length - 1 ? 'Kom fram til' : stop.passing ? 'Passerte' : departed ? 'Kjørte fra' : 'Kom til';

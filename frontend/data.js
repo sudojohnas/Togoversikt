@@ -1582,12 +1582,25 @@ export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode=''
   return {...detail,route:merged,source:detail.source?.includes('rutegraf')?detail.source:`${detail.source} + rutegraf`};
 }
 
+// How late, in seconds, the shown arrival and departure (actual, else expected)
+// are against the plan. The clocks shown drop the seconds; a train is only a
+// minute late once a whole minute has passed.
+function secondsLate(call) {
+  const out={};
+  for(const [kind,iso] of [['arrival',call.aimed_arrival_iso],['departure',call.aimed_departure_iso]]) {
+    const real=call[`actual_${kind}_iso`] || call[`expected_${kind}_iso`];
+    const seconds=(Date.parse(real || '')-Date.parse(iso || ''))/1000;
+    if(Number.isFinite(seconds)) out[`${kind}_late_seconds`]=seconds;
+  }
+  return out;
+}
 export function detailFromJourney(journey, locationCode, sourceTime) {
   if(!journey) return null; const selected=selectedCall(journey,locationCode), current=currentPosition(journey);
   const currentIndex=current ? journey.route.indexOf(current) : -1;
   const route=journey.route.map((call,index)=>({code:call.code,name:call.name,planned:call.planned,expected:call.expected,actual:call.actual,
     planned_arrival:isoClock(call.aimed_arrival_iso),expected_arrival:isoClock(call.expected_arrival_iso),actual_arrival:isoClock(call.actual_arrival_iso),
     planned_departure:isoClock(call.aimed_departure_iso),expected_departure:isoClock(call.expected_departure_iso),actual_departure:isoClock(call.actual_departure_iso),
+    ...secondsLate(call),
     platform:call.platform,passing:Boolean(call.passing),status:currentIndex>=0 && index<currentIndex?'Passert':journeyCallStatus(journey,call),
     state:currentIndex>=0 && index<currentIndex?'recorded':current===call?'current':call.state,selected:call.code===locationCode}));
   const selectedIndex=selected ? journey.route.indexOf(selected) : -1;

@@ -472,6 +472,36 @@ test('ny visning (BETA): avgangen er ikke grønn før toget har kjørt fra stopp
   assert.deepEqual(errors, []);
 });
 
+test('ny visning (BETA) regner forsinkelse som tavla: først når et helt minutt har gått', async t => {
+  // Planlagt ankomst Lysaker 11:49:30. Hver runde: faktisk ankomst, og det tabellen skal vise.
+  const cases = [
+    ['11:50:10', '11:50', '', 'Kom til Lysaker i rute'],          // 40 sekunder sent
+    ['11:50:31', '11:50', '+1', 'Kom til Lysaker 1 min forsinket'], // 61 sekunder sent
+    ['11:49:05', '11:49', '', 'Kom til Lysaker i rute'],          // 25 sekunder tidlig
+    ['11:48:20', '11:48', '−1', 'Kom til Lysaker 1 min før tiden'], // 70 sekunder tidlig
+  ];
+  for (const [actual, shown, sign, position] of cases) {
+    const standing = '<RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName>'
+      + `<AimedArrivalTime>2026-06-15T11:49:30+02:00</AimedArrivalTime><ActualArrivalTime>2026-06-15T${actual}+02:00</ActualArrivalTime>`
+      + '<AimedDepartureTime>2026-06-15T11:52:00+02:00</AimedDepartureTime><ExpectedDepartureTime>2026-06-15T11:52:00+02:00</ExpectedDepartureTime></RecordedCall>';
+    const base = etXml();
+    const start = base.indexOf('<EstimatedVehicleJourney>', base.indexOf('<VehicleRef>2150</VehicleRef>') - 600);
+    const end = base.indexOf('</EstimatedVehicleJourney>', start);
+    const journey = base.slice(start, end).replace(/<RecordedCall>.*?<\/RecordedCall>/, standing);
+    const api = {'/api/et': () => [200, 'application/xml', base.slice(0, start) + journey + base.slice(end)]};
+    const {page, errors} = await openBoard(t, {api});
+    await page.evaluate(() => localStorage.setItem('togoversikt-route-beta', 'on'));
+    await page.locator('#rows .train-row', {hasText: '2150'}).first().click();
+    await page.waitForSelector('#detail-content #route');
+    if (!await page.locator('#detail-content .route-table').count()) await page.click('#beta-switch');
+    await page.waitForSelector('#detail-content .route-table');
+    const arrival = page.locator('#detail-content .rt-row', {hasText: 'Lysaker'}).locator('.rt-t').first();
+    assert.equal((await arrival.locator('.rt-now').innerText()).replace(/\s+/g, ''), shown + sign, actual);
+    assert.equal(await page.locator('#detail-content .rt-position').innerText(), position, actual);
+    assert.deepEqual(errors, []);
+  }
+});
+
 test('togvisningen oppdaterer seg selv uten å hoppe, og bare med dagens tog', async t => {
   // 2150 står på Lysaker, og kjører derfra 3 min forsinket mens togvisningen er åpen.
   const call = departure => '<RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName>'
