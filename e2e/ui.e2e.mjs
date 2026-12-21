@@ -85,7 +85,11 @@ test('viser togkort med riktig status på mobil', async t => {
 test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og stedet står', async t => {
   const bergen = {no: '601', line: 'F4', origin: 'Oslo S', destination: 'Bergen', aimed: '13:25', platform: '5', started: false};
   const api = {'/api/et': req => [200, 'application/xml',
-    /TrainNumbers=601\b/.test(req.url) ? etXml([bergen]) : etXml()]};
+    /TrainNumbers=601\b/.test(req.url) ? etXml([bergen]) : etXml()],
+  '/api/daily-graph-find': req => [200, 'application/json', JSON.stringify(/train=11763\b/.test(req.url)
+    ? {date: DATE, train_no: '11763', trains: [{train_no: '11763', lines: [12, 9], route: [
+      {code: 'LRK', time: '08:26', date: DATE}, {code: 'SVN', time: '08:29', date: DATE}, {code: 'TND', time: '08:35', date: DATE}]}]}
+    : {date: DATE, trains: []})]};
   const {page, errors} = await openBoard(t, {api});
   await page.locator('#rows .train-row').first().waitFor();
   assert.equal(await page.getAttribute('#station-search', 'placeholder'), 'Søk etter sted eller tog …');
@@ -116,6 +120,19 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
   await page.locator('.suggestion.train-suggestion').click();
   await page.waitForSelector('#detail-content h2');
   assert.match(await page.locator('#detail-content h2').innerText(), /Tog 823/);
+  assert.equal(await page.inputValue('#station-search'), 'Oslo S');
+  await page.evaluate(() => document.getElementById('detail').close());
+
+  // Et tog som bare finnes i rutegrafene: hele ruta gjennom grafene.
+  await page.fill('#station-search', '11763');
+  await page.locator('.suggestion.train-suggestion').first().waitFor();
+  assert.match(await page.locator('.suggestion.train-suggestion').innerText(), /Lerkendal → Trondheim S/);
+  assert.match(await page.locator('.suggestion.train-suggestion').innerText(), /Tog 11763 · Rutegraf · 08:26–08:35/);
+  await page.locator('.suggestion.train-suggestion').click();
+  await page.waitForSelector('#detail-content h2');
+  assert.match(await page.locator('#detail-content h2').innerText(), /Tog 11763/);
+  assert.match(await page.locator('#detail-content').innerText(), /Hentet fra rutegraf/);
+  assert.match(await page.locator('#detail-content').innerText(), /Lerkendal/);
   assert.equal(await page.inputValue('#station-search'), 'Oslo S');
   await page.evaluate(() => document.getElementById('detail').close());
 

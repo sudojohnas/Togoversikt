@@ -1781,6 +1781,25 @@ async function wholeGraphRoute(item, date, locationCode) {
 const operatingDate=journey=>journeyDate(journey) ||
   isoDate(journey.route?.[0]?.planned_iso || journey.route?.[0]?.aimed_departure_iso || '');
 const stopClock=(stop,arrival=false)=>isoClock(arrival?stop?.aimed_arrival_iso:stop?.aimed_departure_iso) || stop?.planned || '';
+// A train that only the graphs know of: its whole route through the graphs.
+async function graphTrainsByNumber(no, date) {
+  let data;
+  try {
+    const response=await fetchWithTimeout(`/api/daily-graph-find?${new URLSearchParams({date,train:no})}`,{timeout:WHOLE_GRAPH_ROUTE_TIMEOUT_MS});
+    if(!response.ok) return [];
+    data=await response.json();
+  } catch { return []; }
+  let names=new Map();
+  try { names=new Map((await locations()).map(location=>[location.code,location.name])); } catch {}
+  const name=stop=>names.get(stop.code) || stop.code;
+  return (data?.trains || []).filter(train=>train.route?.length).map(train=>{
+    const route=train.route, first=route[0], last=route.at(-1);
+    return {journey_id:`graph:${date}:${no}:search:${first.code}:${first.time}`,train_no:no,line:`Graf ${train.lines?.[0] || ''}`.trim(),
+      operator_code:'',operator:'',category:'Rutegraf',direction_ref:last.code,origin:name(first),destination:name(last),
+      departure:first.time,arrival:last.arrival || last.time,cancelled:route.every(stop=>stop.cancelled),
+      codes:route.map(stop=>stop.code),date,graph:true,graph_lines:train.lines || [],graph_whole_route:route};
+  });
+}
 export async function findTrainsByNumber(trainNo, date, today) {
   const no=String(trainNo || '').trim();
   if(!/^\d{1,6}$/.test(no) || !date) return [];
@@ -1796,6 +1815,7 @@ export async function findTrainsByNumber(trainNo, date, today) {
   if(date===today) await settle([getTrainsEt([no]),getTogkart('',false,no)]);
   else if(date<today) await settle([getArchivedTogkart(date)]);
   if(!found.size) await settle([getPlan(date,'',false,[no],true,15000)]);
+  if(!found.size) return graphTrainsByNumber(no,date);
   return [...found.values()].map(journey=>({
     journey_id:journey.journey_id,train_no:no,line:journey.line || '',operator_code:journey.operator_code || '',
     operator:journey.operator || '',category:journey.category || '',direction_ref:journey.direction_ref || '',

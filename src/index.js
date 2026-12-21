@@ -89,7 +89,7 @@ async function notifyNtfy(env, title, message, dedupeKey='generic', dedupeSecond
 async function enforceRateLimit(request, env) {
   if(!env?.EXPENSIVE_RATE_LIMITER) return null;
   const url=new URL(request.url);
-  if(!['/api/daily-graphs','/api/daily-graph-train','/api/daily-graph-trains','/api/pt'].includes(url.pathname)) return null;
+  if(!['/api/daily-graphs','/api/daily-graph-train','/api/daily-graph-trains','/api/daily-graph-find','/api/pt'].includes(url.pathname)) return null;
   const actor=request.headers.get('CF-Connecting-IP') || 'anonymous';
   const {success}=await env.EXPENSIVE_RATE_LIMITER.limit({key:`${actor}:${url.pathname}`});
   return success?null:Response.json({detail:'For mange forespørsler. Prøv igjen om litt.'},{status:429,headers:{'Retry-After':'60'}});
@@ -1107,6 +1107,32 @@ export async function dailyGraphTrains(request, store) {
   return Response.json({date:query.date,trains},{headers:{'Cache-Control':'public, max-age=300'}});
 }
 
+// The train search: a train number looked up in every graph of the day, for
+// trains found nowhere else. Each piece is followed into its whole route;
+// pieces already part of a route found are not followed again.
+export async function dailyGraphFind(request, store) {
+  const url=new URL(request.url), date=url.searchParams.get('date') || '';
+  if(!dateWithinQueryWindow(date)) return Response.json({detail:'Datoen må være gyldig og innenfor 31 dager'},{status:400});
+  const trainNo=String(url.searchParams.get('train') || '').trim();
+  if(!/^\d{1,6}$/.test(trainNo)) return Response.json({detail:'Ugyldig tognummer'},{status:400});
+  const reader=graphPieceReader(date,store);
+  const lines=Array.from({length:DAILY_GRAPH_COUNT},(_,index)=>index+1);
+  const pieces=(await Promise.all(lines.map(line=>reader.piecesOn(date,line,trainNo)))).flat()
+    .sort((a,b)=>a.route[0].at-b.route[0].at);
+  const trains=[], covered=new Set();
+  const stopKey=stop=>`${stop.code}@${stop.date || date}T${stop.time}`;
+  for(const piece of pieces) {
+    if(trains.length>=10) break;
+    const first=piece.route[0];
+    if(covered.has(stopKey(first))) continue;
+    const result=await followGraphTrain(reader,date,trainNo,first.code,first.time) ||
+      {date,train_no:trainNo,lines:[piece.line],route:piece.route.map(({at,...stop})=>stop)};
+    for(const stop of result.route) covered.add(stopKey(stop));
+    trains.push(result);
+  }
+  return Response.json({date,train_no:trainNo,trains},{headers:{'Cache-Control':'public, max-age=300'}});
+}
+
 function dailyGraphLines(request) {
   const url=new URL(request.url);
   const locationCode=String(url.searchParams.get('location') || '').toUpperCase();
@@ -1185,6 +1211,7 @@ export default {
       else if (url.pathname === '/api/daily-graph-lines') response=dailyGraphLines(request);
       else if (url.pathname === '/api/daily-graph-train') response=await dailyGraphTrain(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graph-trains') response=await dailyGraphTrains(request,env.ROUTE_GRAPHS);
+      else if (url.pathname === '/api/daily-graph-find') response=await dailyGraphFind(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/nearest') response=await proxyNearest(request);
       else if (url.pathname === '/health') {
         let cron=null;

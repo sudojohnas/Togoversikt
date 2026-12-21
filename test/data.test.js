@@ -1688,6 +1688,40 @@ test('finds a train by its number on the chosen date: live today, the timetable 
   }
 });
 
+test('a train only the graphs know of is found by its number too, as its whole route', async () => {
+  const originalFetch=globalThis.fetch;
+  const requested=[];
+  globalThis.fetch=async url=>{
+    url=String(url); requested.push(url);
+    if(url==='/locations.json') return Response.json([{code:'LRK',name:'Lerkendal'},{code:'TND',name:'Trondheim S'}]);
+    if(url.startsWith('/api/et?')) return new Response('<Siri><ServiceDelivery><EstimatedTimetableDelivery></EstimatedTimetableDelivery></ServiceDelivery></Siri>');
+    if(url.startsWith('/api/togkart?')) return Response.json({Fares:[]});
+    if(url.startsWith('/api/pt?')) return new Response('<Siri><ServiceDelivery><ProductionTimetableDelivery></ProductionTimetableDelivery></ServiceDelivery></Siri>');
+    if(url.startsWith('/api/daily-graph-find?')) return Response.json({date:'2026-12-22',train_no:'11763',trains:[{train_no:'11763',lines:[12,9],
+      route:[{code:'LRK',time:'08:26',date:'2026-12-22'},{code:'SVN',time:'08:29',date:'2026-12-22'},{code:'TND',time:'08:35',date:'2026-12-22'}]}]});
+    return new Response('',{status:404});
+  };
+  try {
+    const found=await findTrainsByNumber('11763','2026-12-22','2026-12-22');
+    assert.equal(found.length,1);
+    assert.equal(found[0].graph,true);
+    assert.deepEqual([found[0].origin,found[0].destination,found[0].departure,found[0].arrival,found[0].category],
+      ['Lerkendal','Trondheim S','08:26','08:35','Rutegraf']);
+    assert.deepEqual(found[0].codes,['LRK','SVN','TND']);
+    const find=new URL(requested.find(url=>url.startsWith('/api/daily-graph-find?')),'https://togoversikt.no').searchParams;
+    assert.deepEqual(Object.fromEntries(find),{date:'2026-12-22',train:'11763'});
+    // As the train view gets it from the search: the whole route, from the place in the field.
+    const item={...found[0],graph_only:true,graph_route_resolved:true,time:'08:35',planned_time:'08:35',
+      graph_route:found[0].graph_whole_route.map(stop=>({code:stop.code,name:stop.code,time:stop.time}))};
+    const detail=await trainDetail({journeyId:item.journey_id,date:'2026-12-22',locationCode:'TND',today:'2026-12-22',item});
+    assert.deepEqual(detail.route.map(stop=>stop.code),['LRK','SVN','TND']);
+    assert.equal(detail.route.at(-1).selected,true);
+    assert.equal(detail.origin,'Lerkendal');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test('blokkposter skrives «BP»', () => {
   assert.equal(placeName('Kjerringmyrene Bp.'), 'Kjerringmyrene BP');
   assert.equal(placeName('Røykås Bp'), 'Røykås BP');

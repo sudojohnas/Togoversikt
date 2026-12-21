@@ -982,3 +982,33 @@ test('the whole routes of several graph-only trains come in one request', async 
     assert.equal(bad.status,400,trains.slice(0,20));
   }
 });
+
+test('the train search finds a graph-only train by its number alone, as one whole route', async () => {
+  const oslo=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'});
+  const today=oslo.format(new Date());
+  const minute=time=>Number(time.slice(0,2))*60+Number(time.slice(3));
+  const piece=(line,no,stops)=>({journey_id:`graph:${today}:${line}:${no}:${stops[0][1]}:1`,train_no:no,line_number:line,
+    route:stops.map(([code,time])=>({code,time,minute:minute(time)}))});
+  // 11763 i to grafer om morgenen, og igjen fra Trondheim S om ettermiddagen.
+  const parts={
+    12:[piece(12,'11763',[['LRK','08:26'],['SVN','08:29']])],
+    9:[piece(9,'11763',[['SVN','08:29'],['MBG','08:31'],['SKS','08:33'],['TND','08:35']]),
+      piece(9,'11763',[['TND','15:00'],['SKS','15:02']]),piece(9,'456',[['TND','09:00'],['SKS','09:02']])],
+  };
+  const store={async get(key){
+    const match=/^daily-graph:[^:]+:(\d{4}-\d{2}-\d{2}):(\d+)$/.exec(key);
+    if(!match) return null;
+    return {date:match[1],numbers:[],possible_work_trains:match[1]===today?parts[match[2]] || []:[],
+      operational_markers:[],operational_sections:[],checked_at:new Date().toISOString()};
+  }};
+  const find=train=>worker.fetch(new Request(`https://togoversikt.no/api/daily-graph-find?date=${today}&train=${train}`),{ROUTE_GRAPHS:store},{});
+  const response=await find('11763');
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.deepEqual(data.trains.map(train=>train.route.map(stop=>`${stop.code} ${stop.time}`)),[
+    ['LRK 08:26','SVN 08:29','MBG 08:31','SKS 08:33','TND 08:35'],
+    ['TND 15:00','SKS 15:02'],
+  ]);
+  assert.deepEqual((await (await find('789')).json()).trains,[]);
+  for(const bad of ['','abc','1234567']) assert.equal((await find(bad)).status,400);
+});

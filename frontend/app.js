@@ -194,8 +194,18 @@ function chooseTrain(train) {
   if (onBoard) { openDetail(trainItemKey(onBoard)); return; }
   const code = $('station-search').dataset.code || '';
   const key = `search::${train.journey_id}`;
-  searchedTrains.set(key, {...train, time: train.departure, planned_time: train.departure, status: train.cancelled ? 'Innstilt' : '',
-    search_location: train.codes.includes(code) ? code : ''});
+  let item = {...train, time: train.departure, planned_time: train.departure, status: train.cancelled ? 'Innstilt' : '',
+    search_location: train.codes.includes(code) ? code : ''};
+  if (train.graph) {
+    // A train only the graphs know of: shown like a graph train from the board,
+    // from the place in the field when it is on the route that day.
+    const here = train.graph_whole_route.find(stop => stop.code === code && (stop.date || train.date) === train.date);
+    item = {...item, graph_only: true, graph_fallback: true, graph_route_resolved: true, category: 'Ukjent',
+      status: 'Hentet fra rutegraf, ingen sanntidsdata', search_location: here ? code : '',
+      time: here?.time || train.departure, planned_time: here?.time || train.departure,
+      graph_route: train.graph_whole_route.map(stop => ({code: stop.code, name: stop.code, time: stop.time}))};
+  }
+  searchedTrains.set(key, item);
   openDetail(key);
 }
 
