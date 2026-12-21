@@ -5058,3 +5058,318 @@ body {
     transition: none;
   }
 }
+
+/* «Ny visning (BETA)»: the route as a table, with the line coloured by how
+   late the train was where it was registered. */
+.route-switches {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.route-table {
+  --rt-ok: #3b8f5a;
+  --rt-late: #d9a400;
+  --rt-cancelled: #c7353f;
+  --rt-ahead: #c9d1d8;
+  --rt-dot-ahead: #a7b1ba;
+  --rt-bg: #fff;
+  --rt-mute: #6b7782;
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 70px 70px 38px;
+}
+:root[data-theme="dark"] .route-table {
+  --rt-ahead: #34495c;
+  --rt-dot-ahead: #6b7f92;
+  --rt-bg: #0c2031;
+  --rt-mute: #94a7b8;
+}
+.rt-h {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  color: var(--rt-mute);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.rt-h:first-child {
+  border-bottom: 0;
+}
+.rt-h:not(:first-child),
+.rt-c:not(.rt-line) {
+  padding-left: 8px;
+}
+.rt-h.rt-track {
+  font-size: 10.5px;
+}
+.rt-row {
+  display: contents;
+}
+.route-table:not(.show-planned) > .rt-row.route-planned-only {
+  display: none;
+}
+.rt-c {
+  min-width: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rt-name strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.rt-row.passing .rt-name strong {
+  color: var(--rt-mute);
+  font-style: italic;
+  font-weight: 600;
+}
+.rt-t {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rt-t s {
+  display: block;
+  color: var(--rt-mute);
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration-thickness: 1.5px;
+}
+.rt-t .rt-exp {
+  font-weight: 600;
+}
+.rt-t .late {
+  color: #8a6200;
+}
+.rt-t .ok {
+  color: #17703f;
+}
+:root[data-theme="dark"] .rt-t .late {
+  color: #f0cc55;
+}
+:root[data-theme="dark"] .rt-t .ok {
+  color: #72d49a;
+}
+.rt-t .rt-delay {
+  margin-left: 3px;
+  font-size: 11px;
+  font-weight: 750;
+}
+.rt-t small {
+  margin-left: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+.rt-track {
+  color: var(--rt-mute);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: right;
+}
+/* Points without real-time data: a lower row, small grey text, a hollow dot. */
+.rt-row.route-planned-only .rt-c {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.rt-row.route-planned-only .rt-name strong {
+  color: var(--rt-mute);
+  font-size: 13px;
+  font-style: italic;
+  font-weight: 500;
+}
+.rt-row.route-planned-only .rt-t {
+  color: var(--rt-mute);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.rt-row.cancelled .rt-name strong {
+  color: var(--rt-mute);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+.rt-cancelled {
+  grid-column: span 2;
+  color: #b4232c;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+:root[data-theme="dark"] .rt-cancelled {
+  color: #ff8a94;
+}
+.rt-row.selected .rt-c:not(.rt-line) {
+  background: #f2f6fa;
+}
+.rt-row.selected .rt-name {
+  border-radius: 8px 0 0 8px;
+}
+.rt-row.selected .rt-track {
+  padding-right: 6px;
+  border-radius: 0 8px 8px 0;
+}
+:root[data-theme="dark"] .rt-row.selected .rt-c:not(.rt-line) {
+  background: #142e43;
+}
+/* The line: into a point it has that point's colour, out of it the next one's.
+   With the points without real-time data hidden, out of it the next shown one's. */
+.rt-line {
+  position: relative;
+  border-bottom: 0;
+}
+.rt-line::before,
+.rt-line::after {
+  content: "";
+  position: absolute;
+  left: 4.5px;
+  width: 3px;
+}
+.rt-line::before {
+  top: 0;
+  height: 16px;
+  background: var(--rt-in);
+}
+.rt-line::after {
+  top: 16px;
+  bottom: 0;
+  background: var(--rt-out);
+}
+.rt-row.route-planned-only .rt-line::before {
+  height: 13px;
+}
+.rt-row.route-planned-only .rt-line::after {
+  top: 13px;
+}
+.in-ok { --rt-in: var(--rt-ok); }
+.in-late { --rt-in: var(--rt-late); }
+.in-cancelled { --rt-in: var(--rt-cancelled); }
+.in-ahead { --rt-in: var(--rt-ahead); }
+.out-ok { --rt-out: var(--rt-ok); }
+.out-late { --rt-out: var(--rt-late); }
+.out-cancelled { --rt-out: var(--rt-cancelled); }
+.out-ahead { --rt-out: var(--rt-ahead); }
+.route-table:not(.show-planned) .outlive-ok { --rt-out: var(--rt-ok); }
+.route-table:not(.show-planned) .outlive-late { --rt-out: var(--rt-late); }
+.route-table:not(.show-planned) .outlive-cancelled { --rt-out: var(--rt-cancelled); }
+.route-table:not(.show-planned) .outlive-ahead { --rt-out: var(--rt-ahead); }
+.dot-ok { --rt-dot: var(--rt-ok); }
+.dot-late { --rt-dot: var(--rt-late); }
+.dot-cancelled { --rt-dot: var(--rt-cancelled); }
+.dot-ahead { --rt-dot: var(--rt-dot-ahead); }
+.rt-row.first .rt-line::before,
+.rt-row.last .rt-line::after,
+.route-table:not(.show-planned) .rt-row.first-live .rt-line::before,
+.route-table:not(.show-planned) .rt-row.last-live .rt-line::after {
+  display: none;
+}
+.rt-line i {
+  position: absolute;
+  z-index: 1;
+  left: 1px;
+  top: 11px;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--rt-dot);
+  border-radius: 50%;
+  background: var(--rt-bg);
+}
+.rt-row.done .rt-line i {
+  background: var(--rt-dot);
+}
+.rt-row.passing .rt-line i {
+  left: 2.5px;
+  top: 12.5px;
+  width: 7px;
+  height: 7px;
+  border: 0;
+  background: var(--rt-dot);
+}
+.rt-row.route-planned-only .rt-line i {
+  left: 2.5px;
+  top: 9.5px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--rt-dot);
+  background: var(--rt-bg);
+}
+.rt-row.cancelled .rt-line i {
+  background: var(--rt-bg);
+}
+.rt-row.current .rt-line i {
+  left: 0;
+  top: 10px;
+  width: 12px;
+  height: 12px;
+  border: 3px solid #2469aa;
+  background: var(--rt-bg);
+  box-shadow: 0 0 0 3px #dbeeff;
+}
+:root[data-theme="dark"] .rt-row.current .rt-line i {
+  border-color: #6aa9de;
+  box-shadow: 0 0 0 3px #123554;
+}
+.rt-position {
+  grid-column: 1 / -1;
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #e5f1fc;
+  color: #175b93;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+:root[data-theme="dark"] .rt-position {
+  background: #123554;
+  color: #a9d1f2;
+}
+.rt-cancel-note {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fde8ea;
+  color: #9b1c24;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+:root[data-theme="dark"] .rt-cancel-note {
+  background: #3a1418;
+  color: #ffb3ba;
+}
+.rt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 10px;
+  color: #6b7782;
+  font-size: 11.5px;
+}
+:root[data-theme="dark"] .rt-legend {
+  color: #94a7b8;
+}
+.rt-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 5px;
+  border-radius: 2px;
+  vertical-align: 3px;
+}
+.rt-legend .ok { background: #3b8f5a; }
+.rt-legend .late { background: #d9a400; }
+.rt-legend .cancelled { background: #c7353f; }
+.rt-name.flash {
+  animation: route-flash 1.6s ease-out;
+  border-radius: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rt-name.flash {
+    animation: none;
+    background: rgba(18, 103, 164, 0.14);
+  }
+}

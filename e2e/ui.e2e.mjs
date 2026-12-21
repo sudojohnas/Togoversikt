@@ -286,9 +286,9 @@ test('punkter uten sanntidsdata er skjult i ruta til bryteren slås på, og valg
   assert.equal(await stop.isVisible(), false, 'blokkposten vises før bryteren er slått på');
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
   assert.equal(await note.isVisible(), false);
-  // Bryteren står på samme linje som «Rute».
+  // Bryteren står ved «Rute», til høyre for overskriften.
   const [head, sw] = await Promise.all([page.locator('#detail-content .route-head h3').boundingBox(), toggle.boundingBox()]);
-  assert.ok(Math.abs((head.y + head.height / 2) - (sw.y + sw.height / 2)) < 4);
+  assert.ok(sw.x > head.x + head.width && sw.y < head.y + head.height + 30);
   await toggle.click();
   assert.equal(await stop.isVisible(), true);
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
@@ -317,6 +317,59 @@ test('punkter uten sanntidsdata er skjult i ruta til bryteren slås på, og valg
   assert.equal(await note.isVisible(), true);
   await toggle.click();
   assert.equal(await stop.isVisible(), false);
+  assert.deepEqual(errors, []);
+});
+
+test('ny visning (BETA) viser ruta som tabell, med gul linje der toget var forsinket og rød der det er innstilt', async t => {
+  // 823: 4 minutter forsinket fra Lysaker, og innstilt fra Lillestrøm til Eidsvoll.
+  const base = etXml();
+  const start = base.indexOf('<EstimatedVehicleJourney>', base.indexOf('<VehicleRef>823</VehicleRef>') - 600);
+  const end = base.indexOf('</EstimatedVehicleJourney>', start);
+  const cancelledCall = (code, name, time) => `<EstimatedCall><StopPointRef>${code}</StopPointRef><StopPointName>${name}</StopPointName><Cancellation>true</Cancellation><AimedArrivalTime>2026-06-15T${time}:00+02:00</AimedArrivalTime></EstimatedCall>`;
+  const journey = base.slice(start, end)
+    .replace('<ActualDepartureTime>2026-06-15T11:50:00+02:00</ActualDepartureTime>', '<ActualDepartureTime>2026-06-15T11:54:00+02:00</ActualDepartureTime>')
+    .replace('</EstimatedCalls>', cancelledCall('LLS', 'Lillestrøm', '12:40') + cancelledCall('EVL', 'Eidsvoll', '13:10') + '</EstimatedCalls>');
+  assert.ok(journey.includes('11:54') && journey.includes('EVL'));
+  const et = base.slice(0, start) + journey + base.slice(end);
+  const api = {'/api/sm': () => [200, 'application/xml', smXml()], '/api/et': () => [200, 'application/xml', et]};
+  const {page, errors} = await openBoard(t, {api});
+  const open = async () => {
+    await page.locator('#rows .train-row', {hasText: '823'}).first().click();
+    await page.waitForSelector('#detail-content #route');
+  };
+  await open();
+  const beta = page.locator('#beta-switch');
+  assert.match(await beta.innerText(), /Ny visning \(BETA\)/);
+  assert.equal(await beta.getAttribute('aria-checked'), 'false');
+  assert.equal(await page.locator('#detail-content .route-table').count(), 0);
+  await beta.click();
+  assert.equal(await beta.getAttribute('aria-checked'), 'true');
+  const table = page.locator('#detail-content .route-table');
+  assert.equal(await table.count(), 1);
+  assert.deepEqual(await table.locator('.rt-h').allInnerTexts(), ['', 'STED', 'ANK.', 'AVG.', 'SPOR']);
+  // Lysaker: registrert 4 minutter sent, så linja og prikken er gule.
+  const lysaker = table.locator('.rt-row', {hasText: 'Lysaker'});
+  assert.match(await lysaker.locator('.rt-line').getAttribute('class'), /\bin-late\b.*\bdot-late\b/);
+  assert.match(await lysaker.innerText(), /11:50\s+11:54\s*\+4/);
+  assert.match(await page.locator('#detail-content .rt-position').innerText(), /Gikk fra Lysaker · 4 min forsinket/);
+  // Innstilt fra Lillestrøm: rød linje øverst, «Innstilt» der tidene står, rød strek inn dit.
+  assert.equal(await page.locator('#detail-content .rt-cancel-note').innerText(), 'Innstilt fra Lillestrøm til Eidsvoll');
+  const lillestrom = table.locator('.rt-row', {hasText: 'Lillestrøm'});
+  assert.match(await lillestrom.getAttribute('class'), /\bcancelled\b/);
+  assert.match(await lillestrom.innerText(), /Innstilt/);
+  assert.match(await table.locator('.rt-row', {hasText: 'Oslo S'}).locator('.rt-line').getAttribute('class'), /\bout-cancelled\b/);
+  const colour = await lillestrom.locator('.rt-line').evaluate(el => getComputedStyle(el, '::before').backgroundColor);
+  assert.equal(colour, 'rgb(199, 53, 63)');
+  assert.deepEqual(await page.locator('#detail-content .rt-legend span').allInnerTexts(), ['I rute', 'Forsinket', 'Innstilt']);
+  // Valget huskes mens visningen testes.
+  await page.evaluate(() => document.getElementById('detail').close());
+  await open();
+  assert.equal(await beta.getAttribute('aria-checked'), 'true');
+  assert.equal(await table.count(), 1);
+  await beta.click();
+  assert.equal(await table.count(), 0);
+  assert.ok(await page.locator('#detail-content .route-stop').count() > 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('togoversikt-route-beta')), 'off');
   assert.deepEqual(errors, []);
 });
 
