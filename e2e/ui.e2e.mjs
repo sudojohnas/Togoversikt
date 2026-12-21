@@ -202,7 +202,14 @@ test('vognene fyller bredden i togvisningen, med ett og to sett', async t => {
         car: Math.min(...[...document.querySelectorAll('.formation-car')].map(el => el.getBoundingClientRect().width)),
       }));
       assert.equal(await page.locator('.formation-set').count(), sets);
-      assert.match(await page.locator('.formation-legend').innerText(), /^Kjøreretning ikke oppgitt/);
+      // Kjøreretningen står på egen linje over vognene, tegnforklaringen under.
+      assert.equal((await page.locator('.formation-direction').innerText()).trim(), 'Kjøreretning ikke oppgitt');
+      const [direction, strip] = await Promise.all(['.formation-direction', '.formation-sets'].map(selector => page.locator(selector).boundingBox()));
+      assert.ok(direction.y + direction.height <= strip.y + 1, 'kjøreretningen står over vognene');
+      if (no === '2150') {
+        assert.doesNotMatch(await page.locator('.formation-legend').innerText(), /Kjøreretning/);
+        assert.ok((await page.locator('.formation-legend').boundingBox()).y >= strip.y + strip.height - 1, 'tegnforklaringen står under vognene');
+      }
       assert.ok(widths.used > widths.row - 2, `${viewport.width}px, tog ${no}: vognene fyller ${widths.used} av ${widths.row} px`);
       assert.ok(widths.car > 30, `${viewport.width}px, tog ${no}: smaleste vogn er ${widths.car} px`);
       await page.evaluate(() => document.getElementById('detail').close());

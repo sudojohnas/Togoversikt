@@ -741,12 +741,11 @@ function formationHtml(formation, open) {
   };
   const sets = groups.map(group => `<div class="formation-set" data-cars="${group.cars.length}"><div class="formation-cars">${group.cars.map(car).join('')}</div>${group.set ? `<div class="formation-set-label">${esc(group.set)}</div>` : ''}</div>`)
     .join('<div class="formation-coupler" aria-hidden="true"><i></i></div>');
-  const legend = ['<span>Kjøreretning ikke oppgitt</span>',
-    ...[...used].map(key => `<span>${serviceIcon(key)}${SERVICE_ICONS[key][0]}</span>`),
+  const legend = [...[...used].map(key => `<span>${serviceIcon(key)}${SERVICE_ICONS[key][0]}</span>`),
     closed ? `<span><i class="formation-closed-swatch"></i>${closed} ${closed === 1 ? 'vogn' : 'vogner'} stengt</span>` : ''].filter(Boolean).join('');
   return `<div class="formation">
     <button id="formation-toggle" class="formation-toggle" type="button" aria-expanded="${open}" aria-controls="formation-detail">${esc(formationSummary(formation))} <b>· <span class="formation-toggle-text">${open ? 'Skjul vogner' : 'Vis vogner'}</span></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-    <div id="formation-detail" class="formation-detail"${open ? '' : ' hidden'}><div class="formation-sets">${sets}</div><div class="formation-legend">${legend}</div></div>
+    <div id="formation-detail" class="formation-detail"${open ? '' : ' hidden'}><div class="formation-direction">Kjøreretning ikke oppgitt</div><div class="formation-sets">${sets}</div>${legend ? `<div class="formation-legend">${legend}</div>` : ''}</div>
   </div>`;
 }
 
