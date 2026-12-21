@@ -178,7 +178,7 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   assert.deepEqual(errors, []);
 });
 
-test('et tog som er innstilt på hele ruta viser ikke siste registrerte punkt', async t => {
+test('et tog som er innstilt på hele ruta viser ikke «Sist registrert»', async t => {
   const trains = [BASE_TRAINS[0], {...BASE_TRAINS[2], cancelled: true}];
   const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
   const {page, errors} = await openBoard(t, {api});
@@ -189,8 +189,8 @@ test('et tog som er innstilt på hele ruta viser ikke siste registrerte punkt', 
     await page.evaluate(() => document.getElementById('detail').close());
     return text;
   };
-  assert.doesNotMatch(await labels('1175'), /Siste registrerte punkt/i);
-  assert.match(await labels('2150'), /Siste registrerte punkt/i);
+  assert.doesNotMatch(await labels('1175'), /Sist registrert/i);
+  assert.match(await labels('2150'), /Sist registrert/i);
   assert.deepEqual(errors, []);
 });
 
