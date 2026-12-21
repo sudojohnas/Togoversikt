@@ -71,6 +71,11 @@ export async function trainGraphsForJourney(locationCode,date,route=[]) {
 export function placeName(name) {
   return typeof name === 'string' ? name.replace(/(^|\s)Bp\.?(?=\s|$)/g, '$1BP') : name;
 }
+// Location codes that are blokkposter (no real-time data from Bane NOR).
+export async function blockpostCodes() {
+  try { return new Set((await locations()).filter(item => item.kind === 'Blokkpost').map(item => item.code)); }
+  catch { return new Set(); }
+}
 // Our name for each location code, once the list has loaded. Bane NOR's live data
 // sometimes names a stop differently (MSK is «Melhus» there, next to MEL Melhus).
 let locationNameByCode = new Map();

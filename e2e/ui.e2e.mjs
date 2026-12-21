@@ -269,6 +269,47 @@ test('«Vis i ruten» ved Sist registrert ruller ned til stoppet i ruta', async 
   assert.deepEqual(errors, []);
 });
 
+test('blokkposter er skjult i ruta til bryteren slås på, og valget huskes ikke', async t => {
+  const blockpost = '<EstimatedCall><StopPointRef>KJM</StopPointRef><StopPointName>Kjerringmyrene Bp.</StopPointName><AimedDepartureTime>2026-06-15T12:15:00+02:00</AimedDepartureTime></EstimatedCall>';
+  const et = etXml().replace('<DeparturePlatformName>2</DeparturePlatformName></EstimatedCall>', `<DeparturePlatformName>2</DeparturePlatformName></EstimatedCall>${blockpost}`);
+  assert.ok(et.includes('KJM'));
+  const api = {'/api/sm': () => [200, 'application/xml', smXml()], '/api/et': () => [200, 'application/xml', et]};
+  const {page, errors} = await openBoard(t, {api});
+  const open = async no => {
+    await page.locator('#rows .train-row', {hasText: no}).first().click();
+    await page.waitForSelector('#detail-content .route-stop');
+  };
+  const stop = page.locator('#detail-content .route-stop', {hasText: 'Kjerringmyrene BP'});
+  const toggle = page.locator('#blockpost-switch');
+  const note = page.locator('#blockpost-note');
+  await open('2150');
+  assert.equal(await stop.isVisible(), false, 'blokkposten vises før bryteren er slått på');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(await note.isVisible(), false);
+  // Bryteren står på samme linje som «Rute».
+  const [head, sw] = await Promise.all([page.locator('#detail-content .route-head h3').boundingBox(), toggle.boundingBox()]);
+  assert.ok(Math.abs((head.y + head.height / 2) - (sw.y + sw.height / 2)) < 4);
+  await toggle.click();
+  assert.equal(await stop.isVisible(), true);
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  assert.match(await note.innerText(), /ikke sanntidsdata/);
+  // Oppdater beholder valget.
+  await page.click('#detail-refresh');
+  await page.waitForSelector('#blockpost-switch[aria-checked="true"]');
+  assert.equal(await stop.isVisible(), true);
+  // Lukket og åpnet igjen: av.
+  await page.evaluate(() => document.getElementById('detail').close());
+  await open('2150');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(await stop.isVisible(), false);
+  await page.evaluate(() => document.getElementById('detail').close());
+  // Et tog uten blokkposter får ingen bryter.
+  await open('823');
+  assert.equal(await toggle.count(), 0);
+  assert.equal(await page.locator('#detail-content h3', {hasText: 'Rute'}).count(), 1);
+  assert.deepEqual(errors, []);
+});
+
 test('ruta bruker våre stedsnavn når Bane NOR skriver et annet', async t => {
   // Som MSK, som Bane NOR kaller «Melhus» ved siden av MEL Melhus.
   const api = {'/api/sm': () => [200, 'application/xml', smXml()],

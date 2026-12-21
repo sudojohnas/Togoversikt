@@ -1,4 +1,4 @@
-import { archiveDayCount, dailyGraphName, formationSummary, getArchiveDays, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
+import { archiveDayCount, blockpostCodes, dailyGraphName, formationSummary, getArchiveDays, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -726,6 +726,9 @@ const SERVICE_ICONS = {
 };
 const serviceIcon = key => `<svg viewBox="0 0 24 24" aria-hidden="true">${SERVICE_ICONS[key][1]}</svg>`;
 let formationOpenFor = null;
+// Blokkposter in the route: hidden each time a train is opened, shown while the
+// switch is on for that train (kept through Oppdater, not remembered).
+let blockpostsOpenFor = null;
 // How wide each kind of vehicle is drawn, against a wagon; also each set's share of the row.
 const CAR_WIDTH = {wagon: 1, engine: 0.8, power: 0.35};
 function formationHtml(formation, open) {
@@ -762,7 +765,7 @@ function formationHtml(formation, open) {
 async function openDetail(itemKey, force=false) {
   const dialog = $('detail');
   $('detail-content').innerHTML = '<div class="detail-loading"><span class="spinner"></span> Henter togrute …</div>';
-  if (!dialog.open) { dialog.showModal(); updateClosePill(); }
+  if (!dialog.open) { blockpostsOpenFor = null; dialog.showModal(); updateClosePill(); }
   try {
     const item = lastTrainItems.find(x => trainItemKey(x) === itemKey) || null;
     const journeyId = item?.journey_id || itemKey;
@@ -787,8 +790,12 @@ async function openDetail(itemKey, force=false) {
     const lastSeenAt = lastSeen && lastSeen.name === x.current_location ? (lastSeen.actual_departure || lastSeen.actual_arrival || lastSeen.actual || '') : '';
     // A train cancelled on its whole route will not be registered anywhere.
     const fullyCancelled = (x.route || []).length > 1 && x.route.every(stop => stop.status === 'Innstilt');
+    const blockposts = await blockpostCodes();
+    const isBlockpost = stop => blockposts.has(stop.code) && !stop.selected;
+    const blockpostCount = (x.route || []).filter(isBlockpost).length;
+    const showBlockposts = blockpostsOpenFor === itemKey;
     const route = (x.route || []).map(stop => {
-      const cls = stop.state === 'current' ? 'current' : stop.state === 'recorded' ? 'passed' : 'upcoming';
+      const cls = `${stop.state === 'current' ? 'current' : stop.state === 'recorded' ? 'passed' : 'upcoming'}${isBlockpost(stop) ? ' route-blockpost' : ''}`;
       const code = stop.code && stop.code !== stop.name ? ` <small>(${esc(stop.code)})</small>` : '';
       return `<div class="route-stop ${cls} ${stop.selected ? 'selected' : ''}"${stop === lastSeen ? ' id="route-last-seen"' : ''}>
         <div class="route-marker"></div>
@@ -820,8 +827,9 @@ async function openDetail(itemKey, force=false) {
       </div>
       ${x.limited ? '<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>' : ''}
       ${sourceLinks}
-      <h3>Rute</h3>
-      <div class="route">${route || '<p class="muted">Ingen rutepunkter tilgjengelig.</p>'}</div>`;
+      ${blockpostCount ? `<div class="route-head"><h3>Rute</h3><button id="blockpost-switch" class="blockpost-switch" type="button" role="switch" aria-checked="${showBlockposts}"><span class="blockpost-track" aria-hidden="true"></span>Vis blokkposter</button></div>
+      <p id="blockpost-note" class="blockpost-note"${showBlockposts ? '' : ' hidden'}>Blokkposter har ikke sanntidsdata. Tidene der er planlagte.</p>` : '<h3>Rute</h3>'}
+      <div id="route" class="route${showBlockposts ? ' show-blockposts' : ''}">${route || '<p class="muted">Ingen rutepunkter tilgjengelig.</p>'}</div>`;
     // The page's CSP refuses inline style attributes, so each set's share of the row is set here.
     $('detail-content').querySelectorAll('.formation-set[data-cars]').forEach(set => { set.style.flexGrow = set.dataset.cars; });
     const refresh = $('detail-refresh');
@@ -838,6 +846,14 @@ async function openDetail(itemKey, force=false) {
       stop.classList.add('flash');
       clearTimeout(stop.flashTimer);
       stop.flashTimer = setTimeout(() => stop.classList.remove('flash'), 1700);
+    };
+    const blockpostSwitch = $('blockpost-switch');
+    if (blockpostSwitch) blockpostSwitch.onclick = () => {
+      const on = blockpostSwitch.getAttribute('aria-checked') !== 'true';
+      blockpostsOpenFor = on ? itemKey : null;
+      blockpostSwitch.setAttribute('aria-checked', String(on));
+      $('route').classList.toggle('show-blockposts', on);
+      $('blockpost-note').hidden = !on;
     };
     const formationToggle = $('formation-toggle');
     if (formationToggle) formationToggle.onclick = () => {
