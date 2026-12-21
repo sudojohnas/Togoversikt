@@ -4899,3 +4899,66 @@ body {
 .detail-head p {
   grid-column: 1 / -1;
 }
+
+/* × in the station search: a grey round button inside the field, on the right. */
+.location-input-row > #station-search {
+  grid-column: 1;
+  grid-row: 1;
+}
+.location-input-row > .locate-inline {
+  grid-column: 2;
+  grid-row: 1;
+}
+.location-input-row:has(.search-clear:not([hidden])) > #station-search {
+  padding-right: 44px;
+}
+.location-input-row > .search-clear {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-right: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+}
+.location-input-row > .search-clear[hidden] {
+  display: none;
+}
+.search-clear svg {
+  width: 22px;
+  height: 22px;
+}
+.search-clear circle {
+  fill: #8a96a1;
+}
+.search-clear path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.search-clear:hover circle {
+  fill: #6f7c88;
+}
+.search-clear:focus-visible {
+  outline: 2px solid #1267a4;
+  outline-offset: -2px;
+}
+:root[data-theme="dark"] .search-clear circle {
+  fill: #5d7184;
+}
+:root[data-theme="dark"] .search-clear path {
+  stroke: #0d1f2d;
+}
+:root[data-theme="dark"] .search-clear:hover circle {
+  fill: #7389a0;
+}

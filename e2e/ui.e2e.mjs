@@ -791,6 +791,38 @@ for (const viewport of [{width: 390, height: 844}, {width: 1280, height: 800}]) 
   });
 }
 
+test('togvisningen viser samme «Forsinket» som tavla når tiden er passert uten melding', async t => {
+  const {page, errors} = await openBoard(t, {api: overdueApi});
+  const row = page.locator('.train-row', {has: page.locator('b:text-is("479")')}).first();
+  await row.waitFor();
+  const board = (await row.locator('.mc-status').innerText()).replace(/\s+/g, ' ').trim();
+  assert.match(board, /Forsinket/);
+  await row.click();
+  await page.waitForSelector('#detail-content .detail-grid');
+  assert.match(await page.locator('#detail-content .detail-grid').innerText(), /Status\s+Forsinket/i);
+  assert.deepEqual(errors, []);
+});
+
+test('krysset i søkefeltet tømmer feltet', async t => {
+  const {page, errors} = await openBoard(t);
+  const clear = page.locator('#search-clear');
+  assert.equal(await clear.isVisible(), true, 'krysset vises ikke når et sted er valgt');
+  // Krysset er en sirkel med krysset midt i.
+  const [circle, cross] = await Promise.all(['#search-clear circle', '#search-clear path'].map(sel => page.locator(sel).boundingBox()));
+  assert.ok(Math.abs((circle.x + circle.width / 2) - (cross.x + cross.width / 2)) < 0.5 && Math.abs((circle.y + circle.height / 2) - (cross.y + cross.height / 2)) < 0.5, 'krysset står ikke midt i sirkelen');
+  assert.ok(Math.abs(cross.width - cross.height) < 0.5, 'krysset er ikke symmetrisk');
+  // Krysset står inne i feltet, ikke over Min posisjon.
+  const [input, button] = await Promise.all(['#station-search', '#search-clear'].map(sel => page.locator(sel).boundingBox()));
+  assert.ok(button.x + button.width <= input.x + input.width && button.x > input.x + input.width / 2);
+  await clear.click();
+  assert.equal(await page.inputValue('#station-search'), '');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'station-search');
+  assert.equal(await clear.isVisible(), false);
+  await page.keyboard.type('Lys');
+  assert.equal(await clear.isVisible(), true);
+  assert.deepEqual(errors, []);
+});
+
 test('tavla sier fra når Bane NOR ikke svarer på rutetabellen', async t => {
   const {page} = await openBoard(t, {api: {'/api/pt': () => [502, 'application/json', '{"detail":"nede"}']}});
   await page.locator('#data-warning').waitFor({state: 'visible'});

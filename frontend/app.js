@@ -143,8 +143,14 @@ function resetFromToNow() {
   syncPickerButtons();
 }
 
+// The × in the search field shows only when there is something to clear.
+function syncSearchClear() {
+  $('search-clear').hidden = !$('station-search').value;
+}
+
 function selectLocation(location) {
   $('station-search').value = location.name;
+  syncSearchClear();
   $('station-search').dataset.code = location.code;
   $('station-search').dataset.kind = location.kind;
   $('blockpost-notice').hidden = location.kind !== 'Blokkpost';
@@ -585,7 +591,7 @@ function applyTrainData(d) {
   lastDataSignature = dataSignature(d);
   $('update-notice').hidden = true;
   if (d.location_code) $('station-search').dataset.code = d.location_code;
-  if (d.location) $('station-search').value = d.location;
+  if (d.location) { $('station-search').value = d.location; syncSearchClear(); }
   if (activeLocationCode && d.location_code && activeLocationCode !== d.location_code) {
     hiddenCategories.clear();
     hiddenTracks.clear();
@@ -773,6 +779,9 @@ async function openDetail(itemKey, force=false) {
     if (shouldApplyGraphCancellationDetail(item)) {
       Object.assign(x,markGraphCancelledDetail(x),{source_url:item.graph_url || x.source_url});
     }
+    // The board calls a train «Forsinket» once its expected time has passed with
+    // nothing registered (4903 stuck at Saggrenda); the train view says the same.
+    if (/Forsinket/.test(String(item?.status || '')) && /^(I rute|Planlagt)$/.test(String(x.status || ''))) x.status = item.status;
     // When the train was last registered: the time at the stop it was last seen at.
     const lastSeen = (x.route || []).findLast(stop => stop.state === 'current') || (x.route || []).findLast(stop => stop.state === 'recorded');
     const lastSeenAt = lastSeen && lastSeen.name === x.current_location ? (lastSeen.actual_departure || lastSeen.actual_arrival || lastSeen.actual || '') : '';
@@ -842,7 +851,14 @@ async function openDetail(itemKey, force=false) {
     $('detail-content').innerHTML = `<p class="error">${esc(e.message)}</p>`;
   }
 }
+$('search-clear').addEventListener('click', () => {
+  const input = $('station-search');
+  input.value = '';
+  input.dispatchEvent(new Event('input', {bubbles: true}));
+  input.focus();
+});
 $('station-search').addEventListener('input', () => {
+  syncSearchClear();
   $('station-search').dataset.code = '';
   $('station-search').dataset.kind = '';
   $('blockpost-notice').hidden = true;
