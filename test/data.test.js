@@ -567,7 +567,7 @@ test('finds a location by its alias', async () => {
     assert.equal((await searchLocations('Oslo lufthavn'))[0]?.code,'GAR');
     assert.equal((await searchLocations('Skeiane'))[0]?.code,'SAS');
     assert.equal((await searchLocations('Horten'))[0]?.code,'HTN');
-    // HLM is only a point on the track; the stop people use is Holmlia hp.
+    // HLM is only a point on the track; the stop people use is Holmlia HP.
     assert.deepEqual((await searchLocations('holmlia')).slice(0,2).map(l=>l.code),['HMA','HLM']);
   } finally {
     globalThis.fetch=originalFetch;

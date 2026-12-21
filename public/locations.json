@@ -190,7 +190,7 @@
     "kind": "Stasjon"
   },
   {
-    "name": "Bjørnefjell Grense",
+    "name": "Bjørnefjell grense",
     "code": "BFG",
     "kind": "Stoppested"
   },
@@ -360,7 +360,7 @@
     "kind": "Stoppested"
   },
   {
-    "name": "Charlottenberg Grense",
+    "name": "Charlottenberg grense",
     "code": "CGG",
     "kind": "Stoppested"
   },
@@ -1126,7 +1126,7 @@
     "search_secondary": true
   },
   {
-    "name": "Holmlia hp",
+    "name": "Holmlia HP",
     "code": "HMA",
     "kind": "Stoppested"
   },
@@ -1656,7 +1656,7 @@
     "kind": "Stoppested"
   },
   {
-    "name": "Lodalen Hp",
+    "name": "Lodalen HP",
     "code": "LOD",
     "kind": "Stoppested"
   },
