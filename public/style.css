@@ -5077,7 +5077,7 @@ body {
   --rt-mute: #6b7782;
   --rt-sep: #edf0f3;
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) 70px 70px 38px;
+  grid-template-columns: 12px minmax(0, 1fr) 72px 72px 30px;
 }
 :root[data-theme="dark"] .route-table {
   --rt-ahead: #34495c;
@@ -5104,10 +5104,21 @@ body {
 }
 .rt-h.rt-track {
   font-size: 10.5px;
-  text-align: right;
+  letter-spacing: 0.02em;
 }
-.rt-h:nth-child(n + 3) {
-  padding-right: 4px;
+.rt-h:nth-child(n + 3),
+.rt-c.rt-t,
+.rt-c.rt-track,
+.rt-c.rt-cancelled {
+  padding-right: 0;
+  padding-left: 0;
+  text-align: center;
+}
+/* Room on the right of a time for how late the train was. */
+.rt-h:nth-child(3),
+.rt-h:nth-child(4),
+.rt-c.rt-t {
+  padding-right: 12px;
 }
 .rt-row {
   display: contents;
@@ -5120,7 +5131,7 @@ body {
   flex-direction: column;
   justify-content: center;
   min-width: 0;
-  padding: 7px 0;
+  padding: 5px 0;
   border-bottom: 1px solid var(--line);
 }
 /* Faint lines between the columns. */
@@ -5162,17 +5173,27 @@ body {
 }
 /* The time the train came is on the row's middle line, like the name and the
    track; the planned time crossed out above it gets as much room below. */
-.rt-t:has(s)::after {
-  content: "";
-  height: 12px;
-}
+/* A row with a planned time crossed out above: the rest of the row moves down
+   to the line of the time the train came, and the line's dot with it. */
 .rt-row:has(s) > .rt-c {
-  padding-top: 4px;
+  padding-top: 3px;
   padding-bottom: 4px;
+}
+.rt-row:has(s) > .rt-c:not(:has(s)) {
+  padding-top: 15px;
+}
+.rt-row:has(s) .rt-line::before {
+  height: calc(50% + 6px);
+}
+.rt-row:has(s) .rt-line::after {
+  top: calc(50% + 6px);
+}
+.rt-row:has(s) .rt-line i {
+  margin-top: 6px;
 }
 @media (min-width: 700px) {
   .route-table {
-    grid-template-columns: 12px minmax(0, 1fr) 84px 84px 46px;
+    grid-template-columns: 12px minmax(0, 1fr) 84px 84px 40px;
   }
 }
 .rt-t .late {
@@ -5187,11 +5208,20 @@ body {
 :root[data-theme="dark"] .rt-t .ok {
   color: #72d49a;
 }
+/* The time stays in the middle of its column; how late hangs to its right. */
+.rt-now {
+  position: relative;
+  align-self: center;
+}
 .rt-t .rt-delay {
-  margin-left: 3px;
-  font-size: 11px;
+  position: absolute;
+  left: 100%;
+  bottom: 1px;
+  margin-left: 2px;
+  font-size: 10.5px;
   font-weight: 750;
 }
+
 .rt-t small {
   margin-left: 3px;
   font-size: 10px;
@@ -5201,16 +5231,14 @@ body {
   opacity: 0.8;
 }
 .rt-track {
-  padding-right: 2px;
   color: var(--rt-mute);
   font-size: 13px;
   font-weight: 700;
-  text-align: right;
 }
 /* Points without real-time data: a lower row, small grey text, a hollow dot. */
 .rt-row.route-planned-only .rt-c {
-  padding-top: 4px;
-  padding-bottom: 4px;
+  padding-top: 3px;
+  padding-bottom: 3px;
 }
 .rt-row.route-planned-only .rt-name strong {
   color: var(--rt-mute);
@@ -5244,7 +5272,6 @@ body {
   border-radius: 8px 0 0 8px;
 }
 .rt-row.selected .rt-track {
-  padding-right: 6px;
   border-radius: 0 8px 8px 0;
 }
 :root[data-theme="dark"] .rt-row.selected .rt-c:not(.rt-line) {
