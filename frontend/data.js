@@ -1098,11 +1098,69 @@ async function getGraphItems(locationCode,date,fromTime,toTime,eventType,today) 
 // Arrival and departure boards request the same Stop Monitoring URL at the same
 // time ("Begge"); fetch and parse it once and share the parsed document briefly.
 const smRootCache=new Map();
+// Bane NOR's Stop Monitoring carries the train formation at the station in
+// an extension (tf:TrainFormation): one TrainPart per unit, wagons and engines
+// in the order they stand, each with its number for passengers and services
+// on board. The values are all attributes, which the shared parser drops, so
+// the formation is read from the XML text of each visit instead.
+const XML_ENTITIES={lt:'<',gt:'>',amp:'&',quot:'"',apos:"'"};
+function xmlAttributes(text='') {
+  const attributes={};
+  for(const [,name,value] of String(text).matchAll(/([\w:-]+)="([^"]*)"/g)) {
+    attributes[name.replace(/^.*:/,'')]=value.replace(/&(lt|gt|amp|quot|apos);/g,(_m,entity)=>XML_ENTITIES[entity]);
+  }
+  return attributes;
+}
+// A multiple unit's wagons share the unit's number: 75142, 75242 … 75542 are
+// the five wagons of set 75-42.
+function formationSet(cars) {
+  const ids=cars.filter(car=>car.kind==='wagon').map(car=>car.id);
+  if(ids.length<2 || !ids.every(id=>/^\d{5}$/.test(id))) return null;
+  const type=ids[0].slice(0,2), unit=ids[0].slice(3);
+  return ids.every(id=>id.slice(0,2)===type && id.slice(3)===unit) ? {type,set:`${type}-${unit}`} : null;
+}
+export function parseTrainFormation(xml='') {
+  const block=String(xml).match(/<(?:\w+:)?TrainFormation\b[\s\S]*?<\/(?:\w+:)?TrainFormation>/)?.[0];
+  if(!block) return null;
+  const parts=[];
+  for(const [,body] of block.matchAll(/<(?:\w+:)?TrainPart\b[^>]*>([\s\S]*?)<\/(?:\w+:)?TrainPart>/g)) {
+    const cars=[];
+    for(const [,tag,attributeText,,inner] of body.matchAll(/<(?:\w+:)?(Wagon|Engine)\b([^>]*?)(\/>|>([\s\S]*?)<\/(?:\w+:)?\1>)/g)) {
+      const attributes=xmlAttributes(attributeText);
+      cars.push({kind:tag==='Engine'?'engine':'wagon',id:attributes.id || '',type:attributes.type || '',
+        number:attributes.commercialNumber || '',closed:String(attributes.state || '').toUpperCase()==='CLOSED',
+        services:[...String(inner || '').matchAll(/category="([^"]+)"/g)].map(match=>match[1])});
+    }
+    if(cars.length) parts.push({...formationSet(cars),cars});
+  }
+  return parts.length ? {parts} : null;
+}
+// «Type 75 · 2 sett · 10 vogner»; trains hauled by an engine have no sets.
+export function formationSummary(formation) {
+  const parts=formation?.parts || [];
+  const cars=parts.flatMap(part=>part.cars);
+  const wagons=cars.filter(car=>car.kind==='wagon').length, engines=cars.length-wagons;
+  const sets=parts.filter(part=>part.set), types=[...new Set(sets.map(part=>part.type))];
+  return [types.length?`Type ${types.join(' + ')}`:'',sets.length?`${sets.length} sett`:'',engines?(engines===1?'Lok':`${engines} lok`):'',
+    wagons?`${wagons} ${wagons===1?'vogn':'vogner'}`:''].filter(Boolean).join(' · ');
+}
+function attachFormations(root, xml) {
+  const visits=arr(root?.Siri?.ServiceDelivery?.StopMonitoringDelivery?.MonitoredStopVisit);
+  if(!visits.length || !String(xml).includes('TrainFormation')) return root;
+  const blocks=String(xml).match(/<(?:\w+:)?MonitoredStopVisit\b[\s\S]*?<\/(?:\w+:)?MonitoredStopVisit>/g) || [];
+  // Only pair them up when the text and the parsed tree agree on the visits.
+  if(blocks.length!==visits.length) return root;
+  blocks.forEach((block,index)=>{
+    const formation=block.includes('TrainFormation') ? parseTrainFormation(block) : null;
+    if(formation && visits[index] && typeof visits[index]==='object') visits[index].train_formation=formation;
+  });
+  return root;
+}
 function getSmRoot(url) {
   const cached=smRootCache.get(url);
   if(cached && Date.now()-cached.ts<15000) return cached.promise;
   const entry={ts:Date.now()};
-  entry.promise=fetchText(url).then(xml=>parser.parse(xml));
+  entry.promise=fetchText(url).then(xml=>attachFormations(parser.parse(xml),xml));
   entry.promise.catch(()=>{ if(smRootCache.get(url)===entry) smRootCache.delete(url); });
   smRootCache.set(url,entry);
   for(const [key,value] of smRootCache) if(Date.now()-value.ts>60000) smRootCache.delete(key);
@@ -1119,7 +1177,7 @@ async function getSmRootWithRetry(url) {
   }
 }
 function parseSm(xml, locationCode, date, fromTime, toTime, includeOverdue=false, eventType='arrival') {
-  return parseSmRoot(parser.parse(xml),locationCode,date,fromTime,toTime,includeOverdue,eventType);
+  return parseSmRoot(attachFormations(parser.parse(xml),xml),locationCode,date,fromTime,toTime,includeOverdue,eventType);
 }
 function parseSmRoot(root, locationCode, date, fromTime, toTime, includeOverdue=false, eventType='arrival') {
   const service=root?.Siri?.ServiceDelivery || {};
@@ -1142,7 +1200,8 @@ function parseSmRoot(root, locationCode, date, fromTime, toTime, includeOverdue=
       origin:j.OriginName || '',destination:j.DestinationName || '',direction_ref:j.DirectionRef || '',time:clock,
       planned_time:display.planned,expected_time:display.expected,actual_time:display.actual,
       active_until_time:isoClock(activeUntilIso(c,eventType)),platform:c.platform,passing:Boolean(c.passing),
-      status,...(status==='Innstilt'?{siri_cancelled:true}:{}),current_location:null,source:'Bane NOR SIRI SM',event_type:eventType});
+      status,...(status==='Innstilt'?{siri_cancelled:true}:{}),...(visit.train_formation?{formation:visit.train_formation}:{}),
+      current_location:null,source:'Bane NOR SIRI SM',event_type:eventType});
   }
   // A train that passes the station twice has two visits with the same journey
   // id; number them the same way as locationOccurrences().

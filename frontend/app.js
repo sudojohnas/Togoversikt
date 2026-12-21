@@ -1,4 +1,4 @@
-import { archiveDayCount, dailyGraphName, getArchiveDays, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
+import { archiveDayCount, dailyGraphName, formationSummary, getArchiveDays, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -672,6 +672,48 @@ function routeTime(stop) {
   return 'Tid ikke oppgitt';
 }
 
+// Formation at the chosen station, from Bane NOR's Stop Monitoring. Only the
+// summary shows until the button opens the wagons, so it takes one line.
+const SERVICE_ICONS = {
+  wheelchair: ['Rullestolplass', '<circle cx="11" cy="4" r="2"/><path d="M11 7v6h6l2 6M11 10h5M8 11a6 6 0 1 0 8 7"/>'],
+  bicycle: ['Sykkel', '<circle cx="6" cy="16" r="4"/><circle cx="18" cy="16" r="4"/><path d="M6 16l4-8h5l3 8M10 8l2 8"/>'],
+  restaurant: ['Kafé', '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 11h2a2 2 0 0 1 0 4h-2M8 3v3M12 3v3"/>'],
+  quiet: ['Stillesone', '<path d="M4 10v4h4l5 4V6l-5 4zM17 9l5 6M22 9l-5 6"/>'],
+  bed: ['Sovekupé', '<path d="M3 7v12M3 15h18v4M3 12h6a2 2 0 0 1 2 2v1M11 11h7a3 3 0 0 1 3 3v1"/>'],
+};
+const serviceIcon = key => `<svg viewBox="0 0 24 24" aria-hidden="true">${SERVICE_ICONS[key][1]}</svg>`;
+let formationOpenFor = null;
+function formationHtml(formation, open, stationName) {
+  const parts = formation?.parts || [];
+  if (!parts.some(part => part.cars.some(car => car.kind === 'wagon'))) return '';
+  // A multiple unit is a set of its own; engine-hauled wagons stand together.
+  const groups = [];
+  for (const part of parts) {
+    const last = groups.at(-1);
+    if (!part.set && last && !last.set) last.cars.push(...part.cars);
+    else groups.push({ set: part.set || null, cars: [...part.cars] });
+  }
+  const used = new Set();
+  let closed = 0;
+  const car = c => {
+    if (c.kind === 'engine') return '<div class="formation-car engine" title="Lok"><span class="formation-number">Lok</span></div>';
+    const services = Object.keys(SERVICE_ICONS).filter(key => c.services.includes(key));
+    services.forEach(key => used.add(key));
+    if (c.closed) closed++;
+    const title = [c.number ? `Vogn ${c.number}` : 'Vogn', c.type, c.closed ? 'stengt' : '', ...services.map(key => SERVICE_ICONS[key][0].toLowerCase())].filter(Boolean).join(' · ');
+    return `<div class="formation-car${c.closed ? ' closed' : ''}" title="${esc(title)}"><span class="formation-number">${esc(c.number)}</span>${services.length ? `<span class="formation-icons">${services.map(serviceIcon).join('')}</span>` : ''}</div>`;
+  };
+  const sets = groups.map(group => `<div class="formation-set" style="flex:${group.cars.length}"><div class="formation-cars">${group.cars.map(car).join('')}</div>${group.set ? `<div class="formation-set-label">${esc(group.set)}</div>` : ''}</div>`)
+    .join('<div class="formation-coupler" aria-hidden="true"><i></i></div>');
+  const legend = [stationName ? `Rekkefølge ved ${esc(stationName)}` : 'Rekkefølge ved valgt stasjon',
+    ...[...used].map(key => `<span>${serviceIcon(key)}${SERVICE_ICONS[key][0]}</span>`),
+    closed ? `<span><i class="formation-closed-swatch"></i>${closed} ${closed === 1 ? 'vogn' : 'vogner'} stengt</span>` : ''].filter(Boolean).join('');
+  return `<div class="formation">
+    <div class="formation-summary"><span>${esc(formationSummary(formation))}</span><button id="formation-toggle" class="formation-toggle" type="button" aria-expanded="${open}" aria-controls="formation-detail">${open ? 'Skjul vogner' : 'Vis vogner'}</button></div>
+    <div id="formation-detail" class="formation-detail"${open ? '' : ' hidden'}><div class="formation-sets">${sets}</div><div class="formation-legend">${legend}</div></div>
+  </div>`;
+}
+
 async function openDetail(itemKey, force=false) {
   const dialog = $('detail');
   $('detail-content').innerHTML = '<div class="detail-loading"><span class="spinner"></span> Henter togrute …</div>';
@@ -714,6 +756,7 @@ async function openDetail(itemKey, force=false) {
     ).join('')}</div>` : '';
     $('detail-content').innerHTML = `
       <div class="detail-head"><div><div class="kicker">${esc(filterCategory(x))}</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
+      ${formationHtml(item?.formation, formationOpenFor === itemKey, $('station-search').value.trim())}
       <div class="detail-grid">
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
         <div><span>Status ved valgt punkt</span><strong>${x.passing ? 'Passerende · ' : ''}${esc(x.status)}</strong></div>
@@ -726,6 +769,14 @@ async function openDetail(itemKey, force=false) {
       <div class="route">${route || '<p class="muted">Ingen rutepunkter tilgjengelig.</p>'}</div>`;
     const refresh = $('detail-refresh');
     if (refresh) refresh.onclick = () => openDetail(itemKey, true);
+    const formationToggle = $('formation-toggle');
+    if (formationToggle) formationToggle.onclick = () => {
+      const open = formationToggle.getAttribute('aria-expanded') !== 'true';
+      formationOpenFor = open ? itemKey : null;
+      formationToggle.setAttribute('aria-expanded', String(open));
+      formationToggle.textContent = open ? 'Skjul vogner' : 'Vis vogner';
+      $('formation-detail').hidden = !open;
+    };
   } catch (e) {
     $('detail-content').innerHTML = `<p class="error">${esc(e.message)}</p>`;
   }
