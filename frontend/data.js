@@ -1133,6 +1133,14 @@ export function parseTrainFormation(xml='') {
     }
     if(cars.length) parts.push({...formationSet(cars),cars});
   }
+  // Bane NOR lists the wagons from one end at some stations and from the other
+  // at others (direction="FROM" or "TO"), even for a train that never turns.
+  // Turning the TO lists round gives the same order at every station, and most
+  // often wagon numbers that count up. Which end leads is not given.
+  if(/^\s*TO\s*$/i.test(xmlAttributes(block.match(/<(?:\w+:)?TrainFormation\b([^>]*)>/)?.[1] || '').direction || '')) {
+    parts.reverse();
+    for(const part of parts) part.cars.reverse();
+  }
   return parts.length ? {parts} : null;
 }
 // «Type 75 · 2 sett · 10 vogner»; trains hauled by an engine have no sets.

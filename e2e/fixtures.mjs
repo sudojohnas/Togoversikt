@@ -34,14 +34,18 @@ export function smXml(trains = BASE_TRAINS) {
     + trains.map(smVisit).join('') + '</StopMonitoringDelivery></ServiceDelivery></Siri>';
 }
 
-function etJourney({no, line = '', origin, destination, aimed, expected, platform = '1', started, arrival, arrivalExpected, passing}) {
+// cancelled: toget er innstilt på hele ruta (Oslo S og Lillestrøm).
+function etJourney({no, line = '', origin, destination, aimed, expected, platform = '1', started, arrival, arrivalExpected, passing, cancelled}) {
   const recorded = started
     ? `<RecordedCalls><RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName><AimedDepartureTime>${at('11:50')}</AimedDepartureTime><ActualDepartureTime>${at('11:50')}</ActualDepartureTime></RecordedCall></RecordedCalls>`
     : '';
   return `<EstimatedVehicleJourney><LineRef>${line}</LineRef><DatedVehicleJourneyRef>${no}:${DATE}</DatedVehicleJourneyRef><OperatorRef>VY</OperatorRef>`
     + `<ProductCategoryRef>Lt</ProductCategoryRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><OriginName>${origin}</OriginName><DestinationName>${destination}</DestinationName><VehicleRef>${no}</VehicleRef>`
+    + (cancelled ? '<Cancellation>true</Cancellation>' : '')
     + recorded + `<EstimatedCalls><EstimatedCall><StopPointRef>OSL</StopPointRef><StopPointName>Oslo S</StopPointName>${arrivalCall({arrival, arrivalExpected, platform, passing})}<AimedDepartureTime>${at(aimed)}</AimedDepartureTime>`
-    + `<ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime><DeparturePlatformName>${platform}</DeparturePlatformName></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney>`;
+    + `<ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime><DeparturePlatformName>${platform}</DeparturePlatformName></EstimatedCall>`
+    + (cancelled ? `<EstimatedCall><StopPointRef>LLS</StopPointRef><StopPointName>Lillestrøm</StopPointName><AimedArrivalTime>${at('12:59')}</AimedArrivalTime></EstimatedCall>` : '')
+    + '</EstimatedCalls></EstimatedVehicleJourney>';
 }
 
 export function etXml(trains = BASE_TRAINS) {

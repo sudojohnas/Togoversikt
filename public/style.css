@@ -3324,10 +3324,6 @@ th {
     text-decoration: line-through;
     text-decoration-thickness: 2px;
   }
-  .tt-none {
-    color: var(--mute);
-    font-size: 16px;
-  }
   .tr-route {
     font-size: 14.5px;
     font-weight: 700;

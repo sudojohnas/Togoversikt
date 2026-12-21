@@ -98,7 +98,9 @@ test('viser ankomst og avgang for samme tog på én rad på PC', async t => {
   assert.match(departure, /12:25\s+Planlagt 12:20/);
   assert.doesNotMatch((await times('2150')).join(' '), /Planlagt/);
   assert.equal((await page.locator('#rows .train-row', {hasText: '823'}).locator('.status-cell').innerText()).trim(), '+5 min');
-  assert.deepEqual(await times('1175'), ['–', '12:40']);
+  // 1175 starter her: ankomstcellen er tom, uten strek; bare skjermlesere hører «Ingen».
+  assert.deepEqual(await times('1175'), ['Ingen', '12:40']);
+  assert.equal(await page.locator('#rows .train-row', {hasText: '1175'}).locator('.time-cell').first().locator('.sr-only').count(), 1);
   // Bryteren gir én rad per ankomst og avgang, og valget huskes.
   assert.ok(await page.locator('#pair-rows').isChecked());
   const togglePairs = async () => { await page.click('#view-options-toggle'); await page.locator('label', {has: page.locator('#pair-rows')}).click(); await page.keyboard.press('Escape'); };
@@ -164,6 +166,22 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   assert.deepEqual(errors, []);
 });
 
+test('et tog som er innstilt på hele ruta viser ikke siste registrerte punkt', async t => {
+  const trains = [BASE_TRAINS[0], {...BASE_TRAINS[2], cancelled: true}];
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  const {page, errors} = await openBoard(t, {api});
+  const labels = async no => {
+    await page.locator('#rows .train-row', {hasText: no}).first().click();
+    await page.waitForSelector('#detail-content .detail-grid');
+    const text = await page.locator('#detail-content .detail-grid').innerText();
+    await page.evaluate(() => document.getElementById('detail').close());
+    return text;
+  };
+  assert.doesNotMatch(await labels('1175'), /Siste registrerte punkt/i);
+  assert.match(await labels('2150'), /Siste registrerte punkt/i);
+  assert.deepEqual(errors, []);
+});
+
 test('vognene fyller bredden i togvisningen, med ett og to sett', async t => {
   // Som tog 1003 ved Oslo S 21. desember: to type 75-sett med tre vogner hver.
   const wagon = (id, number, services = '') => `<tf:Wagon id="${id}" type="BMA75" length="20.8" state="OPEN" commercialNumber="${number}">${services}</tf:Wagon>`;
@@ -184,6 +202,7 @@ test('vognene fyller bredden i togvisningen, med ett og to sett', async t => {
         car: Math.min(...[...document.querySelectorAll('.formation-car')].map(el => el.getBoundingClientRect().width)),
       }));
       assert.equal(await page.locator('.formation-set').count(), sets);
+      assert.match(await page.locator('.formation-legend').innerText(), /^Kjøreretning ikke oppgitt/);
       assert.ok(widths.used > widths.row - 2, `${viewport.width}px, tog ${no}: vognene fyller ${widths.used} av ${widths.row} px`);
       assert.ok(widths.car > 30, `${viewport.width}px, tog ${no}: smaleste vogn er ${widths.car} px`);
       await page.evaluate(() => document.getElementById('detail').close());

@@ -287,7 +287,8 @@ function renderTableHead() {
 }
 
 function tableTime(x) {
-  if (!x) return '<span class="tt-none" aria-label="Ingen">–</span>';
+  // No arrival or departure here: an empty cell, named only for screen readers.
+  if (!x) return '<span class="sr-only">Ingen</span>';
   const cancelled = String(x.status || '').includes('Innstilt');
   const delayed = String(x.status || '').includes('Forsinket');
   const time = cancelled ? (x.planned_time || x.time) : x.time;
@@ -718,7 +719,7 @@ const SERVICE_ICONS = {
 };
 const serviceIcon = key => `<svg viewBox="0 0 24 24" aria-hidden="true">${SERVICE_ICONS[key][1]}</svg>`;
 let formationOpenFor = null;
-function formationHtml(formation, open, stationName) {
+function formationHtml(formation, open) {
   const parts = formation?.parts || [];
   if (!parts.some(part => part.cars.some(car => car.kind === 'wagon'))) return '';
   // A multiple unit is a set of its own; engine-hauled wagons stand together.
@@ -740,7 +741,7 @@ function formationHtml(formation, open, stationName) {
   };
   const sets = groups.map(group => `<div class="formation-set" data-cars="${group.cars.length}"><div class="formation-cars">${group.cars.map(car).join('')}</div>${group.set ? `<div class="formation-set-label">${esc(group.set)}</div>` : ''}</div>`)
     .join('<div class="formation-coupler" aria-hidden="true"><i></i></div>');
-  const legend = [stationName ? `Rekkefølge ved ${esc(stationName)}` : 'Rekkefølge ved valgt stasjon',
+  const legend = ['<span>Kjøreretning ikke oppgitt</span>',
     ...[...used].map(key => `<span>${serviceIcon(key)}${SERVICE_ICONS[key][0]}</span>`),
     closed ? `<span><i class="formation-closed-swatch"></i>${closed} ${closed === 1 ? 'vogn' : 'vogner'} stengt</span>` : ''].filter(Boolean).join('');
   return `<div class="formation">
@@ -769,6 +770,8 @@ async function openDetail(itemKey, force=false) {
     if (shouldApplyGraphCancellationDetail(item)) {
       Object.assign(x,markGraphCancelledDetail(x),{source_url:item.graph_url || x.source_url});
     }
+    // A train cancelled on its whole route will not be registered anywhere.
+    const fullyCancelled = (x.route || []).length > 1 && x.route.every(stop => stop.status === 'Innstilt');
     const route = (x.route || []).map(stop => {
       const cls = stop.state === 'current' ? 'current' : stop.state === 'recorded' ? 'passed' : 'upcoming';
       const code = stop.code && stop.code !== stop.name ? ` <small>(${esc(stop.code)})</small>` : '';
@@ -791,12 +794,12 @@ async function openDetail(itemKey, force=false) {
     ).join('')}</div>` : '';
     $('detail-content').innerHTML = `
       <div class="detail-head"><div><div class="kicker">${esc(filterCategory(x))}</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
-      ${formationHtml(item?.formation, formationOpenFor === itemKey, $('station-search').value.trim())}
+      ${formationHtml(item?.formation, formationOpenFor === itemKey)}
       <div class="detail-grid">
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
         <div><span>Status ved valgt punkt</span><strong>${x.passing ? 'Passerende · ' : ''}${esc(x.status)}</strong></div>
         ${x.passing ? '<div><span>Stopp ved valgt punkt</span><strong>Nei – passerer uten stopp</strong></div>' : ''}
-        <div><span>Siste registrerte punkt</span><strong>${esc(x.current_location)}</strong></div>
+        ${fullyCancelled ? '' : `<div><span>Siste registrerte punkt</span><strong>${esc(x.current_location)}</strong></div>`}
       </div>
       ${x.limited ? '<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>' : ''}
       ${sourceLinks}

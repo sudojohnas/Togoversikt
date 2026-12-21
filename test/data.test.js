@@ -1397,6 +1397,25 @@ test('reads the wagons, sets and services of a train formation', () => {
   assert.equal(parseTrainFormation('<MonitoredCall></MonitoredCall>'),null);
 });
 
+test('the wagons stand in the same order whichever end Bane NOR lists them from', () => {
+  // SJ 406 was listed engine first at Lillestrøm (direction TO) and engine last at Oslo S (FROM).
+  const engine='<tf:Engine type="EL18"/>';
+  const coaches=[wagon('50761','B5-7',7),wagon('50762','B5-5',5),wagon('50763','WLAB2',3)];
+  const listed=(direction,cars)=>`<tf:TrainFormation xmlns:tf="x" direction="${direction}" stopPoint="5"><tf:Vehicle><tf:TrainPart type="MAIN">${cars.join('')}</tf:TrainPart></tf:Vehicle></tf:TrainFormation>`;
+  const atLillestrom=parseTrainFormation(listed('TO',[engine,...[...coaches].reverse()]));
+  const atOslo=parseTrainFormation(listed('FROM',[...coaches,engine]));
+  assert.deepEqual(atLillestrom,atOslo);
+  assert.deepEqual(atOslo.parts[0].cars.map(car=>car.number||car.kind),['7','5','3','engine']);
+  // Two sets listed TO come back in the order of the FROM list, sets included.
+  const toSets=formation1003.replace('direction="FROM"','direction="TO"')
+    .replace(/(<tf:TrainPart type="MAIN">)([\s\S]*?)(<\/tf:TrainPart>)(<tf:TrainPart type="MAIN">)([\s\S]*?)(<\/tf:TrainPart>)/,
+      (match,open1,first,close1,open2,second,close2)=>{
+        const flip=body=>body.match(/<tf:Wagon[\s\S]*?<\/tf:Wagon>/g).reverse().join('');
+        return `${open1}${flip(second)}${close1}${open2}${flip(first)}${close2}`;
+      });
+  assert.deepEqual(parseTrainFormation(toSets),parseTrainFormation(formation1003));
+});
+
 test('an engine-hauled train has no sets, only an engine and wagons', () => {
   const formation=parseTrainFormation('<tf:TrainFormation xmlns:tf="x"><tf:Vehicle><tf:TrainPart type="MAIN"><tf:Engine id="2256" type="EL 18" length="18.5" state="CLOSED"/></tf:TrainPart>'
     +`<tf:TrainPart type="MAIN">${wagon('7012','B7',1)}${wagon('7044','B7',2)}</tf:TrainPart><tf:TrainPart type="MAIN">${wagon('7130','BF14',3)}</tf:TrainPart></tf:Vehicle></tf:TrainFormation>`);
