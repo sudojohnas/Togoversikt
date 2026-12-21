@@ -5473,3 +5473,40 @@ body {
     line-height: 1.38;
   }
 }
+
+/* Sanntid: en grønn radar som pinger. Ringer vokser ut fra prikken og blir
+   borte, to om gangen og forskjøvet, så det ser ut som et jevnt signal. */
+.welcome-feature-icon svg.radar {
+  width: 22px;
+  height: 22px;
+}
+.welcome-feature-icon .radar .radar-dot {
+  fill: currentColor;
+  stroke: none;
+}
+.welcome-feature-icon .radar .radar-ring {
+  stroke-width: 1.4;
+  opacity: 0.28;
+}
+.welcome-feature-icon .radar .radar-ping {
+  stroke-width: 1.8;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: radar-ping 2.4s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+}
+.welcome-feature-icon .radar .radar-ping.late { animation-delay: 1.2s; }
+@keyframes radar-ping {
+  0% { opacity: 1; transform: scale(0.32); }
+  100% { opacity: 0; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-feature-icon .radar .radar-ping { animation: none; }
+  .welcome-feature-icon .radar .radar-ping:not(.late) { opacity: 0.7; transform: scale(0.6); }
+}
+@media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
+  .welcome-feature-icon svg.radar {
+    width: 20px;
+    height: 20px;
+  }
+}
