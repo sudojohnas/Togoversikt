@@ -738,7 +738,7 @@ function formationHtml(formation, open, stationName) {
     const title = [c.number ? `Vogn ${c.number}` : 'Vogn', c.type, c.closed ? 'stengt' : '', ...services.map(key => SERVICE_ICONS[key][0].toLowerCase())].filter(Boolean).join(' · ');
     return `<div class="formation-car${c.closed ? ' closed' : ''}" title="${esc(title)}"><span class="formation-number">${esc(c.number)}</span>${services.length ? `<span class="formation-icons">${services.map(serviceIcon).join('')}</span>` : ''}</div>`;
   };
-  const sets = groups.map(group => `<div class="formation-set" style="flex:${group.cars.length}"><div class="formation-cars">${group.cars.map(car).join('')}</div>${group.set ? `<div class="formation-set-label">${esc(group.set)}</div>` : ''}</div>`)
+  const sets = groups.map(group => `<div class="formation-set" data-cars="${group.cars.length}"><div class="formation-cars">${group.cars.map(car).join('')}</div>${group.set ? `<div class="formation-set-label">${esc(group.set)}</div>` : ''}</div>`)
     .join('<div class="formation-coupler" aria-hidden="true"><i></i></div>');
   const legend = [stationName ? `Rekkefølge ved ${esc(stationName)}` : 'Rekkefølge ved valgt stasjon',
     ...[...used].map(key => `<span>${serviceIcon(key)}${SERVICE_ICONS[key][0]}</span>`),
@@ -802,6 +802,8 @@ async function openDetail(itemKey, force=false) {
       ${sourceLinks}
       <h3>Rute</h3>
       <div class="route">${route || '<p class="muted">Ingen rutepunkter tilgjengelig.</p>'}</div>`;
+    // The page's CSP refuses inline style attributes, so each set's share of the row is set here.
+    $('detail-content').querySelectorAll('.formation-set[data-cars]').forEach(set => { set.style.flexGrow = set.dataset.cars; });
     const refresh = $('detail-refresh');
     if (refresh) refresh.onclick = () => openDetail(itemKey, true);
     const formationToggle = $('formation-toggle');

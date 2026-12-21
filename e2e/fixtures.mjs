@@ -10,13 +10,14 @@ const arrivalCall = ({arrival, arrivalExpected, platform = '1', passing}) => (ar
   ? `<AimedArrivalTime>${at(arrival)}</AimedArrivalTime><ExpectedArrivalTime>${at(arrivalExpected || arrival)}</ExpectedArrivalTime><ArrivalPlatformName>${platform}</ArrivalPlatformName>`
   : '') + (passing ? '<ArrivalBoardingActivity>passThru</ArrivalBoardingActivity><DepartureBoardingActivity>passThru</DepartureBoardingActivity>' : '');
 
-function smVisit({no, line = '', operator = 'VY', origin, destination, aimed, expected, platform = '1', arrival, arrivalExpected, passing}) {
+// formation: Bane NORs <Extensions> med tf:TrainFormation, lagt inn som den er.
+function smVisit({no, line = '', operator = 'VY', origin, destination, aimed, expected, platform = '1', arrival, arrivalExpected, passing, formation = ''}) {
   return `<MonitoredStopVisit><ItemIdentifier>${DATE}:${no}:OSL</ItemIdentifier><MonitoredVehicleJourney>`
     + `<LineRef>${line}</LineRef><FramedVehicleJourneyRef><DatedVehicleJourneyRef>${no}:${DATE}</DatedVehicleJourneyRef></FramedVehicleJourneyRef>`
     + `<OperatorRef>${operator}</OperatorRef><ProductCategoryRef>Lt</ProductCategoryRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef>`
     + `<OriginName>${origin}</OriginName><DestinationName>${destination}</DestinationName><VehicleRef>${no}</VehicleRef>`
     + `<MonitoredCall>${arrivalCall({arrival, arrivalExpected, platform, passing})}<AimedDepartureTime>${at(aimed)}</AimedDepartureTime><ExpectedDepartureTime>${at(expected || aimed)}</ExpectedDepartureTime>`
-    + `<DepartureStatus>noReport</DepartureStatus><DeparturePlatformName>${platform}</DeparturePlatformName></MonitoredCall></MonitoredVehicleJourney></MonitoredStopVisit>`;
+    + `<DepartureStatus>noReport</DepartureStatus><DeparturePlatformName>${platform}</DeparturePlatformName></MonitoredCall>${formation}</MonitoredVehicleJourney></MonitoredStopVisit>`;
 }
 
 export const BASE_TRAINS = [

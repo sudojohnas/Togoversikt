@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -34,12 +34,16 @@ async function startServer(api = {}) {
     if (pathname === '/') pathname = '/index.html';
     const file = path.join(root, pathname);
     if (!file.startsWith(root) || !existsSync(file)) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, {'content-type': types[path.extname(file)] || 'text/plain'});
+    res.writeHead(200, {'content-type': types[path.extname(file)] || 'text/plain', 'content-security-policy': CSP});
     res.end(await readFile(file));
   });
   await new Promise(resolve => server.listen(0, resolve));
   return {server, url: `http://localhost:${server.address().port}`};
 }
+
+// Samme Content-Security-Policy som togoversikt.no sender (public/_headers),
+// så en inline-stil eller et inline-skript som siden blokkerer, feiler også her.
+const CSP = readFileSync(path.join(root, '_headers'), 'utf8').match(/Content-Security-Policy:\s*(.+)/)[1].trim();
 
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
@@ -51,6 +55,7 @@ async function openBoard(t, {api, viewport = {width: 390, height: 844}} = {}) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (/Content Security Policy/i.test(message.text())) errors.push(message.text()); });
   await page.clock.setFixedTime(NOW);
   await page.goto(url);
   await page.fill('#station-search', 'Oslo S');
@@ -157,6 +162,34 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   await page.waitForFunction(() => [...document.querySelectorAll('#rows .train-row')].some(row => row.textContent.includes('5816')));
   assert.equal((await card('5816').locator('.mc-time small').innerText()).trim(), 'Passerer');
   assert.deepEqual(errors, []);
+});
+
+test('vognene fyller bredden i togvisningen, med ett og to sett', async t => {
+  // Som tog 1003 ved Oslo S 21. desember: to type 75-sett med tre vogner hver.
+  const wagon = (id, number, services = '') => `<tf:Wagon id="${id}" type="BMA75" length="20.8" state="OPEN" commercialNumber="${number}">${services}</tf:Wagon>`;
+  const formation = parts => '<Extensions><SiriExtensionsContainer><tf:TrainFormation xmlns:tf="http://www.funkwerk-itk.com/Siri/TrainFormationExport" direction="FROM" stopPoint="218"><tf:Vehicle>'
+    + parts.map(cars => `<tf:TrainPart type="MAIN">${cars}</tf:TrainPart>`).join('') + '</tf:Vehicle></tf:TrainFormation></SiriExtensionsContainer></Extensions>';
+  const trains = [{...BASE_TRAINS[0], formation: formation([wagon('75142', 1) + wagon('75342', 2, '<tf:Passenger><tf:Service category="wheelchair"/></tf:Passenger>') + wagon('75542', 3)])},
+    {...BASE_TRAINS[1], formation: formation([wagon('75142', 1) + wagon('75342', 2) + wagon('75542', 3), wagon('75182', 4) + wagon('75382', 5) + wagon('75582', 6)])}];
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  for (const viewport of [{width: 390, height: 844}, {width: 1280, height: 800}]) {
+    const {page, errors} = await openBoard(t, {api, viewport});
+    for (const [no, sets] of [['2150', 1], ['823', 2]]) {
+      await page.locator('#rows .train-row', {hasText: no}).first().click();
+      await page.click('#formation-toggle');
+      await page.waitForSelector('#formation-detail:not([hidden]) .formation-car');
+      const widths = await page.evaluate(() => ({
+        row: document.querySelector('.formation-sets').getBoundingClientRect().width,
+        used: [...document.querySelectorAll('.formation-sets > *')].reduce((sum, el) => sum + el.getBoundingClientRect().width, 0),
+        car: Math.min(...[...document.querySelectorAll('.formation-car')].map(el => el.getBoundingClientRect().width)),
+      }));
+      assert.equal(await page.locator('.formation-set').count(), sets);
+      assert.ok(widths.used > widths.row - 2, `${viewport.width}px, tog ${no}: vognene fyller ${widths.used} av ${widths.row} px`);
+      assert.ok(widths.car > 30, `${viewport.width}px, tog ${no}: smaleste vogn er ${widths.car} px`);
+      await page.evaluate(() => document.getElementById('detail').close());
+    }
+    assert.deepEqual(errors, []);
+  }
 });
 
 test('visningsvalg gir farge på hele raden og svart skrift på PC', async t => {
