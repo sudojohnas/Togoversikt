@@ -4890,7 +4890,9 @@ body {
   --rt-bg: #fff;
   --rt-mute: #6b7782;
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) 72px 72px 30px;
+  /* The track column grows with a long track (D01, 12A), so the delay of
+     the departure time does not run into it. */
+  grid-template-columns: 12px minmax(0, 1fr) 72px 72px minmax(30px, max-content);
 }
 :root[data-theme="dark"] .route-table {
   --rt-ahead: #34495c;
@@ -4931,6 +4933,11 @@ body {
 .rt-h:nth-child(4),
 .rt-c.rt-t {
   padding-right: 12px;
+}
+/* Room between how late the departure is and the track. */
+.rt-h.rt-track,
+.rt-c.rt-track {
+  padding-left: 10px;
 }
 .rt-row {
   display: contents;
@@ -4992,7 +4999,7 @@ body {
 }
 @media (min-width: 700px) {
   .route-table {
-    grid-template-columns: 12px minmax(0, 1fr) 84px 84px 40px;
+    grid-template-columns: 12px minmax(0, 1fr) 84px 84px minmax(40px, max-content);
   }
 }
 .rt-t .late {
