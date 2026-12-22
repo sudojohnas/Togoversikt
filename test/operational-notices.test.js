@@ -7,8 +7,9 @@ const notices=[{
   startsAt:'2026-10-06T22:54:00+02:00',endsAt:'2026-10-07T06:53:00+02:00',graphDate:'2026-10-06',graphLine:24,
 }];
 
-test('operational notice is active only inside its configured interval', () => {
-  assert.equal(activeOperationalNotices(new Date('2026-10-06T22:53:59+02:00'),notices).length, 0);
+test('operational notice is shown from three hours before its interval until it ends', () => {
+  assert.equal(activeOperationalNotices(new Date('2026-10-06T19:53:59+02:00'),notices).length, 0);
+  assert.equal(activeOperationalNotices(new Date('2026-10-06T19:54:00+02:00'),notices).length, 1);
   assert.equal(activeOperationalNotices(new Date('2026-10-06T22:54:00+02:00'),notices).length, 1);
   assert.equal(activeOperationalNotices(new Date('2026-10-07T06:52:59+02:00'),notices).length, 1);
   assert.equal(activeOperationalNotices(new Date('2026-10-07T06:53:00+02:00'),notices).length, 0);
