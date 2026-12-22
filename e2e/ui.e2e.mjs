@@ -1484,3 +1484,29 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
   assert.deepEqual(errors, []);
 });
+
+test('innstilt rutegraftog: hver rad i ruta står på én linje, med «Innstilt» i tidskolonnen', async t => {
+  const bundle = {...GRAPH_BUNDLE, possible_work_trains: [{
+    journey_id: `graph:${DATE}:9:11763:12:05:1`, train_no: '11763', line_number: 9, origin_code: 'LRK', destination_code: 'TND', work_hint: false, cancelled_hint: true,
+    route: [{code: 'LRK', time: '12:05', minute: 725, cancelled: true}, {code: 'OSL', time: '12:10', minute: 730, cancelled: true}, {code: 'TND', time: '12:20', minute: 740, cancelled: true}],
+  }]};
+  const {page, errors} = await openBoard(t, {api: {'/api/daily-graphs-bundle': () => [200, 'application/json', JSON.stringify(bundle)]}});
+  const row = page.locator('#rows .train-row', {hasText: '11763'}).first();
+  await row.waitFor();
+  await row.click();
+  await page.waitForSelector('#detail-content #route.graph-route');
+  assert.match(await page.locator('.rt-cancel-note').innerText(), /Innstilt på hele strekningen ifølge rutegrafen/);
+  const rows = await page.locator('#route .rt-row').evaluateAll(rows => rows.map(row => {
+    const [line, name, time] = [...row.children].map(cell => cell.getBoundingClientRect());
+    return {cells: row.children.length, text: row.children[2]?.textContent, sameLine: Math.abs(line.top - name.top) < 1 && Math.abs(name.top - time.top) < 1, nameWidth: name.width};
+  }));
+  assert.equal(rows.length, 3);
+  for (const r of rows) {
+    assert.equal(r.cells, 3);
+    assert.equal(r.text, 'Innstilt');
+    assert.ok(r.sameLine, 'navn, prikk og «Innstilt» står på samme linje');
+    assert.ok(r.nameWidth > 150, 'navnet har sin vanlige bredde');
+  }
+  if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
+  assert.deepEqual(errors, []);
+});
