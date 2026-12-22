@@ -1248,7 +1248,8 @@ test('ruta: bryteren står av når toget åpnes fra et stopp det ikke har kommet
     {city: 'NTH', sta: epoch('11:48'), std: epoch('11:49'), ata: epoch('11:49'), atd: epoch('11:50')},
     {city: 'OSL', std: epoch(train.aimed), track: '2'},
     {city: 'LLS', sta: epoch('12:30'), std: epoch('12:31')},
-    {city: 'EID', sta: epoch('13:00')},
+    // En prognose lenger fram (300 mot Hamar hadde prognose bare for Eidsvoll).
+    {city: 'EID', sta: epoch('13:00'), eta: epoch('13:02')},
   ]};
   const {page, errors} = await openBoard(t, {api: {
     '/api/sm': () => [200, 'application/xml', smXml([train])],
