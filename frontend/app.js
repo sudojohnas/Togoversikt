@@ -1,3 +1,4 @@
+import { watchKeepTogether } from './keep-together.js';
 import { blockpostCodes, noRegistrationStretch, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
 const $ = id => document.getElementById(id);
@@ -1737,3 +1738,5 @@ $('source-card').addEventListener('keydown', e => {
 setInterval(checkForUpdates, BOARD_REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdates(); });
 
+// Words that belong together are never split over two lines (see keep-together.js).
+watchKeepTogether(document.body);
