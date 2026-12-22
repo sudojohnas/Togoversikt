@@ -511,7 +511,12 @@ function delayBetween(call,pairs) {
   }
   return null;
 }
-const registeredDelay=call=>delayBetween(call,[['actual_departure_iso','aimed_departure_iso'],['actual_arrival_iso','aimed_arrival_iso'],['actual_iso','planned_iso']]);
+// An arrival is measured against the planned arrival, a departure against
+// the planned departure: 51 came to the platform at Oslo S 17:45, its first
+// station, for a departure at 18:02, and is not 17 min early. The combined
+// time only for a point with no arrival or departure of its own.
+const registeredDelay=call=>delayBetween(call,[['actual_departure_iso','aimed_departure_iso'],['actual_arrival_iso','aimed_arrival_iso'],
+  ...(call.actual_arrival_iso || call.actual_departure_iso ? [] : [['actual_iso','planned_iso']])]);
 const forecastDelay=call=>delayBetween(call,[['expected_arrival_iso','aimed_arrival_iso'],['expected_departure_iso','aimed_departure_iso'],['expected_iso','planned_iso']]);
 // The nearer in time of the two wins; at equal distance, the registration.
 function nearestDelaySource(at,registered,forecast) {
@@ -541,15 +546,18 @@ export function withNearestDelay(journey) {
     if(hasOwnForecast(call) && !noRegistrationStretch(call.code)) return call;
     const source=nearestDelaySource(plannedAt(call),registered,forecastAt(index));
     if(!source) return call;
-    // A train does not leave a station early: an early arrival is on time.
-    // Whole minutes, as the board counts a delay: a full minute past the plan.
-    const delay=Math.max(0,Math.floor(source.delay/60000))*60000;
-    const shift=iso=>{ const at=Date.parse(iso || ''); return Number.isFinite(at)?epochOsloIso(Math.round((at+delay)/1000)):''; };
+    // Whole minutes, as the board counts them: a full minute late or early.
+    // A train can come early, and pass a point early, but does not leave a
+    // station it stops at before its time.
+    const minutesOff=source.delay>=0?Math.floor(source.delay/60000):-Math.floor(-source.delay/60000);
+    const arrivalShift=minutesOff*60000, departureShift=call.passing?arrivalShift:Math.max(0,arrivalShift);
+    const shift=(iso,by)=>{ const at=Date.parse(iso || ''); return Number.isFinite(at)?epochOsloIso(Math.round((at+by)/1000)):''; };
     changed=true;
-    const expected_arrival_iso=shift(call.aimed_arrival_iso), expected_departure_iso=shift(call.aimed_departure_iso);
-    const expected_iso=shift(call.planned_iso || call.aimed_arrival_iso || call.aimed_departure_iso);
+    const expected_arrival_iso=shift(call.aimed_arrival_iso,arrivalShift), expected_departure_iso=shift(call.aimed_departure_iso,departureShift);
+    const expected_iso=call.aimed_arrival_iso ? expected_arrival_iso : shift(call.planned_iso || call.aimed_departure_iso,departureShift);
+    const late=arrivalShift>0 || departureShift>0;
     return {...call,expected_arrival_iso,expected_departure_iso,expected_iso,expected:isoClock(expected_iso),
-      status_raw:delay?'delayed':call.status_raw==='delayed'?'':call.status_raw,estimated:true,
+      status_raw:late?'delayed':call.status_raw==='delayed'?'':call.status_raw,estimated:true,
       delay_source:{kind:source.kind,name:source.name}};
   });
   return changed?{...journey,route:estimated}:journey;
@@ -634,7 +642,7 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
         platform:call.platform,passing:Boolean(call.passing),status:window.overdue && !uncertain && !String(baseStatus).includes('Forsinket')?'Forsinket':baseStatus,
         ...(String(baseStatus).includes('Innstilt') && String(journey.source || '').includes('SIRI')?{siri_cancelled:true}:{}),
         unconfirmed_remaining_minutes:unconfirmedRemaining,
-        ...(call.delay_source && /Forsinket/.test(String(baseStatus))?{delay_source:call.delay_source}:{}),
+        ...(call.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(String(baseStatus))?{delay_source:call.delay_source}:{}),
         current_location:current?.name || null,current_location_code:current?.code || null,source:journey.source,event_type:eventType});
     });
   }
@@ -1701,9 +1709,10 @@ function graphPointCall(journey,item,locationCode,date,locationName) {
     last && {kind:'recorded',name:last.name || last.code,at:callSortTime(last),delay:delayOf(last,'actual')},
     next && {kind:'forecast',name:next.name || next.code,at:callSortTime(next),delay:delayOf(next,'expected')});
   const delay=source?.delay ?? null;
-  const expected=delay && delay>=60000 ? new Date(at+delay) : null;
-  // No forecast for this point: where the delay shown comes from.
-  const delaySource=expected ? {kind:source.kind,name:source.name} : null;
+  // Late or early by a full minute: a block post is passed, so early counts.
+  const expected=delay!=null && Math.abs(delay)>=60000 ? new Date(at+delay) : null;
+  // No forecast for this point: where the time shown comes from.
+  const delaySource=source ? {kind:source.kind,name:source.name} : null;
   const expectedIso=expected ? epochOsloIso(Math.round(expected.getTime()/1000)) : '';
   return {code:locationCode,name:locationName || locationCode,planned_iso:aimed,expected_iso:expectedIso,actual_iso:'',
     aimed_arrival_iso:aimed,aimed_departure_iso:aimed,expected_arrival_iso:expectedIso,expected_departure_iso:expectedIso,
@@ -1729,7 +1738,7 @@ async function liveGraphItems(items,locationCode,locationName,date,eventType) {
     return {...liveItem,origin:liveItem.origin || item.origin,destination:liveItem.destination || item.destination,
       category:liveItem.category || item.category,operator:liveItem.operator || item.operator,line:liveItem.line || item.line,
       passing:true,graph_live:true,graph_route:item.graph_route,graph_url:item.graph_url,
-      ...(call?.delay_source?{delay_source:call.delay_source}:{}),
+      ...(call?.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(String(liveItem.status || ''))?{delay_source:call.delay_source}:{}),
       ...(item.graph_whole_route?{graph_whole_route:item.graph_whole_route}:{}),event_type:item.event_type};
   });
   // Names, operator and the ends of the journey from SIRI ET, as on a station board.
@@ -1983,7 +1992,7 @@ export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
     uncertainPointStatus(journey,selected)?.status || journeyCallStatus(journey,selected)) : '–';
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
     origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
-    ...(selected?.delay_source && /Forsinket/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
+    ...(selected?.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
     current_location:current?.name || 'Ikke registrert ennå',route,source:journey.source,source_time:sourceTime};
 }
 
@@ -2260,7 +2269,7 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
       const call=detail.status==='–' ? graphPointCall(live.journey,item,locationCode,date,locationName) : null;
       if(call) {
         detail.status=journeyCallStatus({...live.journey,route:[...live.journey.route,call].sort((a,b)=>callSortTime(a)-callSortTime(b))},call);
-        if(call.delay_source && /Forsinket/.test(detail.status)) detail.delay_source=call.delay_source;
+        if(call.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(String(detail.status || ""))) detail.delay_source=call.delay_source;
       }
       return detail;
     }

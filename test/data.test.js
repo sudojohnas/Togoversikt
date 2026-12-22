@@ -2114,3 +2114,27 @@ test('a block post the train has gone by without a registration after it is «Tr
   // A station with real-time data of its own is not guessed at.
   assert.equal(uncertainPointStatus(journey,journey.route[2],'arrival',Date.parse(at('17:40'))),null);
 });
+
+test('a train early at the nearest point is early at the stop too, but does not leave a station before its time', () => {
+  // Trondheim S forecast 3 min early; Støren goes by it (the nearest).
+  const journey=journey2385();
+  journey.route=journey.route.map(call=>call.code==='TND'?{...call,expected_arrival_iso:'2026-12-22T18:07:00+01:00',expected_iso:'2026-12-22T18:07:00+01:00'}:call);
+  const stop=withNearestDelay(journey).route.find(call=>call.code==='STØ');
+  assert.equal(stop.expected_arrival_iso,'2026-12-22T17:20:00+01:00','arrives 3 min early');
+  assert.equal(stop.expected_departure_iso,'2026-12-22T17:27:00+01:00','leaves on time');
+  assert.deepEqual(stop.delay_source,{kind:'forecast',name:'Trondheim S'});
+  // A point the train passes without stopping: early both ways.
+  journey.route=journey.route.map(call=>call.code==='STØ'?{...call,passing:true}:call);
+  const passed=withNearestDelay(journey).route.find(call=>call.code==='STØ');
+  assert.equal(passed.expected_departure_iso,'2026-12-22T17:24:00+01:00');
+});
+
+test('a train at the platform of its first station is not early: only its departure counts', () => {
+  const at=clock=>`2026-12-22T${clock}:00+01:00`;
+  // 51 came to the platform at Oslo S 17:45 for its departure at 18:02.
+  const journey={journey_id:'51:2026-12-22',train_no:'51',route:[
+    {code:'OSL',name:'Oslo S',aimed_departure_iso:at('18:02'),planned_iso:at('18:02'),actual_arrival_iso:at('17:45'),actual_iso:at('17:45')},
+    {code:'KRK',name:'Kråkvål',aimed_arrival_iso:at('18:39'),aimed_departure_iso:at('18:39'),planned_iso:at('18:39'),passing:true,graph_point:true},
+  ]};
+  assert.equal(withNearestDelay(journey),journey,'nothing to go by yet');
+});

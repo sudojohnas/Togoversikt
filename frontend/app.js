@@ -292,7 +292,7 @@ function renderGraphLiveNotice(items) {
   const stretch = noRegistrationStretch($('station-search').dataset.code);
   if (stretch) {
     notice.hidden = false;
-    notice.textContent = `Bane NOR registrerer bare unntaksvis tog på strekningen ${stretch.from}–${stretch.to}, så vi kan som regel ikke vise eksakte tidspunkt her. Der toget ikke er registrert, er tid og status beregnet ut fra forsinkelsen ved nærmeste punkt med prognose eller sanntidsdata, og trenger ikke stemme for akkurat dette stoppet. ${stretch.resumes}`;
+    notice.textContent = `Bane NOR registrerer sjelden tog mellom ${stretch.from} og ${stretch.to}. Når toget ikke er registrert her, beregner vi tid og status ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose, så det kan avvike for akkurat dette stoppet. ${stretch.resumes}`;
     return;
   }
   const blockpost = $('station-search').dataset.kind === 'Blokkpost';
@@ -301,7 +301,7 @@ function renderGraphLiveNotice(items) {
   if (notice.hidden) return;
   const place = blockpost ? 'denne blokkposten' : 'dette punktet';
   notice.textContent = `Bane NOR har ikke sanntidsdata for ${place}. ` + (live
-    ? `Status og tid for tog som kjører, er beregnet ut fra forsinkelsen ved nærmeste punkt med prognose eller sanntidsdata, og trenger ikke stemme for akkurat ${place}.`
+    ? `Status og tid for tog som kjører, er beregnet ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose, så det kan avvike for akkurat ${place}.`
     : 'Tidene er hentet fra rutegrafen og kan avvike fra faktisk trafikk.');
 }
 
@@ -573,7 +573,7 @@ function overdueDisplay(x) {
 // forsinkelsen er hentet fra.
 function delaySourceSentence(source) {
   if (!source?.name) return '';
-  return `Ingen prognose her. Beregnet ut fra nærmeste punkt med prognose eller sanntidsdata: ${source.kind === 'forecast' ? `prognosen for ${source.name}` : `registrert på ${source.name}`}.`;
+  return `Ingen prognose her. Beregnet ut fra nærmeste punkt med sanntidsdata eller prognose: ${source.kind === 'forecast' ? `prognosen for ${source.name}` : `registrert på ${source.name}`}.`;
 }
 
 function unconfirmedNote(x) {
@@ -1246,7 +1246,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       const end = stretch.ends.find(item => route.slice(last + 1).some(stop => stop.code === item.code));
       return end ? `Toget får sanntidsdata igjen fra ${end.name}.` : stretch.resumes;
     };
-    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer bare unntaksvis tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Der toget ikke er registrert, er tidene beregnet ut fra forsinkelsen ved nærmeste punkt med prognose eller sanntidsdata. ${esc(resumesFor(stretch))}</p>`).join('');
+    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer sjelden tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Der toget ikke er registrert, er tidene beregnet ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose. ${esc(resumesFor(stretch))}</p>`).join('');
     const routeView = (x.route || []).length ? stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];
     try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}

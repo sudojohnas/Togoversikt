@@ -1426,12 +1426,12 @@ test('rutegraftog som kjører i Togkart: en gul boks og togvisningen sier at sta
   assert.match(text, /\+4 min/);
   assert.doesNotMatch(text, /Rutegraf|Ingen prognose/);
   // Én gul boks over tavla sier at statusen er hentet fra et annet stopp.
-  assert.match(await page.locator('#graph-live-notice').innerText(), /Status og tid for tog som kjører, er beregnet ut fra forsinkelsen ved nærmeste punkt med prognose eller sanntidsdata, og trenger ikke stemme for akkurat dette punktet\./);
+  assert.match(await page.locator('#graph-live-notice').innerText(), /Status og tid for tog som kjører, er beregnet ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose, så det kan avvike for akkurat dette punktet\./);
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
   const status = (await page.locator('.detail-grid > div', {hasText: 'Status'}).innerText()).replace(/\s+/g, ' ');
   assert.match(status, /Forsinket \+4 min/);
-  assert.match(status, /Ingen prognose her\. Beregnet ut fra nærmeste punkt med prognose eller sanntidsdata: registrert på Lillestrøm\./);
+  assert.match(status, /Ingen prognose her\. Beregnet ut fra nærmeste punkt med sanntidsdata eller prognose: registrert på Lillestrøm\./);
   // Punktet toget er åpnet fra, har bare planen: «Planlagt» og grå tid, som de andre uten sanntidsdata.
   const selected = page.locator('#detail-content .rt-row.selected');
   assert.match(await selected.getAttribute('class'), /\bno-live\b/);
@@ -1468,7 +1468,7 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   }});
   const notice = page.locator('#graph-live-notice');
   await notice.waitFor();
-  assert.match(await notice.innerText(), /Bane NOR registrerer bare unntaksvis tog på strekningen Røros–Støren, så vi kan som regel ikke vise eksakte tidspunkt her\. Der toget ikke er registrert, er tid og status beregnet ut fra forsinkelsen ved nærmeste punkt med prognose eller sanntidsdata, og trenger ikke stemme for akkurat dette stoppet/);
+  assert.match(await notice.innerText(), /Bane NOR registrerer sjelden tog mellom Røros og Støren\. Når toget ikke er registrert her, beregner vi tid og status ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose, så det kan avvike for akkurat dette stoppet\./);
   assert.match(await notice.innerText(), /Sanntidsdata er tilgjengelig igjen fra Støren mot Trondheim og fra Røros mot Hamar\./);
   await page.fill('#from', '11:00');
   await page.locator('#from').dispatchEvent('change');
@@ -1481,7 +1481,7 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
   // Toget går mot Trondheim: bare Støren, der sanntiden kommer tilbake.
-  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR registrerer bare unntaksvis tog mellom Røros og Støren. Der toget ikke er registrert, er tidene beregnet ut fra forsinkelsen ved nærmeste punkt med prognose eller sanntidsdata. Toget får sanntidsdata igjen fra Støren.');
+  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR registrerer sjelden tog mellom Røros og Støren. Der toget ikke er registrert, er tidene beregnet ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose. Toget får sanntidsdata igjen fra Støren.');
   // Glåmos: no registration of its own; the nearest point with real-time data is Røros (on time).
   const glamos = page.locator('#detail-content .rt-row', {hasText: 'Glåmos'});
   assert.match((await glamos.innerText()).replace(/\s+/g, ' '), /11:39/);
