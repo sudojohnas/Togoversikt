@@ -1,0 +1,198 @@
+// Live data held ready. One Durable Object fetches Bane NOR's whole SIRI ET
+// (about 15 MB) and Togkart every 25 seconds while the site is in use, and
+// answers each board from memory. Before, every board that was not in the
+// cache of its Cloudflare location waited one to three seconds for Bane NOR,
+// and the Worker went through the whole ET file for every station.
+//
+// The answers are the same as before: a station's ET is the whole file cut
+// down to the journeys that call there, then filtered as before.
+import { filterEstimatedTimetableByTrains, filterEstimatedTimetableXml } from './pt-filter.js';
+
+export const LIVE_ET_URL='https://siri.banenor.no/jbv/et/EstimatedTimetable.xml';
+export const LIVE_TOGKART_URL='https://togkartapi.banenor.cloudgis.no/api/fares/getongoing';
+export const LIVE_HOST='live.internal';
+// How old an answer may be before it is fetched again in the background, as
+// the caches allowed before (ET 30 s, Togkart 20 s).
+export const LIVE_FRESH_MS={et:30000,togkart:20000};
+// Older than this (the site has not been used for a while), a request waits
+// for Bane NOR instead of being answered at once.
+const WAIT_AFTER_MS=60000;
+// When Bane NOR fails, the last answer is used for this long.
+const MAX_STALE_MS=15*60000;
+// Kept fresh this long after the last request, then left to sleep.
+const ACTIVE_MS=10*60000;
+const ALARM_MS=25000;
+const TIMEOUT_MS={et:45000,togkart:15000};
+const TRANSIENT=new Set([429,500,502,503,504]);
+
+// Each byte is one character, so places in the text are places in the bytes.
+const BYTES_AS_TEXT=new TextDecoder('latin1');
+const UTF8=new TextEncoder();
+const asBytesText=value=>BYTES_AS_TEXT.decode(UTF8.encode(String(value)));
+const OPEN='<EstimatedVehicleJourney>', CLOSE='</EstimatedVehicleJourney>';
+
+function between(text, open, close, from, to) {
+  const start=text.indexOf(open,from);
+  if(start<0 || start>=to) return null;
+  const end=text.indexOf(close,start+open.length);
+  return end<0 || end>to ? null : text.slice(start+open.length,end);
+}
+
+// Where each journey is in the file, and which journeys call at a place or
+// carry a train number. The lookups match the filters in pt-filter.js.
+export function indexEstimatedTimetable(bytes) {
+  const text=BYTES_AS_TEXT.decode(bytes);
+  const journeys=[], byStop=new Map(), byTrain=new Map();
+  const add=(map,key,index)=>{
+    if(!key) return;
+    const list=map.get(key);
+    if(!list) map.set(key,[index]);
+    else if(list.at(-1)!==index) list.push(index);
+  };
+  let at=0;
+  for(;;) {
+    const start=text.indexOf(OPEN,at);
+    if(start<0) break;
+    const close=text.indexOf(CLOSE,start+OPEN.length);
+    if(close<0) break;
+    const end=close+CLOSE.length, index=journeys.length;
+    journeys.push([start,end]);
+    for(let p=text.indexOf('<StopPointRef>',start);p>=0 && p<end;p=text.indexOf('<StopPointRef>',p+1)) {
+      const valueEnd=text.indexOf('</StopPointRef>',p);
+      if(valueEnd<0 || valueEnd>end) break;
+      add(byStop,text.slice(p+14,valueEnd),index);
+    }
+    const vehicle=between(text,'<VehicleRef>','</VehicleRef>',start,end);
+    const dated=between(text,'<DatedVehicleJourneyRef>','</DatedVehicleJourneyRef>',start,end);
+    add(byTrain,vehicle?.trim(),index);
+    add(byTrain,dated?.split(':')[0].trim(),index);
+    at=end;
+  }
+  return {bytes,journeys,byStop,byTrain};
+}
+
+// The file with only the given journeys; everything around them is kept.
+export function estimatedTimetableSubset(index, selected) {
+  const keep=new Set(selected), parts=[];
+  let previous=0, length=0;
+  const take=(from,to)=>{ if(to>from) { parts.push(index.bytes.subarray(from,to)); length+=to-from; } };
+  index.journeys.forEach(([start,end],i)=>{
+    take(previous,start);
+    if(keep.has(i)) take(start,end);
+    previous=end;
+  });
+  take(previous,index.bytes.length);
+  const out=new Uint8Array(length);
+  let at=0;
+  for(const part of parts) { out.set(part,at); at+=part.length; }
+  return new TextDecoder().decode(out);
+}
+
+export function estimatedTimetableFor(index, {locationCode='', trainNumbers=[]}={}) {
+  if(trainNumbers.length) {
+    const ids=trainNumbers.flatMap(number=>index.byTrain.get(String(number)) || []);
+    return filterEstimatedTimetableByTrains(estimatedTimetableSubset(index,ids),trainNumbers);
+  }
+  if(locationCode) {
+    const ids=index.byStop.get(asBytesText(locationCode)) || [];
+    return filterEstimatedTimetableXml(estimatedTimetableSubset(index,ids),locationCode);
+  }
+  return new TextDecoder().decode(index.bytes);
+}
+
+// The trains at a place, or one train wherever it runs.
+export function filterTogkartPayload(payload, locationCode='', trainNo='') {
+  return {...payload,Fares:(payload?.Fares || []).filter(fare=>locationCode ?
+    fare?.origin===locationCode || fare?.destination===locationCode || (fare?.stops || []).some(stop=>stop?.city===locationCode) :
+    String(fare?.train_no ?? '')===String(trainNo))};
+}
+
+export class LiveFeeds {
+  constructor(state, env, options={}) {
+    this.state=state;
+    this.env=env;
+    this.fetcher=options.fetcher || ((url,init)=>fetch(url,init));
+    this.now=options.now || (()=>Date.now());
+    this.data={};
+    this.loading={};
+    this.lastUsed=0;
+    this.alarmAt=0;
+  }
+
+  async fetch(request) {
+    const url=new URL(request.url);
+    this.lastUsed=this.now();
+    await this.keepAwake();
+    try {
+      if(url.pathname==='/et') {
+        const feed=await this.feed('et');
+        const trainNumbers=(url.searchParams.get('TrainNumbers') || '').split(',').filter(Boolean);
+        const body=estimatedTimetableFor(feed.index,{locationCode:url.searchParams.get('StopPointRef') || '',trainNumbers});
+        return this.answer(body,'application/xml; charset=utf-8',feed);
+      }
+      if(url.pathname==='/togkart') {
+        const feed=await this.feed('togkart');
+        const body=JSON.stringify(filterTogkartPayload(feed.payload,url.searchParams.get('location') || '',url.searchParams.get('train') || ''));
+        return this.answer(body,'application/json; charset=utf-8',feed);
+      }
+      return new Response('Not found',{status:404});
+    } catch(error) {
+      return Response.json({detail:error instanceof Error?error.message:String(error)},{status:502});
+    }
+  }
+
+  answer(body, type, feed) {
+    return new Response(body,{headers:{'Content-Type':type,
+      'X-Togoversikt-Fetched':new Date(feed.fetchedAt).toISOString(),
+      'X-Togoversikt-Age':String(Math.max(0,Math.round((this.now()-feed.fetchedAt)/1000)))}});
+  }
+
+  // What we have, fetched again first if it is too old to show.
+  async feed(kind) {
+    const current=this.data[kind], age=current ? this.now()-current.fetchedAt : Infinity;
+    if(age>WAIT_AFTER_MS) {
+      try { await this.refresh(kind); }
+      catch(error) { if(!current || age>MAX_STALE_MS) throw error; }
+    } else if(age>LIVE_FRESH_MS[kind]) {
+      const background=this.refresh(kind).catch(()=>{});
+      this.state?.waitUntil?.(background);
+    }
+    return this.data[kind];
+  }
+
+  refresh(kind) {
+    if(this.loading[kind]) return this.loading[kind];
+    const promise=(async()=>{
+      const url=kind==='et' ? LIVE_ET_URL : LIVE_TOGKART_URL;
+      let response;
+      for(let attempt=0;attempt<2;attempt++) {
+        response=await this.fetcher(url,{headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(TIMEOUT_MS[kind])});
+        if(!TRANSIENT.has(response.status) || attempt===1) break;
+        await response.body?.cancel();
+      }
+      if(!response.ok) throw new Error(`${kind==='et'?'SIRI ET':'Togkart'} svarte ${response.status}`);
+      const fetchedAt=this.now();
+      if(kind==='et') this.data.et={fetchedAt,index:indexEstimatedTimetable(new Uint8Array(await response.arrayBuffer()))};
+      else this.data.togkart={fetchedAt,payload:await response.json()};
+      return this.data[kind];
+    })();
+    this.loading[kind]=promise;
+    promise.finally(()=>{ if(this.loading[kind]===promise) delete this.loading[kind]; }).catch(()=>{});
+    return promise;
+  }
+
+  async keepAwake() {
+    if(this.alarmAt>this.now() || !this.state?.storage?.setAlarm) return;
+    this.alarmAt=this.now()+ALARM_MS;
+    await this.state.storage.setAlarm(this.alarmAt);
+  }
+
+  // While the site is in use, both feeds are fetched again before anyone
+  // has to wait for them.
+  async alarm() {
+    this.alarmAt=0;
+    if(this.now()-this.lastUsed>ACTIVE_MS) return;
+    await Promise.allSettled([this.refresh('et'),this.refresh('togkart')]);
+    await this.keepAwake();
+  }
+}

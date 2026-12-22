@@ -29,6 +29,16 @@
   "kv_namespaces": [
     { "binding": "ROUTE_GRAPHS" }
   ],
+  // Bane NOR's whole SIRI ET and Togkart, held ready in memory and fetched
+  // again every 25 seconds while the site is in use (src/live-feeds.js).
+  "durable_objects": {
+    "bindings": [
+      { "name": "LIVE", "class_name": "LiveFeeds" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LiveFeeds"] }
+  ],
   // The Worker calls itself to parse graph parts in parallel (see GRAPH_PARSER_HOST).
   "services": [
     { "binding": "GRAPH_PARSER", "service": "togoversikt" }
@@ -57,6 +67,12 @@
         "binding": "ROUTE_GRAPHS",
         "id": "0c179a3e0d614d5394c3ea2dbb47d340"
       }
-    ]
+    ],
+    // Each preview gets its own Durable Object namespace.
+    "durable_objects": {
+      "bindings": [
+        { "name": "LIVE", "class_name": "LiveFeeds" }
+      ]
+    }
   }
 }

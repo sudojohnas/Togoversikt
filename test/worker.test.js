@@ -1018,3 +1018,54 @@ test('the train search finds a graph-only train by its number alone, as one whol
   assert.deepEqual((await (await find('789')).json()).trains,[]);
   for(const bad of ['','abc','1234567']) assert.equal((await find(bad)).status,400);
 });
+
+test('ET and Togkart come from the live feeds when they answer, from Bane NOR when they do not', async () => {
+  const originalFetch=globalThis.fetch;
+  const upstream=[], asked=[];
+  globalThis.fetch=async url=>{
+    upstream.push(String(url));
+    return String(url).includes('getongoing') ? Response.json({Fares:[{train_no:7,origin:'OSL',destination:'DRM',stops:[]}]})
+      : new Response('<Siri><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><VehicleRef>7</VehicleRef><StopPointRef>OSL</StopPointRef></EstimatedVehicleJourney></EstimatedJourneyVersionFrame></Siri>');
+  };
+  let liveDown=false;
+  const env={LIVE:{
+    idFromName:name=>`id:${name}`,
+    get:(id,options)=>({fetch:async url=>{
+      asked.push({id,hint:options?.locationHint,url:String(url)});
+      if(liveDown) return Response.json({detail:'nede'},{status:502});
+      return String(url).includes('/togkart') ? new Response('{"Fares":["live"]}',{headers:{'Content-Type':'application/json; charset=utf-8','X-Togoversikt-Age':'12'}})
+        : new Response('<Siri>live</Siri>',{headers:{'Content-Type':'application/xml; charset=utf-8','X-Togoversikt-Age':'3'}});
+    }}),
+  }};
+  try {
+    const et=await worker.fetch(new Request('https://togoversikt.no/api/et?StopPointRef=osl'),env,{waitUntil(){}});
+    assert.equal(await et.text(),'<Siri>live</Siri>');
+    assert.equal(et.headers.get('X-Togoversikt-Age'),'3');
+    assert.equal(et.headers.get('Cache-Control'),'public, max-age=15');
+    assert.deepEqual(asked[0],{id:'id:bane-nor',hint:'weur',url:'https://live.internal/et?StopPointRef=OSL'});
+    await worker.fetch(new Request('https://togoversikt.no/api/et?TrainNumbers=200,300'),env,{waitUntil(){}});
+    assert.equal(asked[1].url,'https://live.internal/et?TrainNumbers=200%2C300');
+    await worker.fetch(new Request('https://togoversikt.no/api/et'),env,{waitUntil(){}});
+    assert.equal(asked[2].url,'https://live.internal/et?');
+    const togkart=await worker.fetch(new Request('https://togoversikt.no/api/togkart?location=OSL'),env,{});
+    assert.deepEqual(await togkart.json(),{Fares:['live']});
+    assert.equal(asked[3].url,'https://live.internal/togkart?location=OSL');
+    await worker.fetch(new Request('https://togoversikt.no/api/togkart?train=601'),env,{});
+    assert.equal(asked[4].url,'https://live.internal/togkart?train=601');
+    assert.equal(upstream.length,0);
+    // Other ET filters go to Bane NOR as before.
+    await worker.fetch(new Request('https://togoversikt.no/api/et?OperatorRef=VY'),env,{waitUntil(){}});
+    assert.equal(asked.length,5);
+    assert.equal(upstream.length,1);
+    // The live feeds failing: Bane NOR directly, same answer as before.
+    liveDown=true;
+    const fallback=await worker.fetch(new Request('https://togoversikt.no/api/togkart?location=OSL'),env,{});
+    assert.deepEqual((await fallback.json()).Fares.map(fare=>fare.train_no),[7]);
+    const etFallback=await worker.fetch(new Request('https://togoversikt.no/api/et?StopPointRef=OSL'),env,{waitUntil(){}});
+    assert.match(await etFallback.text(),/<VehicleRef>7<\/VehicleRef>/);
+    // Without the binding (tests, previews): Bane NOR directly.
+    assert.equal((await worker.fetch(new Request('https://togoversikt.no/api/togkart?location=OSL'),{},{})).status,200);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});

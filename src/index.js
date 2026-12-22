@@ -4,6 +4,7 @@ import LOCATIONS from '../public/locations.json' with { type: 'json' };
 import { nearestFeatures } from './nearest-locations.js';
 import { ENTUR_ET_DATASETS, ENTUR_ET_URL, applyEnturActuals, combineArchives, enturActuals, mergeSiriSnapshot, siriArchiveKey, siriEtFares } from './siri-archive.js';
 import { filterEstimatedTimetableByTrains, filterEstimatedTimetableXml, filterProductionTimetableXml } from './pt-filter.js';
+import { LIVE_HOST, LiveFeeds, filterTogkartPayload } from './live-feeds.js';
 import { PT_SNAPSHOT_MAX_AGE_MS, addDays as addPtDays, ptSnapshotDateForWindow, ptSnapshotFetchedAt, readPtSnapshot, storePtSnapshot } from './pt-snapshot.js';
 
 const SIRI = 'https://siri.banenor.no/jbv';
@@ -269,7 +270,29 @@ function fetchProductionTimetable(start, end) {
   return fetchUpstream(upstream.toString(),{headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(45000)});
 }
 
-async function proxyEstimatedTimetable(request, ctx) {
+// Bane NOR's whole ET and Togkart, held ready by the LiveFeeds Durable
+// Object. Null when it is missing or fails: the caller then asks Bane NOR
+// itself, as before.
+async function fromLiveFeeds(env, path) {
+  if(!env?.LIVE) return null;
+  try {
+    const stub=env.LIVE.get(env.LIVE.idFromName('bane-nor'),{locationHint:'weur'});
+    const response=await stub.fetch(`https://${LIVE_HOST}${path}`);
+    if(response.ok) return response;
+    await response.body?.cancel();
+    console.warn(JSON.stringify({event:'live_feeds_failed',path,status:response.status}));
+  } catch(error) {
+    console.warn(JSON.stringify({event:'live_feeds_failed',path,error:errorMessage(error)}));
+  }
+  return null;
+}
+function liveHeaders(response, cacheControl, source) {
+  const headers=new Headers({'Content-Type':response.headers.get('Content-Type'),'Cache-Control':cacheControl,'X-Togoversikt-Upstream':source});
+  for(const name of ['X-Togoversikt-Fetched','X-Togoversikt-Age']) if(response.headers.get(name)) headers.set(name,response.headers.get(name));
+  return headers;
+}
+
+async function proxyEstimatedTimetable(request, ctx, env) {
   const incoming=new URL(request.url), locationCode=String(incoming.searchParams.get('StopPointRef') || '').toUpperCase();
   if(locationCode && !validLocationCode(locationCode)) return Response.json({detail:'Ugyldig stedskode'},{status:400});
   const rawTrainNumbers=(incoming.searchParams.get('TrainNumbers') || '').split(',').map(value=>value.trim()).filter(Boolean);
@@ -280,6 +303,19 @@ async function proxyEstimatedTimetable(request, ctx) {
   const cache=typeof caches!=='undefined' ? caches.default : null;
   const cached=cache ? await cache.match(request) : null;
   if(cached) return cached;
+  // The whole file, a station or some trains: from the data held ready.
+  const plain=[...incoming.searchParams.keys()].every(key=>key==='StopPointRef' || key==='TrainNumbers');
+  const live=plain ? await fromLiveFeeds(env,`/et?${new URLSearchParams({
+    ...(locationCode?{StopPointRef:locationCode}:{}),...(trainNumbers.length?{TrainNumbers:trainNumbers.join(',')}:{})})}`) : null;
+  if(live) {
+    const result=new Response(live.body,{status:200,headers:liveHeaders(live,'public, max-age=15','Bane NOR SIRI ET')});
+    if(cache) {
+      const stored=cache.put(request,result.clone());
+      if(ctx?.waitUntil) ctx.waitUntil(stored); else await stored;
+      await rememberForFallback(request,ctx,result);
+    }
+    return result;
+  }
   const upstream=new URL(`${SIRI}/et/EstimatedTimetable.xml`);
   copyParams(incoming.searchParams,upstream.searchParams,[
     'PreviewInterval','OperatorRef','ServiceFeatureRef',
@@ -303,12 +339,14 @@ async function proxyEstimatedTimetable(request, ctx) {
 }
 
 
-async function proxyTogkart(request) {
+async function proxyTogkart(request, env) {
   const incoming=new URL(request.url);
   const locationCode=String(incoming.searchParams.get('location') || '').toUpperCase();
   // A train looked up by its number: only that train, wherever it runs.
   const trainNo=String(incoming.searchParams.get('train') || '');
   if(!validLocationCode(locationCode) && !/^\d{1,6}$/.test(trainNo)) return Response.json({detail:'Mangler gyldig stedskode'},{status:400});
+  const live=await fromLiveFeeds(env,`/togkart?${new URLSearchParams(validLocationCode(locationCode)?{location:locationCode}:{train:trainNo})}`);
+  if(live) return new Response(live.body,{status:200,headers:liveHeaders(live,'public, max-age=15','Bane NOR Togkart')});
   const upstream = new URL(TOGKART);
   const bucket = Math.floor(Date.now() / 30000) * 30 + 60;
   upstream.searchParams.set('timestamp', String(bucket));
@@ -319,10 +357,7 @@ async function proxyTogkart(request) {
   if(!response.ok) {
     return new Response(response.body,{status:response.status,headers:upstreamHeaders(response,'public, max-age=20','Bane NOR Togkart','application/json; charset=utf-8')});
   }
-  const payload=await response.json();
-  payload.Fares=(payload?.Fares || []).filter(fare=>validLocationCode(locationCode) ?
-    fare?.origin===locationCode || fare?.destination===locationCode || (fare?.stops || []).some(stop=>stop?.city===locationCode) :
-    String(fare?.train_no ?? '')===trainNo);
+  const payload=filterTogkartPayload(await response.json(),validLocationCode(locationCode)?locationCode:'',trainNo);
   return Response.json(payload,{headers:{'Cache-Control':'public, max-age=20','X-Togoversikt-Upstream':'Bane NOR Togkart'}});
 }
 
@@ -771,7 +806,7 @@ async function eachWithLimit(items, limit, work) {
 // parts in parallel: each call is its own invocation with its own CPU budget
 // and memory, so a large sheet does not have to share them with the others.
 // Requests from the internet can never carry this host name.
-export const GRAPH_PARSER_HOST='graph-parser.internal';
+const GRAPH_PARSER_HOST='graph-parser.internal';
 
 async function parseGraphPartElsewhere(parser, date, task) {
   const url=new URL(`https://${GRAPH_PARSER_HOST}/parse`);
@@ -1189,6 +1224,8 @@ async function proxyNearest(request) {
   });
 }
 
+export { LiveFeeds };
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -1208,9 +1245,9 @@ export default {
             'MonitoringRef', 'StartTime', 'PreviewInterval', 'MaximumStopVisits',
             'OperatorRef', 'DestinationRef',
           ], 30);
-      } else if (url.pathname === '/api/et') response=await withStaleFallback(request,ctx,()=>proxyEstimatedTimetable(request,ctx));
+      } else if (url.pathname === '/api/et') response=await withStaleFallback(request,ctx,()=>proxyEstimatedTimetable(request,ctx,env));
       else if (url.pathname === '/api/pt') response=await proxyProductionTimetable(request,ctx,env.ROUTE_GRAPHS);
-      else if (url.pathname === '/api/togkart') response=await proxyTogkart(request);
+      else if (url.pathname === '/api/togkart') response=await proxyTogkart(request,env);
       else if (url.pathname === '/api/togkart-archive') response=await togkartArchive(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/archive-days') response=await archiveDays(env.ROUTE_GRAPHS,ctx);
       else if (url.pathname === '/api/daily-graphs') response=await dailyGraphMatches(request,ctx,env.ROUTE_GRAPHS);
