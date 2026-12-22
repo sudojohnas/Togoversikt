@@ -46,7 +46,16 @@ async function startServer(api = {}) {
 const CSP = readFileSync(path.join(root, '_headers'), 'utf8').match(/Content-Security-Policy:\s*(.+)/)[1].trim();
 
 let browser;
-test.before(async () => { browser = await chromium.launch(); });
+test.before(async () => {
+  browser = await chromium.launch();
+  // Cloudflare Web Analytics is not fetched in the tests: an empty script stands in.
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async options => {
+    const context = await newContext(options);
+    await context.route(/cloudflareinsights\.com/, route => route.fulfill({status: 200, contentType: 'application/javascript', body: ''}));
+    return context;
+  };
+});
 test.after(async () => { await browser?.close(); });
 
 async function openBoard(t, {api, viewport = {width: 390, height: 844}} = {}) {
@@ -64,6 +73,14 @@ async function openBoard(t, {api, viewport = {width: 390, height: 844}} = {}) {
   t.after(async () => { await context.close(); server.close(); });
   return {page, errors};
 }
+
+test('Cloudflare Web Analytics lastes uten brudd på CSP', async t => {
+  const {page, errors} = await openBoard(t);
+  assert.equal(await page.locator('script[src="https://static.cloudflareinsights.com/beacon.min.js"]').count(), 1);
+  assert.match(CSP, /script-src 'self' https:\/\/static\.cloudflareinsights\.com;/);
+  assert.match(CSP, /connect-src 'self' https:\/\/cloudflareinsights\.com;/);
+  assert.deepEqual(errors, []);
+});
 
 test('viser togkort med riktig status på mobil', async t => {
   const {page, errors} = await openBoard(t);
