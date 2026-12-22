@@ -318,7 +318,9 @@ test('et tog som passerer står én gang på mobil, og får hake i Passering-kol
   // Bare ankomster på mobil: 5816, som venter her, står som en ankomst.
   await page.setViewportSize({width: 390, height: 844});
   await page.click('#show-arrivals');
-  await page.waitForFunction(() => [...document.querySelectorAll('#rows .train-row')].some(row => row.textContent.includes('5816')));
+  // 5816 står også på tavla før byttet: vent til den er tegnet som ankomst.
+  await page.waitForFunction(() => [...document.querySelectorAll('#rows .train-row')].some(row => row.textContent.includes('5816') && !row.querySelector('.mc-time small')),
+    null, {timeout: 5000}).catch(() => {});
   // Som andre ankomster, uten «Passerer» under tiden.
   assert.equal(await card('5816').locator('.mc-time small').count(), 0);
   assert.equal((await card('5816').locator('.mc-time').innerText()).trim(), '12:30');
@@ -1195,10 +1197,19 @@ test('viser store lister i porsjoner, og Neste døgn til slutt', async t => {
   assert.equal(await page.locator('#rows .train-row').count(), 200);
   assert.ok(await page.locator('#show-more').isHidden());
   assert.ok(await page.locator('#next-day').isVisible());
+  assert.match(await page.locator('#prev-day-btn').innerText(), /Forrige døgn\s+Søndag 14\. juni/);
+  assert.match(await page.locator('#next-day-btn').innerText(), /Neste døgn\s+Tirsdag 16\. juni/);
   await page.click('#next-day-btn');
   await page.waitForSelector('#table-panel:not([hidden])');
   assert.equal(await page.locator('#date').inputValue(), '2026-06-16');
   assert.equal(await page.locator('#from').inputValue(), '00:00');
+  // Og tilbake: forrige døgn fra 16. juni er 15. juni.
+  await page.waitForSelector('#prev-day-btn:visible');
+  await page.click('#prev-day-btn');
+  await page.waitForSelector('#table-panel:not([hidden])');
+  assert.equal(await page.locator('#date').inputValue(), '2026-06-15');
+  assert.equal(await page.locator('#from').inputValue(), '00:00');
+  assert.equal(await page.locator('#to').inputValue(), '23:59');
 });
 
 

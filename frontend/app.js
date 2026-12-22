@@ -1391,33 +1391,39 @@ function formatDateButton(value) {
   const dayName = dayNames[new Date(y,m-1,d).getDay()];
   return `${dayName} ${d}. ${monthNames[m-1]} ${y}`;
 }
-// «Neste døgn»: samme sted, neste dato, hele døgnet (00:00–23:59).
+// «Forrige døgn» og «Neste døgn»: samme sted, dagen før eller etter, hele
+// døgnet (00:00–23:59). Forrige døgn bare så langt arkivet går.
 const nextDayLabelFmt = new Intl.DateTimeFormat('nb-NO',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'});
-function nextDateString(value) {
+function nextDateString(value, days = 1) {
   const [y,m,d] = String(value).split('-').map(Number);
-  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  const next = new Date(Date.UTC(y, m - 1, d + days));
   return next.toISOString().slice(0,10);
 }
+const dayLabel = value => { const [y,m,d] = value.split('-').map(Number); return nextDayLabelFmt.format(new Date(Date.UTC(y, m - 1, d))); };
 function updateNextDayButton() {
   const date = $('date').value;
   if (!date || !$('station-search').dataset.code) { $('next-day').hidden = true; return; }
-  const [y,m,d] = nextDateString(date).split('-').map(Number);
-  $('next-day-label').textContent = nextDayLabelFmt.format(new Date(Date.UTC(y, m - 1, d)));
+  const previous = nextDateString(date, -1);
+  $('prev-day-btn').hidden = previous < oldestArchiveDate(localDate(new Date()));
+  $('prev-day-label').textContent = dayLabel(previous);
+  $('next-day-label').textContent = dayLabel(nextDateString(date));
   $('next-day').hidden = false;
 }
 $('show-more-btn').addEventListener('click', () => {
   visibleRowCount += ROW_PAGE_SIZE;
   renderTrainRows();
 });
-$('next-day-btn').addEventListener('click', () => {
-  $('date').value = nextDateString($('date').value);
+function showDay(days) {
+  $('date').value = nextDateString($('date').value, days);
   $('from').value = '00:00';
   $('to').value = '23:59';
   autoFromNow = false;
   syncPickerButtons();
   $('results').scrollIntoView({behavior:'smooth', block:'start'});
   loadTrains();
-});
+}
+$('next-day-btn').addEventListener('click', () => showDay(1));
+$('prev-day-btn').addEventListener('click', () => showDay(-1));
 
 function syncPickerButtons() {
   // Kort variant brukes når telefonen ligger og det er trangt om plassen.
