@@ -5593,9 +5593,18 @@ body {
 .graph-route .rt-t {
   font-weight: 600;
 }
-.graph-route .rt-row.graph-point .rt-t {
-  color: var(--rt-mute);
-  font-weight: 500;
+/* Every point of a graph train is alike: the same dot, the same text. */
+.graph-route .rt-row .rt-line i {
+  left: 1px;
+  top: calc(50% - 5.5px);
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--rt-dot);
+  background: var(--rt-bg);
+}
+.graph-route-foot {
+  margin: 10px 0 0;
+  font-size: 12.5px;
 }
 .graph-route .rt-row.selected .rt-c:last-child {
   border-radius: 0 8px 8px 0;

@@ -155,6 +155,9 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
   assert.doesNotMatch(await page.locator('#detail-content').innerText(), /Sist registrert|Hentet fra rutegraf|Planlagt\s+\d/i);
   assert.deepEqual(await page.locator('#route .rt-h').allInnerTexts(), ['', 'STED', 'PLANLAGT']);
   assert.equal(await page.locator('#route .rt-track').count(), 0);
+  // Alle punkter er like: ingen passeringer, ingen punkter uten sanntidsdata, ingen forklaring om prikker.
+  assert.equal(await page.locator('#route .rt-row.passing, #route .rt-row.no-live, #route .rt-row.done').count(), 0);
+  assert.equal(await page.locator('#route-legend').count(), 0);
   assert.match(await page.locator('#detail-content').innerText(), /Lerkendal/);
   // Et rutegraftog har ingen bryter, og alle punktene vises.
   assert.equal(await page.locator('#planned-switch').count(), 0);

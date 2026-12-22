@@ -946,31 +946,23 @@ const durationText = minutes => minutes == null ? '' : minutes < 60 ? `${minutes
 
 // A train only the route graphs know of: one planned time per point, no
 // real-time data, no tracks, and the graphs do not say where it stops. So the
-// route is one plain list of planned times; block posts are the small points.
-function graphRouteHtml(route, blockposts) {
+// route is one plain list of planned times, every point drawn the same.
+function graphRouteHtml(route) {
   if (!route.length) return '<div id="route" class="route-table graph-route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
   const stretches = cancelledStretches(route);
   const note = stretches.length === 1 && stretches[0].start === 0 && stretches[0].end === route.length - 1
     ? 'Innstilt på hele strekningen ifølge rutegrafen'
     : stretches.map(c => c.from === c.to ? `Innstilt ved ${c.from}` : `Innstilt fra ${c.from} til ${c.to}`).join(' · ');
   const rows = route.map((stop, i) => {
-    const cancelled = stop.status === 'Innstilt', point = blockposts.has(stop.code) || Boolean(stop.graph_passing);
+    const cancelled = stop.status === 'Innstilt';
     const tone = cancelled ? 'cancelled' : 'ahead', next = route[i + 1]?.status === 'Innstilt' ? 'cancelled' : 'ahead';
-    const cls = ['rt-row', 'ahead', point ? 'passing graph-point' : 'stops', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
+    const cls = ['rt-row', 'ahead', 'stops', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
       i === 0 ? 'first' : '', i === route.length - 1 ? 'last' : ''].filter(Boolean).join(' ');
     const time = graphStopTime(stop);
     return `<div class="${cls}"><div class="rt-c rt-line in-${tone} out-${next} dot-${tone}"><i></i></div><div class="rt-c rt-name"><strong>${esc(stop.name)}</strong>${routeDayLabel(route, i)}</div>${cancelled ? '<div class="rt-c rt-cancelled rt-gt">Innstilt</div>' : `<div class="rt-c rt-t rt-gt">${esc(time)}</div>`}</div>`;
   }).join('');
   return `${note ? `<p class="rt-cancel-note">${esc(note)}</p>` : ''}<div id="route" class="route-table graph-route"><div class="rt-h"></div><div class="rt-h">Sted</div><div class="rt-h">Planlagt</div>${rows}</div>
-    <details id="route-legend" class="rt-legend"${routeLegendOpen ? ' open' : ''}>
-      <summary>Forklaring<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></summary>
-      <div class="rt-legend-grid">
-        <span class="rt-legend-symbol" aria-hidden="true"><i class="lg-dot stop"></i></span><span><strong>Stasjon eller stoppested</strong></span>
-        <span class="rt-legend-symbol" aria-hidden="true"><i class="lg-dot pass"></i></span><span><strong>Blokkpost</strong> eller annet punkt på strekningen <em>(kursiv)</em></span>
-        <span class="rt-legend-sep"></span>
-        <span class="rt-legend-symbol" aria-hidden="true"></span><span>Tidene er tidene toget er tegnet inn med i rutegrafen. Rutegrafen sier ikke hvor toget stopper.</span>
-      </div>
-    </details>`;
+    <p class="muted graph-route-foot">Tidene er de toget er tegnet inn med i rutegrafen. Rutegrafen viser ikke hvor toget stopper.</p>`;
 }
 
 function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, lastSeen, showPlanned}) {
@@ -1092,7 +1084,7 @@ function formationHtml(formation, open) {
 }
 
 // The train view of a train only the route graphs know of.
-function graphDetailHtml(x, {route, blockposts, lineNo, sourceLinks}) {
+function graphDetailHtml(x, {route, lineNo, sourceLinks}) {
   const first = route[0], last = route.at(-1), selected = route.find(stop => stop.selected);
   const fullyCancelled = route.length > 0 && route.every(stop => stop.status === 'Innstilt');
   const cell = (label, stop, sub = '', cls = '') => stop ? `<div${cls ? ` class="${cls}"` : ''}><span>${esc(label)}</span><strong>${esc(stop.name)} <span class="detail-at">${esc(graphStopTime(stop))}</span></strong>${sub ? `<small class="detail-sub">${esc(sub)}</small>` : ''}</div>` : '';
@@ -1108,7 +1100,7 @@ function graphDetailHtml(x, {route, blockposts, lineNo, sourceLinks}) {
       </div>
       ${sourceLinks}
       <div class="route-head"><h3>Rute</h3><span class="graph-route-count">${route.length} punkter</span></div>
-      <div id="route-view">${graphRouteHtml(route, blockposts)}</div>`;
+      <div id="route-view">${graphRouteHtml(route)}</div>`;
 }
 
 // The open train view refreshes itself this often while the page is visible.
@@ -1233,7 +1225,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       <div class="route-head"><h3>Rute</h3><div class="route-switches">${plannedCount ? `<button id="planned-switch" class="planned-switch" type="button" role="switch" aria-checked="${showPlanned}"><span class="planned-track" aria-hidden="true"></span>Punkter uten sanntidsdata</button>` : ''}</div></div>
       ${plannedCount ? `<p id="planned-note" class="planned-note"${showPlanned ? '' : ' hidden'}>Noen punkter har ikke sanntidsdata. De viser planlagte tidspunkt.</p>` : ''}
       <div id="route-view">${routeView}</div>`;
-    if (graphTrain) html = graphDetailHtml(x, {route, blockposts, lineNo, sourceLinks});
+    if (graphTrain) html = graphDetailHtml(x, {route, lineNo, sourceLinks});
     if (silent && html === detailHtml) return;
     const scrolled = [dialog, $('detail-content')].map(el => [el, el.scrollTop]);
     const focusedId = silent && $('detail-content').contains(document.activeElement) ? document.activeElement.id : '';
