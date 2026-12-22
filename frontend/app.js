@@ -1,4 +1,4 @@
-import { blockpostCodes, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
+import { blockpostCodes, noRegistrationStretch, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -276,6 +276,13 @@ function isGraphSourced(x) {
 function renderGraphLiveNotice(items) {
   const notice = $('graph-live-notice');
   if (!notice) return;
+  // A station on a stretch where Bane NOR registers no trains (Røros–Støren).
+  const stretch = noRegistrationStretch($('station-search').dataset.code);
+  if (stretch) {
+    notice.hidden = false;
+    notice.textContent = `Bane NOR registrerer ikke tog på strekningen ${stretch.from}–${stretch.to}, så vi kan ikke vise eksakte tidspunkt her. Tidene er planlagte, og status er hentet fra der toget sist ble registrert. ${stretch.resumes}`;
+    return;
+  }
   const blockpost = $('station-search').dataset.kind === 'Blokkpost';
   const live = items.some(x => x.graph_live);
   notice.hidden = !blockpost && !live;
@@ -1118,7 +1125,13 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const fromPlannedPoint = blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && (stop.graph_passing || blockposts.has(stop.code)));
     if (plannedPointsChoice?.key !== itemKey) plannedPointsChoice = {key: itemKey, on: fromPlannedPoint};
     const showPlanned = graphTrain || plannedPointsChoice.on;
-    const routeView = (x.route || []).length ? routeTableHtml(x.route, {isPlannedOnly, withoutLiveData, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
+    // Stations on a stretch where Bane NOR registers no trains: shown with
+    // «Planlagt», never hidden, and the route says why.
+    const unregistered = stop => Boolean(noRegistrationStretch(stop.code)) && !timed(stop);
+    const shownPlanned = stop => withoutLiveData(stop) || unregistered(stop);
+    const stretches = [...new Set(route.filter(unregistered).map(stop => noRegistrationStretch(stop.code)))];
+    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer ikke tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Tidene der er planlagte. ${esc(stretch.resumes)}</p>`).join('');
+    const routeView = (x.route || []).length ? stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];
     try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}
     const sourceUrl=x.source_url || item?.graph_url;

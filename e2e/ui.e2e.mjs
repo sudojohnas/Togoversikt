@@ -58,7 +58,7 @@ test.before(async () => {
 });
 test.after(async () => { await browser?.close(); });
 
-async function openBoard(t, {api, viewport = {width: 390, height: 844}} = {}) {
+async function openBoard(t, {api, viewport = {width: 390, height: 844}, place = 'Oslo S'} = {}) {
   const {server, url} = await startServer(api);
   const context = await browser.newContext({viewport});
   const page = await context.newPage();
@@ -67,7 +67,7 @@ async function openBoard(t, {api, viewport = {width: 390, height: 844}} = {}) {
   page.on('console', message => { if (/Content Security Policy/i.test(message.text())) errors.push(message.text()); });
   await page.clock.setFixedTime(NOW);
   await page.goto(url);
-  await page.fill('#station-search', 'Oslo S');
+  await page.fill('#station-search', place);
   await page.locator('.suggestion').first().click();
   await page.waitForSelector('#table-panel:not([hidden])');
   t.after(async () => { await context.close(); server.close(); });
@@ -1427,6 +1427,48 @@ test('rutegraftog som kjører i Togkart: en gul boks og togvisningen sier at sta
   assert.match((await selected.innerText()).replace(/\s+/g, ' '), /Planlagt 12:10/i);
   // Et langt spor (D01) gir en bredere sporkolonne.
   assert.match(await page.getAttribute('#detail-content .route-table', 'class'), /\blong-tracks\b/);
+  if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
+  assert.deepEqual(errors, []);
+});
+
+test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registrerer tog der, og usikre passeringer er ikke passert', async t => {
+  const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
+  // 411 kjørte fra Røros 11:30. Bane NOR har flyttet Glåmos og Reitan til
+  // «passert» uten tider; toget er ikke registrert noe sted etter Røros.
+  const et = `<Siri><ServiceDelivery><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><LineRef>R60</LineRef><DatedVehicleJourneyRef>411:${DATE}</DatedVehicleJourneyRef><OriginName>Røros</OriginName><DestinationRef>TND</DestinationRef><DestinationName>Trondheim S</DestinationName><OperatorRef>SJN</OperatorRef><VehicleRef>411</VehicleRef>` +
+    `<RecordedCalls><RecordedCall><StopPointRef>ROS</StopPointRef><AimedDepartureTime>${DATE}T11:30:00+02:00</AimedDepartureTime><ActualDepartureTime>${DATE}T11:30:20+02:00</ActualDepartureTime></RecordedCall>` +
+    `<RecordedCall><StopPointRef>GOS</StopPointRef><AimedArrivalTime>${DATE}T11:39:00+02:00</AimedArrivalTime><AimedDepartureTime>${DATE}T11:40:00+02:00</AimedDepartureTime></RecordedCall>` +
+    `<RecordedCall><StopPointRef>REI</StopPointRef><AimedArrivalTime>${DATE}T11:54:00+02:00</AimedArrivalTime><AimedDepartureTime>${DATE}T11:55:00+02:00</AimedDepartureTime></RecordedCall></RecordedCalls>` +
+    `<EstimatedCalls><EstimatedCall><StopPointRef>ÅLN</StopPointRef><AimedArrivalTime>${DATE}T12:00:00+02:00</AimedArrivalTime><ExpectedArrivalTime>${DATE}T12:00:00+02:00</ExpectedArrivalTime><AimedDepartureTime>${DATE}T12:01:00+02:00</AimedDepartureTime><ExpectedDepartureTime>${DATE}T12:01:00+02:00</ExpectedDepartureTime></EstimatedCall>` +
+    `<EstimatedCall><StopPointRef>STØ</StopPointRef><AimedArrivalTime>${DATE}T13:06:00+02:00</AimedArrivalTime><ExpectedArrivalTime>${DATE}T13:06:00+02:00</ExpectedArrivalTime></EstimatedCall></EstimatedCalls>` +
+    `</EstimatedVehicleJourney></EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>`;
+  const fare = {train_id: `411:${DATE}`, train_no: 411, company: 'SJN', line_no: 'R60', origin: 'ROS', destination: 'STØ', stopindex: 0, stops: [
+    {city: 'ROS', std: epoch('11:30'), atd: epoch('11:30')},
+    {city: 'GOS', sta: epoch('11:39'), std: epoch('11:40')},
+    {city: 'REI', sta: epoch('11:54'), std: epoch('11:55')},
+    {city: 'ÅLN', sta: epoch('12:00'), std: epoch('12:01')},
+    {city: 'STØ', sta: epoch('13:06')},
+  ]};
+  const {page, errors} = await openBoard(t, {place: 'Reitan', api: {
+    '/api/sm': () => [200, 'application/xml', '<Siri><ServiceDelivery><StopMonitoringDelivery></StopMonitoringDelivery></ServiceDelivery></Siri>'],
+    '/api/et': () => [200, 'application/xml', et],
+    '/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: [fare]})],
+    '/api/daily-graph-lines': () => [200, 'application/json', JSON.stringify({location: 'REI', lines: []})],
+  }});
+  const notice = page.locator('#graph-live-notice');
+  await notice.waitFor();
+  assert.match(await notice.innerText(), /Bane NOR registrerer ikke tog på strekningen Røros–Støren, så vi kan ikke vise eksakte tidspunkt her\./);
+  assert.match(await notice.innerText(), /Sanntidsdata er tilgjengelig igjen fra Støren mot Trondheim og fra Røros mot Hamar\./);
+  await page.fill('#from', '11:00');
+  await page.locator('#from').dispatchEvent('change');
+  const row = page.locator('#rows .train-row', {hasText: '411'}).first();
+  await row.waitFor();
+  // Reitan er bare «passert» uten tid i ET: toget er ikke merket som passert der.
+  assert.doesNotMatch(await row.innerText(), /Passert/);
+  await row.click();
+  await page.waitForSelector('#detail-content .route-table');
+  assert.match(await page.locator('.stretch-note').innerText(), /Bane NOR registrerer ikke tog mellom Røros og Støren\. Tidene der er planlagte\./);
+  assert.match((await page.locator('#detail-content .rt-row', {hasText: 'Glåmos'}).innerText()).replace(/\s+/g, ' '), /Planlagt 11:39/i);
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
   assert.deepEqual(errors, []);
 });

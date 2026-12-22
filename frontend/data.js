@@ -72,6 +72,18 @@ export function placeName(name) {
   return typeof name === 'string' ? name.replace(/(^|\s)Bp\.?(?=\s|$)/g, '$1BP') : name;
 }
 // Location codes that are blokkposter (no real-time data from Bane NOR).
+// Where Bane NOR does not register trains at all (no detection along the
+// line), there are no exact times: only the plan. The stations at the ends
+// register trains.
+export const NO_REGISTRATION_STRETCHES = [
+  {from:'Røros', to:'Støren', codes:['GOS','REI','ÅLN','HDN','LLE','SIN','KOT','RGN'],
+    resumes:'Sanntidsdata er tilgjengelig igjen fra Støren mot Trondheim og fra Røros mot Hamar.'},
+];
+export function noRegistrationStretch(code) {
+  const value = String(code || '').toUpperCase();
+  return NO_REGISTRATION_STRETCHES.find(stretch => stretch.codes.includes(value)) || null;
+}
+
 export async function blockpostCodes() {
   try { return new Set((await locations()).filter(item => item.kind === 'Blokkpost').map(item => item.code)); }
   catch { return new Set(); }
@@ -265,14 +277,27 @@ async function etFrom(textPromise) {
   const [text] = await Promise.all([textPromise, locations().catch(() => null)]);
   return parseEt(text);
 }
+// Bane NOR moves calls to «recorded» once their time has gone, also where
+// the train is never registered (Røros–Støren). Such a call counts as passed
+// only when the train is registered at a call further on; until then it is
+// still ahead of the train as far as anyone knows.
+// The location's own ET leaves out the calls it does not need, so whether
+// the journey goes on is told by its destination as well.
+function withUncertainPassingsAhead(route, destinationRef='') {
+  const goesOn=route.some(call=>call.state==='estimated') || Boolean(destinationRef && route.at(-1)?.code!==destinationRef);
+  if(!goesOn) return route;
+  const lastActual=route.findLastIndex(call=>call.actual_arrival_iso || call.actual_departure_iso || call.actual_iso);
+  return route.map((call,index)=>index>lastActual && call.state==='recorded' &&
+    !(call.actual_arrival_iso || call.actual_departure_iso || call.actual_iso) ? {...call,state:'estimated'} : call);
+}
 function parseEt(xml) {
   const root=parser.parse(xml); const service=root?.Siri?.ServiceDelivery || {};
   const delivery=service.EstimatedTimetableDelivery || {};
   const frames=arr(delivery.EstimatedJourneyVersionFrame); const journeys=[];
   for(const frame of frames) for(const elem of arr(frame?.EstimatedVehicleJourney)) {
     const operator=elem?.OperatorRef || '', product=elem?.ProductCategoryRef || '', feature=elem?.ServiceFeatureRef || '';
-    const route=[...arr(elem?.RecordedCalls?.RecordedCall).map(c=>parseCall(c,'recorded')),
-      ...arr(elem?.EstimatedCalls?.EstimatedCall).map(c=>parseCall(c,'estimated'))];
+    const route=withUncertainPassingsAhead([...arr(elem?.RecordedCalls?.RecordedCall).map(c=>parseCall(c,'recorded')),
+      ...arr(elem?.EstimatedCalls?.EstimatedCall).map(c=>parseCall(c,'estimated'))],String(elem?.DestinationRef || ''));
     if(!route.length) continue;
     const id=elem?.DatedVehicleJourneyRef || ''; const trainNo=elem?.VehicleRef || String(id).split(':')[0] || '–';
     journeys.push({journey_id:id || `${trainNo}:${route[0]?.planned_iso || ''}`,train_no:trainNo,line:elem?.LineRef || '',
