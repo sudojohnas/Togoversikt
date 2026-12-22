@@ -1069,3 +1069,42 @@ test('ET and Togkart come from the live feeds when they answer, from Bane NOR wh
     globalThis.fetch=originalFetch;
   }
 });
+
+test('Stop Monitoring: fresh for 30 seconds, then answered from the cache and fetched again in the background up to 90', async () => {
+  const originalFetch=globalThis.fetch, originalCaches=globalThis.caches, originalNow=Date.now;
+  let clock=Date.parse('2026-12-22T12:00:00Z'), version=1;
+  const upstream=[], store=new Map();
+  globalThis.caches={default:{
+    async match(request){ const hit=store.get(request.url); return hit ? new Response(hit.body,{status:hit.status,headers:hit.headers}) : undefined; },
+    async put(request,response){ store.set(request.url,{body:await response.text(),status:response.status,headers:new Headers(response.headers)}); },
+  }};
+  Date.now=()=>clock;
+  globalThis.fetch=async url=>{ upstream.push(String(url)); return new Response(`<Siri>v${version}</Siri>`,{headers:{'Content-Type':'application/xml'}}); };
+  const ask=async()=>{
+    const waits=[];
+    const response=await worker.fetch(new Request('https://togoversikt.no/api/sm?MonitoringRef=BRG&StartTime=2026-12-22T06:00:00%2B01:00&PreviewInterval=PT1080M&MaximumStopVisits=2000'),{},{waitUntil(p){waits.push(p);}});
+    const body=await response.text();
+    await Promise.all(waits);
+    return {body,age:response.headers.get('X-Togoversikt-Age'),cache:response.headers.get('Cache-Control')};
+  };
+  try {
+    assert.deepEqual(await ask(),{body:'<Siri>v1</Siri>',age:null,cache:'public, max-age=30'});
+    assert.equal(upstream.length,1);
+    version=2;
+    clock+=20000;
+    assert.deepEqual(await ask(),{body:'<Siri>v1</Siri>',age:'20',cache:'public, max-age=30'});
+    assert.equal(upstream.length,1);
+    // 60 seconds: the cached answer at once, a new one fetched for the next time.
+    clock+=40000;
+    assert.equal((await ask()).body,'<Siri>v1</Siri>');
+    assert.equal(upstream.length,2);
+    assert.equal((await ask()).body,'<Siri>v2</Siri>');
+    // More than 90 seconds old: waits for Bane NOR.
+    version=3;
+    clock+=100000;
+    assert.equal((await ask()).body,'<Siri>v3</Siri>');
+    assert.equal(upstream.length,3);
+  } finally {
+    globalThis.fetch=originalFetch; globalThis.caches=originalCaches; Date.now=originalNow;
+  }
+});

@@ -134,6 +134,37 @@ async function proxyXml(request, upstreamBase, allowed, ttl) {
   return new Response(response.body, { status: response.status, headers });
 }
 
+// Stop Monitoring is asked per station, so it cannot be held ready like ET.
+// An answer is fresh for 30 seconds as before; up to 90 seconds old, the same
+// station is answered at once from the cache and fetched again in the
+// background (the board asks again every 30 seconds while it is open).
+const SM_FRESH_SECONDS=30, SM_REVALIDATE_SECONDS=90;
+async function proxyStopMonitoring(request, ctx) {
+  const cache=typeof caches!=='undefined' ? caches.default : null;
+  const key=new Request(new URL(request.url).toString(),{method:'GET'});
+  const fetchFresh=async()=>{
+    const response=await proxyXml(request,`${SIRI}/sm/stop-monitoring.xml`,[
+      'MonitoringRef','StartTime','PreviewInterval','MaximumStopVisits','OperatorRef','DestinationRef',
+    ],SM_FRESH_SECONDS);
+    if(!cache || !response.ok) return response;
+    const body=await response.arrayBuffer();
+    const headers=new Headers(response.headers);
+    headers.set('X-Togoversikt-Fetched',new Date(Date.now()).toISOString());
+    const stored=new Headers(headers);
+    stored.set('Cache-Control',`public, max-age=${SM_REVALIDATE_SECONDS}`);
+    await cache.put(key,new Response(body,{status:200,headers:stored})).catch(()=>{});
+    return new Response(body,{status:200,headers});
+  };
+  const cached=cache ? await cache.match(key).catch(()=>null) : null;
+  const age=cached ? (Date.now()-Date.parse(cached.headers.get('X-Togoversikt-Fetched') || ''))/1000 : Infinity;
+  if(!(age<=SM_REVALIDATE_SECONDS)) return fetchFresh();
+  if(age>SM_FRESH_SECONDS) ctx?.waitUntil?.(fetchFresh().then(response=>response.body?.cancel()).catch(()=>{}));
+  const headers=new Headers(cached.headers);
+  headers.set('Cache-Control',`public, max-age=${SM_FRESH_SECONDS}`);
+  headers.set('X-Togoversikt-Age',String(Math.round(age)));
+  return new Response(cached.body,{status:200,headers});
+}
+
 function validateStopMonitoring(request) {
   const params=new URL(request.url).searchParams;
   const locationCode=String(params.get('MonitoringRef') || '').toUpperCase();
@@ -1241,10 +1272,7 @@ export default {
       if (url.pathname === '/api/sm') {
         const validationError=validateStopMonitoring(request);
         response=validationError?Response.json({detail:validationError},{status:400}):
-          await proxyXml(request, `${SIRI}/sm/stop-monitoring.xml`, [
-            'MonitoringRef', 'StartTime', 'PreviewInterval', 'MaximumStopVisits',
-            'OperatorRef', 'DestinationRef',
-          ], 30);
+          await proxyStopMonitoring(request,ctx);
       } else if (url.pathname === '/api/et') response=await withStaleFallback(request,ctx,()=>proxyEstimatedTimetable(request,ctx,env));
       else if (url.pathname === '/api/pt') response=await proxyProductionTimetable(request,ctx,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/togkart') response=await proxyTogkart(request,env);

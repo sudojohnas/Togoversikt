@@ -1500,7 +1500,9 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
       return {...base,items,operational_notices:graphResult.operational_notices,
         source_time:et?.source_time || liveResult?.live?.source_time || null,mode:'live',...sourceStatus(graphResult,!et && !liveResult)};
     }
-    const smStartMinutes=Math.max(0,minutes(fromTime)-LIVE_LOOKBACK_MINUTES);
+    // On a five-minute step, so the same board asks the same question for
+    // five minutes and the server can answer it from its cache.
+    const smStartMinutes=Math.max(0,Math.floor((minutes(fromTime)-LIVE_LOOKBACK_MINUTES)/5)*5);
     const smStart=`${String(Math.floor(smStartMinutes/60)).padStart(2,'0')}:${String(smStartMinutes%60).padStart(2,'0')}`;
     const span=Math.max(1,minutes(toTime)-smStartMinutes);
     const p=new URLSearchParams({MonitoringRef:locationCode,StartTime:zonedIso(date,smStart),PreviewInterval:`PT${span}M`,MaximumStopVisits:'2000'});
