@@ -602,6 +602,14 @@ export function mergeLiveItems(plannedItems=[], smItems=[], togkartItems=[]) {
       const itemStatus=String(item.status || '').toLowerCase();
       if((baseStatus.includes('ankommet') || baseStatus.includes('passert')) &&
         !itemStatus.includes('ankommet') && !itemStatus.includes('passert')) next.status=base.status;
+      // Stop Monitoring says «Planlagt» when it does not know whether the train
+      // has set off; ET upgrades that, but ET has no freight trains. When
+      // Togkart has the train running (5782 past Svenningdal), it is running.
+      else if(live && itemStatus==='planlagt' && /^(i rute|forsinket)/.test(baseStatus)) {
+        next.status=base.status;
+        next.forecast_delay_minutes=null;
+        if(!item.current_location && base.current_location) next.current_location=base.current_location;
+      }
       if(!item.actual_time && base.actual_time) next.actual_time=base.actual_time;
       for(const [field,value] of Object.entries({
         origin:item.origin || base.origin,destination:item.destination || base.destination,

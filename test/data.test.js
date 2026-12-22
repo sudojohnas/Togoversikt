@@ -313,6 +313,24 @@ test('merges different source ids for the same train number and trusts the live 
   ]);
 });
 
+test('a freight train Togkart has running is not «Planlagt» because Stop Monitoring does not know (5782 at Lassemoen)', () => {
+  const sm={journey_id:'5782:2026-12-21',train_no:'5782',time:'02:18',planned_time:'02:18',status:'Planlagt',event_type:'arrival',
+    current_location:null,forecast_delay_minutes:null,source:'Bane NOR SIRI SM'};
+  const togkart={journey_id:'5782:2026-12-21',train_no:'5782',time:'02:18',planned_time:'02:18',status:'I rute',event_type:'arrival',
+    current_location:'Svenningdal',source:'Bane NOR Togkart'};
+  const [merged]=mergeLiveItems([],[sm],[togkart]);
+  assert.equal(merged.status,'I rute');
+  assert.equal(merged.current_location,'Svenningdal');
+  assert.equal(merged.source,'Bane NOR SIRI SM');
+  // Togkart late: the delay stands too.
+  assert.equal(mergeLiveItems([],[sm],[{...togkart,status:'Forsinket +4 min'}])[0].status,'Forsinket +4 min');
+  // What Stop Monitoring knows still wins: a delay of its own, or a cancellation.
+  assert.equal(mergeLiveItems([],[{...sm,status:'Forsinket +2 min'}],[togkart])[0].status,'Forsinket +2 min');
+  assert.equal(mergeLiveItems([],[{...sm,status:'Innstilt'}],[togkart])[0].status,'Innstilt');
+  // Not from the timetable: a planned train is still «Planlagt».
+  assert.equal(mergeLiveItems([{...togkart,status:'Planlagt',source:'Bane NOR SIRI PT'}],[sm],[])[0].status,'Planlagt');
+});
+
 test('keeps SIRI live data authoritative over Togkart', () => {
   const planned={journey_id:'123:2026-10-07',train_no:'123',time:'12:00',status:'Planlagt',source:'Bane NOR SIRI PT'};
   const siri={...planned,time:'12:07',status:'Forsinket +7 min',source:'Bane NOR SIRI SM'};
