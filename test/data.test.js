@@ -2081,7 +2081,11 @@ test('once its time has gone, a point without registrations says what is known: 
   // Still standing at Røros (came, not gone): delayed, a minute more each minute.
   const standing=journey2385();
   standing.route=standing.route.map(call=>call.code==='ROS'?{...call,actual_departure_iso:'',actual_iso:call.actual_arrival_iso}:call);
-  const estimated=withNearestDelay(standing);
+  // At 15:50, 6 min past its departure: Glåmos worked out 6 min late, 15:59.
+  const early=withNearestDelay(standing,Date.parse('2026-12-22T15:50:00+01:00'));
+  assert.equal(early.route.find(call=>call.code==='GOS').expected_arrival_iso,'2026-12-22T15:59:00+01:00');
+  // At 16:05 still there, past even that: a minute more each minute.
+  const estimated=withNearestDelay(standing,Date.parse('2026-12-22T15:50:00+01:00'));
   const waiting=uncertainPointStatus(estimated,estimated.route.find(call=>call.code==='GOS'),'arrival',now);
   assert.equal(waiting.status,'Forsinket +12 min');
   assert.equal(waiting.standing_at,'Røros');
@@ -2136,5 +2140,22 @@ test('a train at the platform of its first station is not early: only its depart
     {code:'OSL',name:'Oslo S',aimed_departure_iso:at('18:02'),planned_iso:at('18:02'),actual_arrival_iso:at('17:45'),actual_iso:at('17:45')},
     {code:'KRK',name:'Kråkvål',aimed_arrival_iso:at('18:39'),aimed_departure_iso:at('18:39'),planned_iso:at('18:39'),passing:true,graph_point:true},
   ]};
-  assert.equal(withNearestDelay(journey),journey,'nothing to go by yet');
+  // At 17:50 it waits for its time: Kråkvål on time, not 17 min early.
+  assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].expected_arrival_iso,at('18:39'));
+});
+
+test('a train that came early to a station and waits there is not early further on', () => {
+  const at=clock=>`2026-12-22T${clock}:00+01:00`;
+  // 2389 skipped Rena–Koppang and came to Koppang 17:14 for its departure at 17:42.
+  const journey={journey_id:'2389:2026-12-22',train_no:'2389',route:[
+    {code:'KOP',name:'Koppang',aimed_arrival_iso:at('17:41'),aimed_departure_iso:at('17:42'),planned_iso:at('17:42'),actual_arrival_iso:at('17:14'),actual_iso:at('17:14')},
+    {code:'RGN',name:'Rognes',aimed_arrival_iso:at('21:11'),aimed_departure_iso:at('21:12'),planned_iso:at('21:12')},
+  ]};
+  const rognes=withNearestDelay(journey,Date.parse(at('17:30'))).route[1];
+  assert.equal(rognes.expected_arrival_iso,at('21:11'),'on time, not 27 min early');
+  // Still at Koppang at 17:50, 8 min past its time: 8 min late further on.
+  assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].expected_arrival_iso,at('21:19'));
+  // Koppang cancelled for the train: no departure will be registered there, so on time.
+  journey.route[0].status_raw='cancelled';
+  assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].expected_arrival_iso,at('21:11'));
 });
