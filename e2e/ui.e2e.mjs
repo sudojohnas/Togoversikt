@@ -1515,7 +1515,7 @@ test('arbeidstog uten faste tider: start og slutt med tid, stasjonene imellom ut
   assert.equal(await page.locator('#rows .train-row', {hasText: '50818'}).count(), 0);
   await row.click();
   await page.waitForSelector('#detail-content #route.graph-route');
-  assert.match(await page.locator('.graph-train-note').innerText(), /arbeidstog uten faste tider hele veien/);
+  assert.match(await page.locator('.graph-train-note').innerText(), /Det er et mulig arbeidstog uten faste tider hele veien/);
   const rows = await page.locator('#route .rt-row').evaluateAll(rows => rows.map(row => ({
     name: row.children[1].innerText.trim(), time: row.children[2].innerText.trim(), untimed: row.classList.contains('untimed')})));
   assert.deepEqual(rows, [

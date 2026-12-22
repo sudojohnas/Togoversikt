@@ -1118,7 +1118,7 @@ function graphDetailHtml(x, {route, lineNo, sourceLinks}) {
   return `
       <div class="detail-head"><div><div class="kicker">Rutegraftog</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${lineNo ? `<span class="detail-line">${esc(lineNo)}</span>` : ''}${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
       <p class="graph-train-note">${fullyCancelled ? 'Toget er innstilt ifølge rutegrafen hos Bane NOR.' : untimed
-        ? 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Det er et arbeidstog uten faste tider hele veien: rutegrafen viser bare tidene som står i ruta. Stasjonene uten tid ligger på veien imellom, men når toget er der, er ikke fastsatt.'
+        ? 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Det er et mulig arbeidstog uten faste tider hele veien: rutegrafen viser bare tidene som står i ruta. Stasjonene uten tid ligger på veien imellom, men når toget er der, er ikke fastsatt.'
         : 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Alle tider er planlagte og kan avvike fra når toget faktisk kjører.'}</p>
       <div class="detail-grid graph-detail-grid">
         ${cell('Avgang', first, graphStopTime(first))}
