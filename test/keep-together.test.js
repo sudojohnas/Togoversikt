@@ -5,7 +5,7 @@ import { keepTogetherParts } from '../frontend/keep-together.js';
 const kept = text => keepTogetherParts(text).filter(part => part.keep).map(part => part.text);
 
 test('strekninger og tidsrom deles ikke ved tankestreken', () => {
-  assert.deepEqual(kept('Bane NOR registrerer ikke tog på strekningen Røros–Støren, så vi kan ikke vise eksakte tidspunkt her.'), ['Røros–Støren']);
+  assert.deepEqual(kept('Bane NOR registrerer bare unntaksvis tog på strekningen Røros–Støren, så vi kan som regel ikke vise eksakte tidspunkt her.'), ['Røros–Støren']);
   assert.deepEqual(kept('Arbeidstog 54907 Borgestad–Skien kl. 07:55–13:55.'), ['Borgestad–Skien', 'kl. 07:55–13:55']);
   assert.deepEqual(kept('Står 11 min 08:56–09:07'), ['11 min', '08:56–09:07']);
   assert.deepEqual(kept('Voss–Myrdal–Finse'), ['Voss–Myrdal–Finse']);

@@ -391,7 +391,7 @@ export async function parseTogkart(data) {
     journeys.push({
       journey_id:fare.train_id || `${fare.train_no || '–'}:${isoDate(route[0]?.planned_iso || '')}`,
       train_no:String(fare.train_no ?? '–'), line:fare.line_no || '', operator_code:operator,
-      operator:fare.company_name || OPERATOR_NAMES[operator] || operator || '', category:togkartCategory(fare),
+      operator:OPERATOR_NAMES[operator] || fare.company_name || operator || '', category:togkartCategory(fare),
       origin:names.get(fare.origin) || fare.origin || route[0].name,
       destination:names.get(fare.destination) || fare.destination || route.at(-1).name,
       direction_ref:'', product:fare.train_type || '', feature:fare.train_kind || '', route,
@@ -532,7 +532,9 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
   items.sort(compareItems);
   return items;
 }
-export function filterLiveItems(items, fromTime, toTime, includeEarlier=true) {
+// keepCompleted: a board that looks back in time keeps the trains that have
+// arrived, so they stand there as «Ankommet» instead of leaving the board.
+export function filterLiveItems(items, fromTime, toTime, includeEarlier=true, keepCompleted=false) {
   // Minutes on the selected day; yesterday's rows (day_offset -1) are negative.
   const itemMinutes=item=>minutes(item.time)-(Number(item.day_offset)<0?1440:0);
   const beforeFrom=item=>Number(item.day_offset)<0 || item.time<fromTime;
@@ -546,7 +548,7 @@ export function filterLiveItems(items, fromTime, toTime, includeEarlier=true) {
     const status=String(item.status || '').toLowerCase();
     // An actual terminal arrival completes the journey immediately. In
     // particular, do not retain an early arrival until its scheduled time.
-    if(status.includes('ankommet')) return false;
+    if(status.includes('ankommet') && !keepCompleted) return false;
     if(!beforeFrom(item)) return true;
     if(status.includes('passert')) return false;
     if(!includeEarlier) return false;
@@ -1666,12 +1668,15 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
         } catch { return null; } })(),
       ]);
       const etItems=et ? queryDataset(et,locationCode,date,fromTime,toTime,false,eventType) : [];
-      const dropped=await droppedTogkartItems(etItems,liveResult?.live,locationCode,date,fromTime,toTime,false,eventType);
+      // Trains that have finished are no longer in ET or Togkart: the times
+      // Togkart registered come from today's archive, for the timetable's
+      // trains too (2382 at Røros this morning).
+      const dropped=await droppedTogkartItems([...etItems,...graphResult.items],liveResult?.live,locationCode,date,fromTime,toTime,false,eventType);
       const knownJourneys=[...(et?.journeys || []),...(liveResult?.live?.journeys || [])];
       const merged=await liveGraphItems(mergeLiveItems(graphResult.items,etItems,[...(liveResult?.items || []),...dropped]),locationCode,location,date,eventType);
       const items=filterLiveItems(
         applyDownstreamConfirmations(applyGraphCancellations(merged,graphResult,date,locationCode),knownJourneys,locationCode),
-        fromTime,toTime,false,
+        fromTime,toTime,false,true,
       ).sort(compareItems);
       return {...base,items,operational_notices:graphResult.operational_notices,
         source_time:et?.source_time || liveResult?.live?.source_time || null,mode:'live',...sourceStatus(graphResult,!et && !liveResult)};
@@ -1710,7 +1715,7 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
     }
     const realtimeUnavailable=smResult.failed && liveResult.failed && !locationEt;
     const liveItems=[...liveResult.items,
-      ...await droppedTogkartItems(smItems,liveResult.live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType)];
+      ...await droppedTogkartItems([...smItems,...graphResult.items],liveResult.live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType)];
     if(graphResult.items.length || smItems.length || liveItems.length) {
       const merged=await liveGraphItems(applyGraphCancellations(mergeLiveItems(graphResult.items,smItems,liveItems),graphResult,date,locationCode),locationCode,location,date,eventType);
       const awaitingConfirmation=merged.some(item=>!item.actual_time && item.time && (Number(item.day_offset)<0 || item.time<fromTime) &&

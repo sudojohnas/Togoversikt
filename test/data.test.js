@@ -1940,3 +1940,70 @@ test('a train the board of a block post has from the graphs only shows its real-
     globalThis.fetch=originalFetch;
   }
 });
+
+test('a timetable train that has finished gets its registered times from today\'s archive', async t => {
+  // 2382 left Røros at 08:22 this morning. Stop Monitoring and Togkart no
+  // longer have it, so only the timetable and today's archive know it.
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-22T14:50:00+01:00')});
+  const pt='<Siri><ServiceDelivery><ProductionTimetableDelivery><DatedTimetableVersionFrame><OperatorRef>SJN</OperatorRef><LineRef>R60</LineRef><DirectionRef>HMR</DirectionRef><DatedVehicleJourney><DatedVehicleJourneyCode>2382:2026-12-22</DatedVehicleJourneyCode><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><DatedCalls>'
+    +'<DatedCall><StopPointRef>TND</StopPointRef><StopPointName>Trondheim S</StopPointName><AimedDepartureTime>2026-12-22T05:20:00+01:00</AimedDepartureTime></DatedCall>'
+    +'<DatedCall><StopPointRef>ROS</StopPointRef><StopPointName>Røros</StopPointName><AimedArrivalTime>2026-12-22T08:17:00+01:00</AimedArrivalTime><AimedDepartureTime>2026-12-22T08:22:00+01:00</AimedDepartureTime><DeparturePlatformName>1</DeparturePlatformName></DatedCall>'
+    +'<DatedCall><StopPointRef>HMR</StopPointRef><StopPointName>Hamar</StopPointName><AimedArrivalTime>2026-12-22T11:52:00+01:00</AimedArrivalTime></DatedCall>'
+    +'</DatedCalls></DatedVehicleJourney><DatedVehicleJourney><DatedVehicleJourneyCode>2381:2026-12-22</DatedVehicleJourneyCode><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><DatedCalls>'
+    +'<DatedCall><StopPointRef>HMR</StopPointRef><StopPointName>Hamar</StopPointName><AimedDepartureTime>2026-12-22T08:00:00+01:00</AimedDepartureTime></DatedCall>'
+    +'<DatedCall><StopPointRef>ROS</StopPointRef><StopPointName>Røros</StopPointName><AimedArrivalTime>2026-12-22T11:38:00+01:00</AimedArrivalTime><ArrivalPlatformName>2</ArrivalPlatformName></DatedCall>'
+    +'</DatedCalls></DatedVehicleJourney></DatedTimetableVersionFrame></ProductionTimetableDelivery></ServiceDelivery></Siri>';
+  const archive={archived_at:'2026-12-22T14:45:00+01:00',Fares:[{train_no:'2381',train_id:'siri:2381:2026-12-22',origin:'HMR',destination:'ROS',line_no:'R60',company:'SJN',
+    stops:[
+      {city:'HMR',std:epoch('2026-12-22T08:00:00+01:00'),atd:epoch('2026-12-22T08:00:30+01:00')},
+      {city:'ROS',sta:epoch('2026-12-22T11:38:00+01:00'),ata:epoch('2026-12-22T11:39:00+01:00'),track:'2'},
+    ]},{train_no:'2382',train_id:'siri:2382:2026-12-22',origin:'TND',destination:'HMR',line_no:'R60',company:'SJN',company_name:'SJ Norge AS',
+    stops:[
+      {city:'TND',std:epoch('2026-12-22T05:20:00+01:00'),atd:epoch('2026-12-22T05:21:00+01:00')},
+      {city:'ROS',sta:epoch('2026-12-22T08:17:00+01:00'),std:epoch('2026-12-22T08:22:00+01:00'),ata:epoch('2026-12-22T08:16:00+01:00'),atd:epoch('2026-12-22T08:22:30+01:00'),track:'1'},
+      {city:'HMR',sta:epoch('2026-12-22T11:52:00+01:00'),ata:epoch('2026-12-22T11:49:00+01:00')},
+    ]}]};
+  const sm='<Siri xmlns="http://www.siri.org.uk/siri"><ServiceDelivery><ResponseTimestamp>2026-12-22T14:50:00+01:00</ResponseTimestamp><Status>true</Status><StopMonitoringDelivery><Status>yes</Status></StopMonitoringDelivery></ServiceDelivery></Siri>';
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    const archived=archiveAnswer(path,'2026-12-22',archive);
+    if(archived) return archived;
+    if(path.startsWith('/api/sm')) return new Response(sm);
+    if(path.startsWith('/api/togkart')) return Response.json({Fares:[]});
+    if(path.startsWith('/api/et')) return new Response('<Siri><ServiceDelivery><EstimatedTimetableDelivery></EstimatedTimetableDelivery></ServiceDelivery></Siri>');
+    if(path.startsWith('/api/pt')) return new Response(pt);
+    if(path.startsWith('/api/daily-graph-lines')) return Response.json({location:'ROS',lines:[]});
+    if(path.startsWith('/api/daily-graphs')) return Response.json({trains:[],possible_work_trains:[],graphs_loaded:0,graphs_expected:0});
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const result=await queryTrains({locationCode:'ROS',location:'Røros',date:'2026-12-22',today:'2026-12-22',fromTime:'06:00',toTime:'23:59',eventType:'departure'});
+    const train=result.items.find(item=>item.train_no==='2382');
+    assert.ok(train,'2382 står på tavla');
+    assert.match(train.status,/Passert|Avgått/);
+    assert.equal(train.operator,'SJ Norge','same operator name as the rest of the board');
+    assert.equal(train.actual_time,'08:22');
+    // 2381 ended at Røros: looking back, it stays on the board as arrived.
+    const arrivals=await queryTrains({locationCode:'ROS',location:'Røros',date:'2026-12-22',today:'2026-12-22',fromTime:'06:00',toTime:'23:59',eventType:'arrival'});
+    const arrived=arrivals.items.find(item=>item.train_no==='2381');
+    assert.ok(arrived,'2381 står på tavla');
+    assert.match(arrived.status,/Ankommet/);
+    assert.equal(arrived.actual_time,'11:39');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('a board that looks back in time keeps the trains that have arrived', () => {
+  const items=[
+    {train_no:'2381',time:'11:39',planned_time:'11:38',actual_time:'11:39',status:'Ankommet'},
+    {train_no:'2382',time:'08:22',planned_time:'08:22',actual_time:'08:22',status:'Passert'},
+    {train_no:'2378',time:'04:18',planned_time:'04:18',actual_time:'04:18',status:'Passert'},
+  ];
+  assert.deepEqual(filterLiveItems(items,'06:00','23:59',false,true).map(item=>[item.train_no,item.status]),
+    [['2381','Ankommet'],['2382','Passert']]);
+  // The board for now still lets an arrived train go.
+  assert.deepEqual(filterLiveItems(items,'06:00','23:59',false).map(item=>item.train_no),['2382']);
+});

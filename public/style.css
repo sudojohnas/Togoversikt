@@ -28,6 +28,12 @@
     opacity: 1;
   }
 }
+/* Safari på iPhone forstørrer tekst når telefonen snus til landskap, mest i
+   tekst som går over flere linjer. Siden har egne størrelser for landskap. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 :root {
   font-family:
     Inter,

@@ -292,7 +292,7 @@ function renderGraphLiveNotice(items) {
   const stretch = noRegistrationStretch($('station-search').dataset.code);
   if (stretch) {
     notice.hidden = false;
-    notice.textContent = `Bane NOR registrerer ikke tog på strekningen ${stretch.from}–${stretch.to}, så vi kan ikke vise eksakte tidspunkt her. Tidene er planlagte, og status er hentet fra der toget sist ble registrert. ${stretch.resumes}`;
+    notice.textContent = `Bane NOR registrerer bare unntaksvis tog på strekningen ${stretch.from}–${stretch.to}, så vi kan som regel ikke vise eksakte tidspunkt her. Der toget ikke er registrert, er tidene planlagte, og status er hentet fra der toget sist ble registrert. ${stretch.resumes}`;
     return;
   }
   const blockpost = $('station-search').dataset.kind === 'Blokkpost';
@@ -1235,7 +1235,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       const end = stretch.ends.find(item => route.slice(last + 1).some(stop => stop.code === item.code));
       return end ? `Toget får sanntidsdata igjen fra ${end.name}.` : stretch.resumes;
     };
-    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer ikke tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Tidene der er planlagte. ${esc(resumesFor(stretch))}</p>`).join('');
+    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer bare unntaksvis tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Der toget ikke er registrert, er tidene planlagte. ${esc(resumesFor(stretch))}</p>`).join('');
     const routeView = (x.route || []).length ? stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];
     try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}

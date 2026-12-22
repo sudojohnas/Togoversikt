@@ -1468,7 +1468,7 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   }});
   const notice = page.locator('#graph-live-notice');
   await notice.waitFor();
-  assert.match(await notice.innerText(), /Bane NOR registrerer ikke tog på strekningen Røros–Støren, så vi kan ikke vise eksakte tidspunkt her\./);
+  assert.match(await notice.innerText(), /Bane NOR registrerer bare unntaksvis tog på strekningen Røros–Støren, så vi kan som regel ikke vise eksakte tidspunkt her\. Der toget ikke er registrert, er tidene planlagte/);
   assert.match(await notice.innerText(), /Sanntidsdata er tilgjengelig igjen fra Støren mot Trondheim og fra Røros mot Hamar\./);
   await page.fill('#from', '11:00');
   await page.locator('#from').dispatchEvent('change');
@@ -1479,7 +1479,7 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
   // Toget går mot Trondheim: bare Støren, der sanntiden kommer tilbake.
-  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR registrerer ikke tog mellom Røros og Støren. Tidene der er planlagte. Toget får sanntidsdata igjen fra Støren.');
+  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR registrerer bare unntaksvis tog mellom Røros og Støren. Der toget ikke er registrert, er tidene planlagte. Toget får sanntidsdata igjen fra Støren.');
   assert.match((await page.locator('#detail-content .rt-row', {hasText: 'Glåmos'}).innerText()).replace(/\s+/g, ' '), /Planlagt 11:39/i);
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
   assert.deepEqual(errors, []);
