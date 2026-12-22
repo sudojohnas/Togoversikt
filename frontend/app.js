@@ -913,14 +913,17 @@ function cancelledStretches(route) {
   });
   return out;
 }
-function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
+// isPlannedOnly: the points the switch hides. withoutLiveData: every point
+// without real-time data, also the one the train was opened from, which is
+// never hidden but still shows only its planned time.
+function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, lastSeen, showPlanned}) {
   if (!route.length) return '<div id="route" class="route-table"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
   const done = stop => stop.state === 'recorded' || stop.state === 'current';
   // Where the train stands now (Kom til Hamar), it has not left yet: the
   // departure gets its colour once it is registered or the train is seen further on.
   // A point it passes has one event: registered there, it has gone by (Disenå).
   const departed = stop => stop.state === 'recorded' || Boolean(stop.actual_departure) || (stop.passing && done(stop));
-  const live = stop => !isPlannedOnly(stop);
+  const live = stop => !withoutLiveData(stop);
   // A point without real-time data takes the colour of the next point that has it.
   const tone = i => {
     const stop = route[i];
@@ -943,7 +946,7 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
     return `<small class="rt-day">${esc(Number.isNaN(date.getTime()) ? day : noticeDateFmt.format(date))}</small>`;
   };
   const rows = route.map((stop, i) => {
-    const planOnly = isPlannedOnly(stop), cancelled = stop.status === 'Innstilt';
+    const planOnly = withoutLiveData(stop), cancelled = stop.status === 'Innstilt';
     const arrivalOnlyEcho = stop.passing && stop.planned_arrival && stop.planned_arrival === stop.planned_departure;
     const split = stop.planned_arrival || stop.planned_departure || stop.expected_arrival || stop.expected_departure;
     let times;
@@ -959,7 +962,7 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
       times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-now"><span class="rt-exp">${esc(t)}</span></span>` : ''}</div>`;
     } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', departed(stop))}</div>`;
     const cls = ['rt-row', done(stop) ? 'done' : 'ahead', stop.state === 'current' ? 'current' : '', stop.passing ? 'passing' : 'stops',
-      planOnly ? 'route-planned-only' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
+      isPlannedOnly(stop) ? 'route-planned-only' : '', planOnly ? 'no-live' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
       i === 0 ? 'first' : '', i === route.length - 1 ? 'last' : '',
       i === liveIdx[0] ? 'first-live' : '', i === liveIdx.at(-1) ? 'last-live' : ''].filter(Boolean).join(' ');
     // Into this point the line has this point's colour; out of it, the next one's.
@@ -1113,7 +1116,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const fromPlannedPoint = blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && (stop.graph_passing || blockposts.has(stop.code)));
     if (plannedPointsChoice?.key !== itemKey) plannedPointsChoice = {key: itemKey, on: fromPlannedPoint};
     const showPlanned = graphTrain || plannedPointsChoice.on;
-    const routeView = (x.route || []).length ? routeTableHtml(x.route, {isPlannedOnly, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
+    const routeView = (x.route || []).length ? routeTableHtml(x.route, {isPlannedOnly, withoutLiveData, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];
     try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}
     const sourceUrl=x.source_url || item?.graph_url;

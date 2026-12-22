@@ -1418,6 +1418,10 @@ test('rutegraftog som kjører i Togkart: en gul boks og togvisningen sier at sta
   const status = (await page.locator('.detail-grid > div', {hasText: 'Status'}).innerText()).replace(/\s+/g, ' ');
   assert.match(status, /Forsinket \+4 min/);
   assert.match(status, /Ingen prognose her\. Forsinkelsen er registrert på Lillestrøm\./);
+  // Punktet toget er åpnet fra, har bare planen: «Planlagt» og grå tid, som de andre uten sanntidsdata.
+  const selected = page.locator('#detail-content .rt-row.selected');
+  assert.match(await selected.getAttribute('class'), /\bno-live\b/);
+  assert.match((await selected.innerText()).replace(/\s+/g, ' '), /Planlagt 12:10/i);
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
   assert.deepEqual(errors, []);
 });
