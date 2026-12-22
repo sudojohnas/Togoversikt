@@ -29,6 +29,9 @@
   "kv_namespaces": [
     { "binding": "ROUTE_GRAPHS" }
   ],
+  // Cloudflare runs the Worker where its requests are answered fastest: it
+  // asks the live feeds, D1 and Bane NOR several times per board.
+  "placement": { "mode": "smart" },
   // The archives of what actually happened, one row per journey
   // (src/archive-store.js). Tables are made by the Worker itself.
   "d1_databases": [

@@ -13,6 +13,14 @@ Dette repoet inneholder Cloudflare-versjonen av Togoversikt.no.
 - Build command: `npm run build`
 - Deploy command: `npx wrangler deploy`
 
+- Sanntid (hele SIRI ET og Togkart) holdes klar i Durable Object-en
+  `LiveFeeds` (`src/live-feeds.js`), som henter fra Bane NOR hvert 25. sekund
+  mens siden er i bruk. Svarer den ikke, spør workeren Bane NOR selv.
+- Arkivet over faktiske tider ligger i D1 (`togoversikt-archive`, én rad per
+  tog, `src/archive-store.js`). Tabellene lages av workeren selv. Datoer D1
+  ikke har, leses fra KV.
+- Smart Placement er slått på.
+
 Forhåndsbygg av PR-er bruker `npx wrangler preview`. `wrangler.jsonc` har en
 `previews`-blokk med egen KV-hurtigbuffer og eget namespace for ratebegrensning.
 Versjonsmetadata er også bundet i forhåndsvisningen. Cron-jobber kjøres bare i
