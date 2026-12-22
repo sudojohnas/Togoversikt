@@ -125,6 +125,12 @@ test('archives yesterday until every observed train has reached its terminal', a
     assert.equal(response.status,200);
     assert.equal(archive.complete,true);
     assert.equal(archive.Fares[0].stops.at(-1).ata,Date.parse('2026-10-09T00:48:01+02:00')/1000);
+    // A few trains only, for a train that has left the live Togkart.
+    const only=async trains=>worker.fetch(new Request(`https://togoversikt.no/api/togkart-archive?date=2026-10-08&trains=${trains}`),{ROUTE_GRAPHS:store},{});
+    assert.deepEqual((await (await only('137')).json()).Fares.map(fare=>fare.train_no),[137]);
+    assert.deepEqual((await (await only('5509,138')).json()).Fares,[]);
+    assert.equal((await only('abc')).status,400);
+    assert.equal((await only('')).status,400);
     assert.ok(writeOptions.length>0);
     assert.ok(writeOptions.every(options=>Number.isInteger(options?.expiration)));
     assert.ok(writeOptions.every(options=>options.expiration>=Date.parse('2026-11-08T00:00:00Z')/1000));

@@ -1207,6 +1207,35 @@ const overdueApi = {
   '/api/et': () => [200, 'application/xml', etXml(OVERDUE_TRAINS)],
 };
 
+test('et tog Togkart har sluppet, hentes fra arkivet: det har kjørt, og togvisningen sier det', async t => {
+  // 477 skulle gått 11:52 og er borte fra Togkart. Arkivet har at det kjørte 11:53.
+  const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
+  const fare = {train_id: `477:${DATE}`, train_no: 477, company: 'SJN', line_no: 'F7', origin: 'TND', destination: 'MO', stopindex: 1, stops: [
+    {city: 'TND', std: epoch('09:00'), atd: epoch('09:00')},
+    {city: 'OSL', sta: epoch('11:38'), std: epoch('11:40'), ata: epoch('11:51'), atd: epoch('11:53'), track: '3'},
+    {city: 'MO', sta: epoch('16:00'), eta: epoch('16:13')},
+  ]};
+  const asked = [];
+  const archive = req => {
+    const params = new URL(req.url, 'http://x').searchParams;
+    asked.push(params.get('trains'));
+    const trains = (params.get('trains') || '').split(',');
+    return [200, 'application/json', JSON.stringify({date: DATE, Fares: trains.includes('477') ? [fare] : [], complete: false})];
+  };
+  const {page, errors} = await openBoard(t, {api: {...overdueApi, '/api/togkart-archive': archive}});
+  await page.locator('.train-row', {has: page.locator('b:text-is("478")')}).first().waitFor();
+  for (let i = 0; i < 30 && await page.locator('.train-row', {has: page.locator('b:text-is("477")')}).count(); i++) await page.waitForTimeout(100);
+  assert.equal(await page.locator('.train-row', {has: page.locator('b:text-is("477")')}).count(), 0, '477 har kjørt og står ikke på tavla');
+  assert.ok(asked.some(trains => trains?.split(',').includes('477')), 'arkivet spørres bare om enkelte tog');
+  assert.ok(asked.every(trains => trains), 'hele arkivet hentes ikke');
+  // Søker man opp toget, sier togvisningen hvor det sist ble registrert.
+  await page.fill('#station-search', '477');
+  await page.locator('.train-suggestion').first().click();
+  await page.waitForSelector('#detail-content .route-table');
+  assert.match(await page.locator('#detail-content .rt-position').innerText(), /^Kjørte fra Oslo S 13 min forsinket$/);
+  assert.deepEqual(errors, []);
+});
+
 for (const viewport of [{width: 390, height: 844}, {width: 1280, height: 800}]) {
   test(`forsinket tog uten avgangsmelding viser ny forventet tid (${viewport.width} px)`, async t => {
     const {page, errors} = await openBoard(t, {api: overdueApi, viewport});

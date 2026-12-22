@@ -706,6 +706,45 @@ async function getArchivedTogkart(date) {
   try { return await entry.promise; }
   catch(error) { if(togkartArchiveCache.get(date)===entry) togkartArchiveCache.delete(date); throw error; }
 }
+// Some trains from the archive: when Togkart drops a train after it has
+// arrived, today's archive still has the times Togkart registered.
+const togkartArchiveTrainsCache=new Map();
+async function getArchivedTogkartTrains(date,trainNumbers) {
+  const numbers=[...new Set(trainNumbers.map(String))].filter(number=>/^\d{1,6}$/.test(number)).sort().slice(0,60);
+  if(!numbers.length) return {journeys:[]};
+  const key=`${date}|${numbers.join(',')}`;
+  const cached=togkartArchiveTrainsCache.get(key);
+  if(cached && Date.now()-cached.ts<60000) return cached.promise;
+  const entry={ts:Date.now()};
+  entry.promise=(async()=>{
+    const response=await fetchJson(`/api/togkart-archive?date=${encodeURIComponent(date)}&trains=${numbers.join(',')}`);
+    const data=await parseTogkart(response);
+    return {...data,source_time:response.archived_at || data.source_time};
+  })();
+  if(togkartArchiveTrainsCache.size>200) togkartArchiveTrainsCache.clear();
+  togkartArchiveTrainsCache.set(key,entry);
+  try { return await entry.promise; }
+  catch(error) { if(togkartArchiveTrainsCache.get(key)===entry) togkartArchiveTrainsCache.delete(key); throw error; }
+}
+const latestActual=journey=>(journey?.route || []).map(call=>call.actual_arrival_iso || call.actual_departure_iso || call.actual_iso || '')
+  .filter(Boolean).map(value=>Date.parse(value)).filter(Number.isFinite).reduce((a,b)=>Math.max(a,b),-Infinity);
+// Togkart drops a train once it has arrived. Without it the board keeps
+// SIRI's last guess (5509 «Forsinket +31 min» in Bergen, after it came in
+// 02:04). Trains whose time has come and that live Togkart no longer has are
+// looked up in today's archive.
+async function droppedTogkartItems(items,live,locationCode,date,fromTime,toTime,includeRecent,eventType) {
+  if(!live) return [];
+  const liveNumbers=new Set((live.journeys || []).map(journey=>String(journey.train_no)));
+  const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+  const numbers=items.filter(item=>!item.graph_only && !item.actual_time && item.time && !liveNumbers.has(String(item.train_no)) &&
+    (Number(item.day_offset)<0 || item.time<=now) &&
+    !['passert','ankommet','innstilt'].some(value=>String(item.status || '').toLowerCase().includes(value))).map(item=>String(item.train_no));
+  if(!numbers.length) return [];
+  try {
+    const archive=await getArchivedTogkartTrains(date,numbers);
+    return await enrichTogkartMetadata(queryDataset(archive,locationCode,date,fromTime,toTime,includeRecent,eventType),locationCode);
+  } catch { return []; }
+}
 async function getLiveEt(force=false) {
   if(!force && liveEtCache && Date.now()-liveEtCache.ts<45000) return liveEtCache.data;
   if(!force && liveEtPromise) return liveEtPromise;
@@ -1451,8 +1490,9 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
         } catch { return null; } })(),
       ]);
       const etItems=et ? queryDataset(et,locationCode,date,fromTime,toTime,false,eventType) : [];
+      const dropped=await droppedTogkartItems(etItems,liveResult?.live,locationCode,date,fromTime,toTime,false,eventType);
       const knownJourneys=[...(et?.journeys || []),...(liveResult?.live?.journeys || [])];
-      const merged=mergeLiveItems(graphResult.items,etItems,liveResult?.items || []);
+      const merged=mergeLiveItems(graphResult.items,etItems,[...(liveResult?.items || []),...dropped]);
       const items=filterLiveItems(
         applyDownstreamConfirmations(applyGraphCancellations(merged,graphResult,date,locationCode),knownJourneys,locationCode),
         fromTime,toTime,false,
@@ -1491,7 +1531,8 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
       if(et) { smItems=queryDataset(et,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType); smTime=et.source_time || null; }
     }
     const realtimeUnavailable=smResult.failed && liveResult.failed && !locationEt;
-    const liveItems=liveResult.items;
+    const liveItems=[...liveResult.items,
+      ...await droppedTogkartItems(smItems,liveResult.live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType)];
     if(graphResult.items.length || smItems.length || liveItems.length) {
       const merged=applyGraphCancellations(mergeLiveItems(graphResult.items,smItems,liveItems),graphResult,date,locationCode);
       const awaitingConfirmation=merged.some(item=>!item.actual_time && item.time && (Number(item.day_offset)<0 || item.time<fromTime) &&
@@ -1891,6 +1932,18 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
       }
     } catch {}
     const live=item ? await liveEtJourney(journeyId,item,force) : null;
+    // Gone from live Togkart, a train has often arrived: the archive has the
+    // stations Togkart registered, where ET may still be guessing.
+    if(item?.train_no) {
+      let archived=null;
+      try { archived=(await getArchivedTogkartTrains(today,[item.train_no])).journeys.find(x=>x.journey_id===journeyId); } catch {}
+      if(archived && (!live || latestActual(archived)>=latestActual(live.journey))) {
+        const meta=live?.journey;
+        const j=meta?{...enrichJourneyRouteNames(archived,meta),origin:meta.origin || archived.origin,destination:meta.destination || archived.destination,
+          operator:meta.operator || archived.operator,category:meta.category || archived.category}:archived;
+        return withGraph(detailFromJourney(preferSiriRoutePlatforms(j,meta,locationCode,item),locationCode,archived.source_time));
+      }
+    }
     if(live) return withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
     if(!item?.train_no) {
       try { dataset=await getLiveEt(true); } catch { dataset={journeys:[]}; }

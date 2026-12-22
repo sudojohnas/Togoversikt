@@ -595,15 +595,22 @@ export function togkartOutageAlert(error, since, now) {
 // What actually happened on a date: the Togkart archive and the SIRI archive
 // combined, one journey per train.
 async function togkartArchive(request, store) {
-  const date=new URL(request.url).searchParams.get('date') || '';
+  const params=new URL(request.url).searchParams;
+  const date=params.get('date') || '';
   if(!validCalendarDate(date)) return Response.json({detail:'Ugyldig dato'},{status:400});
+  // A few trains only, for a train that has left the live Togkart: the whole
+  // day is hundreds of kilobytes.
+  const trainsParam=params.get('trains');
+  if(trainsParam!=null && !/^\d{1,6}(,\d{1,6}){0,59}$/.test(trainsParam)) return Response.json({detail:'Ugyldige tognummer'},{status:400});
+  const trains=trainsParam==null?null:new Set(trainsParam.split(','));
   const [togkart,siri]=store ? await Promise.all([store.get(archiveKey(date),'json'),store.get(siriArchiveKey(date),'json')]) : [null,null];
   if(!togkart && !siri) return Response.json({detail:'Ingen arkiverte sanntidsdata for datoen'},{status:404});
   // Neither archive changes once the day before yesterday is over.
   const settled=date<addDateDays(OSLO_DATE.format(new Date()),-1);
   const complete=Boolean(togkart?.complete) || settled;
   const archivedAt=[togkart?.archived_at,siri?.archived_at].filter(Boolean).sort().at(-1) || null;
-  const archive={date,Fares:combineArchives(togkart,siri,osloDateFromEpoch),archived_at:archivedAt,complete};
+  const fares=combineArchives(togkart,siri,osloDateFromEpoch);
+  const archive={date,Fares:trains?fares.filter(fare=>trains.has(String(fare?.train_no ?? ''))):fares,archived_at:archivedAt,complete};
   return Response.json(archive,{headers:{'Cache-Control':complete?'public, max-age=86400':'public, max-age=60'}});
 }
 
