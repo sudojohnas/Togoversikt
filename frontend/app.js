@@ -889,7 +889,8 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
   const done = stop => stop.state === 'recorded' || stop.state === 'current';
   // Where the train stands now (Kom til Hamar), it has not left yet: the
   // departure gets its colour once it is registered or the train is seen further on.
-  const departed = stop => stop.state === 'recorded' || Boolean(stop.actual_departure);
+  // A point it passes has one event: registered there, it has gone by (Disenå).
+  const departed = stop => stop.state === 'recorded' || Boolean(stop.actual_departure) || (stop.passing && done(stop));
   const live = stop => !isPlannedOnly(stop);
   // A point without real-time data takes the colour of the next point that has it.
   const tone = i => {

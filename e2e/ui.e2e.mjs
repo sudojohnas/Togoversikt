@@ -492,7 +492,20 @@ test('ruta: avgangen er ikke grønn før toget har kjørt fra stoppet der det st
   assert.equal(await arrival.getAttribute('class'), 'ok');
   assert.equal(await departure.innerText(), '11:52');
   assert.equal(await departure.getAttribute('class'), 'rt-exp');
+  // Et punkt toget bare kjører gjennom, er passert så snart toget er registrert der,
+  // selv om bare ankomsten er meldt: tiden får farge med en gang.
+  const passed = standing.replace('<AimedDepartureTime>2026-06-15T11:52:00+02:00</AimedDepartureTime><ExpectedDepartureTime>2026-06-15T11:52:00+02:00</ExpectedDepartureTime>',
+      '<ArrivalBoardingActivity>passThru</ArrivalBoardingActivity><AimedDepartureTime>2026-06-15T11:49:00+02:00</AimedDepartureTime><ExpectedDepartureTime>2026-06-15T11:49:00+02:00</ExpectedDepartureTime><DepartureBoardingActivity>passThru</DepartureBoardingActivity>');
+  assert.ok(passed.includes('passThru'));
+  const second = await openBoard(t, {api: {...api, '/api/et': () => [200, 'application/xml', base.slice(0, start) + journey.replace(standing, passed) + base.slice(end)]}});
+  await second.page.locator('#rows .train-row', {hasText: '2150'}).first().click();
+  await second.page.waitForSelector('#detail-content .route-table');
+  assert.match(await second.page.locator('#detail-content .rt-position').innerText(), /^Passerte Lysaker i rute$/);
+  const passTimes = second.page.locator('#detail-content .rt-row', {hasText: 'Lysaker'}).locator('.rt-t .rt-now > span');
+  assert.deepEqual(await passTimes.allInnerTexts(), ['11:49']);
+  assert.equal(await passTimes.first().getAttribute('class'), 'ok');
   assert.deepEqual(errors, []);
+  assert.deepEqual(second.errors, []);
 });
 
 test('ruta regner forsinkelse som tavla: først når et helt minutt har gått', async t => {
