@@ -1077,13 +1077,17 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const untimed = new Set(route.filter((stop, i) => i > 0 && i < lastRegistered && stop.status !== 'Innstilt' && !timed(stop)));
     const withoutLiveData = stop => Boolean(stop.graph_passing) || blockposts.has(stop.code) || untimed.has(stop);
     const isPlannedOnly = stop => withoutLiveData(stop) && !stop.selected;
-    const plannedCount = (x.route || []).filter(isPlannedOnly).length;
-    // Off each time a train is opened, unless it was opened from a point
-    // without real-time data or is a train only the graphs know of. The
-    // choice holds while the train is open (it refreshes itself), no longer.
-    const fromPlannedPoint = Boolean(item?.graph_only) || blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && withoutLiveData(stop));
+    // A train only the graphs know of has no real-time data anywhere: all its
+    // points show, and there is no switch.
+    const graphTrain = Boolean(item?.graph_only);
+    const plannedCount = graphTrain ? 0 : (x.route || []).filter(isPlannedOnly).length;
+    // The place whose board the train was opened from decides: on from a
+    // block post or a point only the graphs have, off from a station with
+    // real-time data. Each time a train is opened; the choice holds while it
+    // is open (it refreshes itself), no longer.
+    const fromPlannedPoint = blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && (stop.graph_passing || blockposts.has(stop.code)));
     if (plannedPointsChoice?.key !== itemKey) plannedPointsChoice = {key: itemKey, on: fromPlannedPoint};
-    const showPlanned = plannedPointsChoice.on;
+    const showPlanned = graphTrain || plannedPointsChoice.on;
     const routeView = (x.route || []).length ? routeTableHtml(x.route, {isPlannedOnly, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];
     try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}

@@ -133,8 +133,9 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
   assert.match(await page.locator('#detail-content h2').innerText(), /Tog 11763/);
   assert.match(await page.locator('#detail-content').innerText(), /Hentet fra rutegraf/);
   assert.match(await page.locator('#detail-content').innerText(), /Lerkendal/);
-  // Et rutegraftog åpnes med punktene uten sanntidsdata viste.
-  assert.equal(await page.getAttribute('#planned-switch', 'aria-checked'), 'true');
+  // Et rutegraftog har ingen bryter, og alle punktene vises.
+  assert.equal(await page.locator('#planned-switch').count(), 0);
+  assert.equal(await page.locator('#planned-note').count(), 0);
   assert.equal(await page.locator('#detail-content .rt-row', {hasText: 'Kjerringmyrene'}).isVisible(), true);
   assert.equal(await page.inputValue('#station-search'), 'Oslo S');
   await page.evaluate(() => document.getElementById('detail').close());
