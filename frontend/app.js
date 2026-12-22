@@ -1079,7 +1079,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const isPlannedOnly = stop => withoutLiveData(stop) && !stop.selected;
     // A train only the graphs know of has no real-time data anywhere: all its
     // points show, and there is no switch.
-    const graphTrain = Boolean(item?.graph_only);
+    const graphTrain = Boolean(x.graph_only);
     const plannedCount = graphTrain ? 0 : (x.route || []).filter(isPlannedOnly).length;
     // The place whose board the train was opened from decides: on from a
     // block post or a point only the graphs have, off from a station with

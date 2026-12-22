@@ -1810,3 +1810,39 @@ test('an earlier date reads only the archive of the place, and a train elsewhere
   assert.equal(archiveRequests[0],'?date=2026-12-17&location=OSL');
   assert.ok(archiveRequests.every(query=>/&(location|trains)=/.test(query)),archiveRequests.join(' '));
 });
+
+test('a graph train on the board of a block post opens with real-time data when it runs (300 at Kråkvål BP)', async () => {
+  const epoch=iso=>Date.parse(iso)/1000;
+  const fare={train_id:'300:2026-12-22',train_no:300,company:'VY',line_no:'RE10',origin:'LHM',destination:'EVL',stopindex:1,stops:[
+    {city:'LHM',std:epoch('2026-12-22T03:36:00+01:00'),atd:epoch('2026-12-22T03:36:30+01:00')},
+    {city:'HMR',sta:epoch('2026-12-22T04:22:00+01:00'),std:epoch('2026-12-22T04:24:00+01:00'),ata:epoch('2026-12-22T04:23:00+01:00'),atd:epoch('2026-12-22T04:24:10+01:00')},
+    {city:'EVL',sta:epoch('2026-12-22T04:58:00+01:00'),eta:epoch('2026-12-22T04:59:00+01:00')}]};
+  const item={journey_id:'graph:2026-12-22:8:300:04:56',train_no:'300',graph_only:true,graph_fallback:true,origin:'Hamar',destination:'Eidsvoll',
+    time:'04:56',planned_time:'04:56',graph_route:[{code:'HMR',name:'Hamar',time:'04:24'},{code:'KRK',name:'Kråkvål BP',time:'04:56'},{code:'EVL',name:'Eidsvoll',time:'04:58'}]};
+  let togkart={Fares:[fare]};
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    if(path.startsWith('/api/togkart?train=300')) return Response.json(togkart);
+    if(path.startsWith('/api/et')) return new Response('<Siri><ServiceDelivery><EstimatedTimetableDelivery/></ServiceDelivery></Siri>');
+    if(path.startsWith('/api/daily-graph')) return Response.json({detail:'ingen'},{status:404});
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const detail=await trainDetail({journeyId:item.journey_id,date:'2026-12-22',locationCode:'KRK',today:'2026-12-22',item,force:true});
+    assert.equal(detail.graph_only,undefined);
+    assert.doesNotMatch(detail.status,/Hentet fra rutegraf/);
+    const krk=detail.route.find(stop=>stop.code==='KRK');
+    assert.equal(krk.selected,true);
+    assert.equal(krk.graph_passing,true);
+    assert.equal(detail.route.find(stop=>stop.code==='HMR').actual_departure,'04:24');
+    // Not in Togkart: a train only the graphs know of.
+    togkart={Fares:[]};
+    const graph=await trainDetail({journeyId:item.journey_id,date:'2026-12-22',locationCode:'KRK',today:'2026-12-22',item,force:true});
+    assert.equal(graph.graph_only,true);
+    assert.match(graph.status,/Hentet fra rutegraf/);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});

@@ -1912,8 +1912,32 @@ export async function findTrainsByNumber(trainNo, date, today) {
   })).sort((a,b)=>a.departure.localeCompare(b.departure));
 }
 
+// A train on the board from the graphs only, at a block post for instance,
+// may still be running with real-time data: Togkart has it by its number.
+// One journey that day, or none (a number used twice is left to the graph).
+async function liveGraphTrain(item,date,locationCode,force) {
+  const no=String(item?.train_no || '').trim();
+  if(!no) return null;
+  let dataset;
+  try { dataset=await getTogkart('',force,no); } catch { return null; }
+  const found=dataset.journeys.filter(journey=>String(journey.train_no).trim()===no && operatingDate(journey)===date && journey.route?.length);
+  if(found.length!==1) return null;
+  let journey=found[0], meta;
+  try {
+    const et=await getTrainsEt([no],force);
+    meta=et.journeys.find(x=>String(x.train_no).trim()===no && operatingDate(x)===date);
+    if(meta) journey={...enrichJourneyRouteNames(journey,meta),origin:meta.origin || journey.origin,destination:meta.destination || journey.destination,
+      operator:meta.operator || journey.operator,category:meta.category || journey.category};
+  } catch {}
+  return {journey:preferSiriRoutePlatforms(journey,meta,locationCode,item),source_time:dataset.source_time};
+}
+
 export async function trainDetail({journeyId,date,locationCode,locationName='',today,item,force=false}) {
   const withGraph=detail=>mergeDetailRouteWithGraph(detail,item?.graph_route || [],locationCode);
+  if(item?.graph_only && date===today) {
+    const live=await liveGraphTrain(item,date,locationCode,force);
+    if(live) return withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
+  }
   if(item?.graph_only) {
     const whole=await wholeGraphRoute(item,date,locationCode);
     const route=whole || (item.graph_route || []).map(stop=>graphRouteStop(stop,locationCode));
@@ -1924,7 +1948,7 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
     const destination=whole && item.destination===piece.at(-1)?.name ? whole.at(-1).name : item.destination;
     return {journey_id:item.journey_id,train_no:item.train_no,line:item.line,category:item.category || 'Ukjent',operator:item.operator || '',
       origin,destination,status:'Hentet fra rutegraf, ingen sanntidsdata',current_location:'Ikke tilgjengelig',source_time:null,
-      source:item.source,source_url:item.graph_url || null,route};
+      source:item.source,source_url:item.graph_url || null,route,graph_only:true};
   }
   let dataset;
   if(date===today) {
