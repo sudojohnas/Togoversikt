@@ -1018,27 +1018,46 @@ export function buildGraphOperationalNotices(graphData, date, locationCode, loca
   for(const section of relevant) {
     const codes=section.section_codes || [];
     const key=[section.line_number,section.train_no,codes.join('-')].join(':');
-    if(!groups.has(key)) groups.set(key,{...section,anchors:[]});
+    if(!groups.has(key)) groups.set(key,{...section,anchors:[],anchorTimes:[]});
     groups.get(key).anchors.push(Number(section.minute));
+    if(section.time) groups.get(key).anchorTimes.push({minute:Number(section.minute),time:String(section.time)});
   }
   const notices=[];
   for(const group of groups.values()) {
-    const markers=(graphData.operational_markers || []).filter(marker=>
-      String(marker.train_no)===String(group.train_no) && Number(marker.line_number)===Number(group.line_number)
-    );
-    let best=null;
-    for(const start of markers) for(const end of markers) {
-      if(start===end) continue;
-      const duration=cyclicDistance(Number(start.minute),Number(end.minute));
-      if(duration<=0 || duration>720) continue;
-      const covered=group.anchors.filter(anchor=>cyclicDistance(Number(start.minute),anchor)<=duration).length;
-      if(!covered) continue;
-      if(!best || covered>best.covered || (covered===best.covered && duration<best.duration)) best={start,end,duration,covered};
+    const sameLine=(graphData.operational_markers || []).filter(marker=>Number(marker.line_number)===Number(group.line_number));
+    const ownMarkers=sameLine.filter(marker=>String(marker.train_no)===String(group.train_no));
+    const bestSpan=markers=>{
+      let best=null;
+      for(const start of markers) for(const end of markers) {
+        if(start===end) continue;
+        const duration=cyclicDistance(Number(start.minute),Number(end.minute));
+        if(duration<=0 || duration>720) continue;
+        const covered=group.anchors.filter(anchor=>cyclicDistance(Number(start.minute),anchor)<=duration).length;
+        if(!covered) continue;
+        if(!best || covered>best.covered || (covered===best.covered && duration<best.duration)) best={start,end,duration,covered};
+      }
+      return best;
+    };
+    // Without a time range from the train's own line: it is often drawn out
+    // to the section and back under the numbers next to its own (54906 to
+    // Skien and 54908 back for 54907 Borgestad–Skien). Their work trains at
+    // the section's own stations give the range then.
+    const own=Number(group.train_no), sectionCodes=new Set(group.section_codes || []);
+    let markers=ownMarkers, best=bestSpan(ownMarkers);
+    if(!best) {
+      const withNeighbours=[...ownMarkers,...sameLine.filter(marker=>Math.abs(Number(marker.train_no)-own)===1 &&
+        marker.work_hint && sectionCodes.has(marker.station_code))];
+      const neighbourBest=bestSpan(withNeighbours);
+      if(neighbourBest) { markers=withNeighbours; best=neighbourBest; }
     }
     const route=(group.section_codes || []).map(code=>nameByCode.get(code) || code).join('–');
     if(!best) {
       if(longestOperationalAnchorSpan(group.anchors)<MIN_OPERATIONAL_SECTION_MINUTES) continue;
-      const knownTimes=[...new Set(markers.map(marker=>marker.time).filter(Boolean))];
+      // Without the train's own line: the times its number is written
+      // between the stations in the graph.
+      const markerTimes=[...new Set(markers.map(marker=>marker.time).filter(Boolean))];
+      const knownTimes=markerTimes.length ? markerTimes :
+        [...new Set(group.anchorTimes.sort((a,b)=>a.minute-b.minute).map(anchor=>anchor.time))];
       notices.push({
         id:`graph-partial:${date}:${group.line_number}:${group.train_no}:${(group.section_codes || []).join('-')}`,
         trainNo:String(group.train_no),route,locationCodes:group.section_codes || [],startsAt:null,endsAt:null,

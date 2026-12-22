@@ -1186,6 +1186,49 @@ test('builds a partial notice when a section has no complete time range', () => 
   assert.deepEqual(result[0].knownTimes,['22:54']);
 });
 
+test('a partial notice without any train in or out gives the times the number is written in the graph', () => {
+  const result=buildGraphOperationalNotices({
+    operational_markers:[],
+    operational_sections:[
+      {train_no:'54907',line_number:19,time:'12:46',minute:766,section_codes:['BOS','SKN']},
+      {train_no:'54907',line_number:19,time:'09:50',minute:590,section_codes:['BOS','SKN']},
+    ],
+  },'2026-12-22','BOS',[{code:'BOS',name:'Borgestad'},{code:'SKN',name:'Skien'}]);
+  assert.equal(result.length,1);
+  assert.deepEqual(result[0].knownTimes,['09:50','12:46']);
+});
+
+test('a work train drawn out and back under the numbers next to its own gives the time range (54907 Borgestad–Skien)', () => {
+  const marker=(train_no,station_code,time)=>{const [h,m]=time.split(':').map(Number);return {train_no,line_number:19,station_code,time,minute:h*60+m,work_hint:true};};
+  const result=buildGraphOperationalNotices({
+    operational_markers:[
+      marker('54906','NGU','07:26'),marker('54906','SKN','07:55'),
+      marker('54908','SKN','13:55'),marker('54908','NGU','14:24'),
+      // Another work train, not next to 54907 in number.
+      marker('54913','BOS','12:15'),
+    ],
+    operational_sections:[
+      {train_no:'54907',line_number:19,time:'09:50',minute:590,section_codes:['BOS','SKN']},
+      {train_no:'54907',line_number:19,time:'12:46',minute:766,section_codes:['BOS','SKN']},
+    ],
+  },'2026-12-22','BOS',[{code:'BOS',name:'Borgestad'},{code:'SKN',name:'Skien'}]);
+  assert.equal(result.length,1);
+  assert.equal(result[0].startsAt,'2026-12-22T07:55:00+01:00');
+  assert.equal(result[0].endsAt,'2026-12-22T13:55:00+01:00');
+  assert.equal(result[0].message,'Toget er ført mellom Borgestad og Skien i rutegrafen i dette tidsrommet.');
+});
+
+test('the own line of the train goes before the trains next to it in number (53344 Hallingskeid–Myrdal)', () => {
+  const marker=(train_no,station_code,time)=>{const [h,m]=time.split(':').map(Number);return {train_no,line_number:5,station_code,time,minute:h*60+m,work_hint:true};};
+  const result=buildGraphOperationalNotices({
+    operational_markers:[marker('53344','MYR','07:00'),marker('53344','MYR','15:13'),marker('53345','HAL','07:20'),marker('53345','HAL','15:15')],
+    operational_sections:[{train_no:'53344',line_number:5,time:'09:02',minute:542,section_codes:['HAL','MYR']}],
+  },'2026-12-22','HAL',[{code:'HAL',name:'Hallingskeid'},{code:'MYR',name:'Myrdal'}]);
+  assert.equal(result.length,1);
+  assert.equal(result[0].startsAt,'2026-12-22T07:00:00+01:00');
+  assert.equal(result[0].endsAt,'2026-12-22T15:13:00+01:00');
+});
+
 test('does not build a notice when the occupied section is missing', () => {
   const result=buildGraphOperationalNotices({
     operational_markers:[

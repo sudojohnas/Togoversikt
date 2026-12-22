@@ -343,6 +343,20 @@ test('returns cached graph parts in one bundle and lists the missing parts', asy
   assert.ok(!data.missing.some(part=>part.line===6 && part.part===1));
 });
 
+test('the bundle keeps the trains next in number to a work train on a section, which may run out to it and back', async () => {
+  const fresh=new Date().toISOString();
+  const marker=train_no=>({train_no,line_number:6,station_code:'STB',time:'10:00',minute:600,work_hint:true});
+  const store={async get(key){
+    if(key.endsWith(':6:1-of-12')) return {date:'2026-12-02',line:6,numbers:[],possible_work_trains:[],checked_at:fresh,
+      operational_markers:[marker('54906'),marker('54907'),marker('54908'),marker('54910')],
+      operational_sections:[{train_no:'54907',line_number:6,time:'11:00',minute:660,section_codes:['STB','SKØ']}]};
+    return null;
+  }};
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const data=await (await worker.fetch(new Request(`https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=STB`),{ROUTE_GRAPHS:store},{})).json();
+  assert.deepEqual(data.operational_markers.map(item=>item.train_no),['54906','54907','54908']);
+});
+
 test('the bundle trusts graph parts the scheduled job has revalidated', async () => {
   const old='2026-01-01T00:00:00.000Z', fresh=new Date().toISOString();
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());

@@ -930,7 +930,10 @@ function summarizeGraphData(data, locationCode, candidates=[]) {
     return deduped;
   },new Map()).values()];
   const operationalSections=data.operational_sections.filter(section=>(section.section_codes || []).includes(locationCode));
-  const operationalTrainKeys=new Set(operationalSections.map(section=>`${section.line_number}:${section.train_no}`));
+  // The section's own train, and the trains next to it in number that may
+  // run out to the section and back (see buildGraphOperationalNotices).
+  const operationalTrainKeys=new Set(operationalSections.flatMap(section=>[-1,0,1].map(step=>
+    `${section.line_number}:${Number(section.train_no)+step}`)));
   const operationalMarkers=data.operational_markers.filter(marker=>operationalTrainKeys.has(`${marker.line_number}:${marker.train_no}`));
   return {date:data.date,trains:matchCandidateTrainNumbers(candidates,data.numbers),graphs_loaded:data.graphs_loaded,
     graphs_expected:data.graphs_expected,source_time:data.source_time,possible_work_trains:possibleWorkTrains,
