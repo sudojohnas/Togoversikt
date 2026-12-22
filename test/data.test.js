@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -2006,4 +2006,17 @@ test('a board that looks back in time keeps the trains that have arrived', () =>
     [['2381','Ankommet'],['2382','Passert']]);
   // The board for now still lets an arrived train go.
   assert.deepEqual(filterLiveItems(items,'06:00','23:59',false).map(item=>item.train_no),['2382']);
+});
+
+test('a train that has gone from the station it set off from is marked so the page says «Avgått»', () => {
+  const items=[
+    {train_no:'2388',origin:'Røros',destination:'Hamar',status:'Passert'},
+    {train_no:'2382',origin:'Trondheim S',destination:'Hamar',status:'Passert'},
+    {train_no:'2381',origin:'Hamar',destination:'Røros',status:'Ankommet'},
+    {train_no:'2390',origin:'Røros',destination:'Hamar',status:'Planlagt'},
+  ];
+  const marked=markDepartedFromOrigin(items,'ROS','Røros');
+  assert.deepEqual(marked.filter(item=>item.from_origin).map(item=>item.train_no),['2388']);
+  // The status itself stays «Passert», so every rule for a train that has gone still holds.
+  assert.equal(marked[0].status,'Passert');
 });

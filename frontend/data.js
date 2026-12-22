@@ -1633,7 +1633,21 @@ async function liveGraphItems(items,locationCode,locationName,date,eventType) {
   });
 }
 
-export async function queryTrains({locationCode,location,date,fromTime,toTime,today,eventType='arrival'}) {
+// A train that has gone from the station it set off from has «Avgått» there;
+// on the way it has «Passert». The status stays «Passert», so every rule for a
+// train that has gone still holds, and from_origin tells the page which word.
+export function markDepartedFromOrigin(items=[],locationCode='',location='') {
+  const here=new Set([locationCode,location].filter(Boolean).map(value=>String(value).trim().toLowerCase()));
+  return items.map(item=>{
+    const origin=String(item.origin || '').trim().toLowerCase();
+    return origin && here.has(origin) && /passert/i.test(String(item.status || '')) ? {...item,from_origin:true} : item;
+  });
+}
+export async function queryTrains(args) {
+  const result=await queryTrainsForEvent(args);
+  return {...result,items:markDepartedFromOrigin(result.items,args.locationCode,args.location)};
+}
+async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,today,eventType='arrival'}) {
   if(eventType==='both') {
     const [arrival,departure]=await Promise.all([
       queryTrains({locationCode,location,date,fromTime,toTime,today,eventType:'arrival'}),
@@ -1850,7 +1864,7 @@ export function detailFromJourney(journey, locationCode, sourceTime) {
   const selectedIndex=selected ? journey.route.indexOf(selected) : -1;
   const selectedStatus=selected ? (currentIndex>=0 && selectedIndex<currentIndex?'Passert':journeyCallStatus(journey,selected)) : '–';
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
-    origin:journey.origin,destination:journey.destination,status:selectedStatus,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
+    origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
     current_location:current?.name || 'Ikke registrert ennå',route,source:journey.source,source_time:sourceTime};
 }
 

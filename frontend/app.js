@@ -322,6 +322,13 @@ function renderGraphSourceNotice(items) {
     `<span class="graph-source-part nowrap">Disse har ingen sanntidsdata</span></span></span>`;
 }
 
+// «Avgått» from the station the train set off from, «Passert» on the way.
+function passedWord(x) {
+  return x.from_origin ? 'Avgått' : 'Passert';
+}
+function statusText(x) {
+  return String(x.status || '') === 'Passert' ? passedWord(x) : x.status;
+}
 function mobileStatus(x) {
   const s = String(x.status || '');
   const status = (label, detail='', neutral=false) => `<strong class="mc-st${neutral ? ' neutral' : ''}">${esc(label)}</strong>${detail ? `<small>${esc(detail)}</small>` : ''}`;
@@ -339,7 +346,7 @@ function mobileStatus(x) {
     const delay = match ? Number(match[1]) : (x.delay_minutes ?? delayMinutes(x));
     return status(delay ? `+${delay} min` : 'Forsinket', x.planned_time ? `Planlagt ${x.planned_time}` : '');
   }
-  if (s.includes('Passert')) return status('Passert');
+  if (s.includes('Passert')) return status(passedWord(x));
   if (s.includes('Ankommet')) return status('Ankommet');
   const label = s || 'I rute';
   return status(label, forecastNote(x) || (x.graph_fallback ? 'Fra rutegraf' : ''), label !== 'I rute');
@@ -1258,7 +1265,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       ${formationHtml(item?.formation, formationOpenFor === itemKey)}
       <div class="detail-grid">
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
-        <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(x.status)}</strong>${x.delay_source ? `<small class="detail-sub">${esc(delaySourceSentence(x.delay_source))}</small>` : ''}</div>
+        <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(statusText(x))}</strong>${x.delay_source ? `<small class="detail-sub">${esc(delaySourceSentence(x.delay_source))}</small>` : ''}</div>
         ${x.passing ? '<div class="detail-stop"><span>Stopper<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> – passerer uten stopp</span></strong></div>' : ''}
         ${fullyCancelled ? '' : `<div${lastSeen ? ' class="detail-seen"' : ''}><div><span>Sist registrert</span><strong>${esc(x.current_location)}${lastSeenAt ? ` <span class="detail-at">${esc(lastSeenAt)}</span>` : ''}</strong></div>${lastSeen ? '<button type="button" class="seen-pill" id="seen-pill">Vis i ruten <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>' : ''}</div>`}
       </div>
