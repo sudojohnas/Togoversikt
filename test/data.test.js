@@ -331,6 +331,20 @@ test('a freight train Togkart has running is not «Planlagt» because Stop Monit
   assert.equal(mergeLiveItems([{...togkart,status:'Planlagt',source:'Bane NOR SIRI PT'}],[sm],[])[0].status,'Planlagt');
 });
 
+test('a graph train after midnight is the live train that set off the day before (41621 at Disenå, 22.12)', () => {
+  const graph={journey_id:'graph:2026-12-22:1:41621:01:20:1',train_no:'41621',time:'02:59',planned_time:'02:59',graph_only:true,graph_fallback:true,
+    graph_route:[{code:'SAN',time:'02:48'},{code:'MAS',time:'02:50'},{code:'DIS',time:'02:59'}],graph_url:'https://example.invalid/graf'};
+  const live={journey_id:'41621:2026-12-21',train_no:'41621',time:'01:40',planned_time:'02:58',status:'Passert',source:'Bane NOR Togkart'};
+  const merged=mergeLiveItems([graph],[],[live]);
+  assert.equal(merged.length,1);
+  assert.equal(merged[0].journey_id,'41621:2026-12-21');
+  assert.equal(merged[0].graph_only,false);
+  assert.deepEqual(merged[0].graph_route,graph.graph_route);
+  // Not the other way: a graph two days on, or a live train that sets off the next day.
+  assert.equal(mergeLiveItems([{...graph,journey_id:'graph:2026-12-23:1:41621:01:20:1'}],[],[live]).length,2);
+  assert.equal(mergeLiveItems([{...graph,journey_id:'graph:2026-12-20:1:41621:01:20:1'}],[],[live]).length,2);
+});
+
 test('keeps SIRI live data authoritative over Togkart', () => {
   const planned={journey_id:'123:2026-10-07',train_no:'123',time:'12:00',status:'Planlagt',source:'Bane NOR SIRI PT'};
   const siri={...planned,time:'12:07',status:'Forsinket +7 min',source:'Bane NOR SIRI SM'};

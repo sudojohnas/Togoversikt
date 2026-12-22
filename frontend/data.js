@@ -575,7 +575,11 @@ const journeyDate=item=>String(item?.journey_id || '').match(/\d{4}-\d{2}-\d{2}/
 // train number is only safe for the same date and (almost) the same time.
 function sameTrainCandidate(a, b) {
   const dateA=journeyDate(a), dateB=journeyDate(b);
-  if(dateA && dateB && dateA!==dateB) return false;
+  // A route graph dates a train by the day of the graph it is drawn in; the
+  // live feeds by the day it set off. After midnight (41621 past Disenå 02:58,
+  // set off 21.12) the graph's day is the next one.
+  const overMidnight=(graph,live)=>Boolean(graph.graph_only) && !live.graph_only && journeyDate(graph)===addDays(journeyDate(live),1);
+  if(dateA && dateB && dateA!==dateB && !overMidnight(a,b) && !overMidnight(b,a)) return false;
   if((Number(a.day_offset) || 0)!==(Number(b.day_offset) || 0)) return false;
   return clockDistance(a.planned_time || a.time,b.planned_time || b.time)<=90;
 }
