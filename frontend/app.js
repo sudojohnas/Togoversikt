@@ -981,7 +981,9 @@ function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, 
     }
     return html;
   }).join('');
-  return `${note ? `<p class="rt-cancel-note">${esc(note)}</p>` : ''}<div id="route" class="route-table${showPlanned ? ' show-planned' : ''}"><div class="rt-h"></div><div class="rt-h">Sted</div><div class="rt-h">Ank.</div><div class="rt-h">Avg.</div><div class="rt-h rt-track">Spor</div>${rows}</div>
+  // A long track (D01, 12A) gets a wider track column; otherwise it stays slim.
+  const longTracks = route.some(stop => stop.status !== 'Innstilt' && String(stop.platform || '').trim().length > 2);
+  return `${note ? `<p class="rt-cancel-note">${esc(note)}</p>` : ''}<div id="route" class="route-table${showPlanned ? ' show-planned' : ''}${longTracks ? ' long-tracks' : ''}"><div class="rt-h"></div><div class="rt-h">Sted</div><div class="rt-h">Ank.</div><div class="rt-h">Avg.</div><div class="rt-h rt-track">Spor</div>${rows}</div>
     ${routeLegendHtml()}`;
 }
 // What the dots, colours and numbers in the route mean: a button that opens it.

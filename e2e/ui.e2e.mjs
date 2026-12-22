@@ -1280,6 +1280,9 @@ test('ruta: bryteren står av når toget åpnes fra et stopp det ikke har kommet
   // Skøyen, som toget har passert uten registrering, er skjult; stoppene foran vises.
   assert.equal(await page.locator('#detail-content .rt-row', {hasText: 'Skøyen'}).locator('.rt-name').isVisible(), false);
   assert.equal(await page.locator('#detail-content .rt-row', {hasText: 'Lillestrøm'}).locator('.rt-name').isVisible(), true);
+  // Bare korte spor: den slanke sporkolonnen.
+  assert.doesNotMatch(await page.getAttribute('#detail-content .route-table', 'class'), /long-tracks/);
+  assert.equal(Math.round((await page.locator('#detail-content .rt-h.rt-track').boundingBox()).width), 30);
   assert.deepEqual(errors, []);
 });
 
@@ -1398,7 +1401,7 @@ test('rutegraftog som kjører i Togkart: en gul boks og togvisningen sier at sta
     route: [{code: 'LLS', time: '11:40', minute: 700}, {code: 'OSL', time: '12:10', minute: 730}, {code: 'DRM', time: '12:50', minute: 770}],
   }]};
   const fare = {train_id: `9300:${DATE}`, train_no: 9300, company: 'CN', origin: 'LLS', destination: 'DRM', stopindex: 0, stops: [
-    {city: 'LLS', std: epoch('11:40'), atd: epoch('11:44')},
+    {city: 'LLS', std: epoch('11:40'), atd: epoch('11:44'), track: 'D01'},
     {city: 'DRM', sta: epoch('12:50')},
   ]};
   const {page, errors} = await openBoard(t, {api: {
@@ -1422,6 +1425,8 @@ test('rutegraftog som kjører i Togkart: en gul boks og togvisningen sier at sta
   const selected = page.locator('#detail-content .rt-row.selected');
   assert.match(await selected.getAttribute('class'), /\bno-live\b/);
   assert.match((await selected.innerText()).replace(/\s+/g, ' '), /Planlagt 12:10/i);
+  // Et langt spor (D01) gir en bredere sporkolonne.
+  assert.match(await page.getAttribute('#detail-content .route-table', 'class'), /\blong-tracks\b/);
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
   assert.deepEqual(errors, []);
 });
