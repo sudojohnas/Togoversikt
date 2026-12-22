@@ -173,8 +173,14 @@ function parseCall(call={}, state='planned') {
   const expectedArr=call.ExpectedArrivalTime || '', expectedDep=call.ExpectedDepartureTime || '';
   const actualArr=call.ActualArrivalTime || '', actualDep=call.ActualDepartureTime || '';
   const planned=aimedDep || aimedArr, expected=expectedDep || expectedArr, actual=actualDep || actualArr;
-  const raw=call.DepartureStatus || call.ArrivalStatus || '';
-  const cancelled=String(raw).toLowerCase()==='cancelled' || String(deepValue(call,'Cancellation') || '').toLowerCase()==='true';
+  // Only the arrival or only the departure can be cancelled: 2388 came to
+  // Koppang and went no further (departure cancelled), and came to Rena to go
+  // on from there (arrival cancelled). The stop is cancelled when both are.
+  const arrivalStatus=String(call.ArrivalStatus || '').toLowerCase(), departureStatus=String(call.DepartureStatus || '').toLowerCase();
+  const arrivalCancelled=arrivalStatus==='cancelled', departureCancelled=departureStatus==='cancelled';
+  const partly=(arrivalCancelled && departureStatus && !departureCancelled) || (departureCancelled && arrivalStatus && !arrivalCancelled);
+  const raw=partly ? (arrivalCancelled ? call.DepartureStatus : call.ArrivalStatus) : (call.DepartureStatus || call.ArrivalStatus || '');
+  const cancelled=!partly && (String(raw).toLowerCase()==='cancelled' || String(deepValue(call,'Cancellation') || '').toLowerCase()==='true');
   return {
     code:call.StopPointRef || '', name:locationNameByCode.get(call.StopPointRef) || placeName(call.StopPointName) || call.StopPointRef || '',
     planned_iso:planned, expected_iso:expected, actual_iso:actual,
@@ -185,6 +191,8 @@ function parseCall(call={}, state='planned') {
     platform:call.DeparturePlatformName || call.ArrivalPlatformName || '',
     passing:[call.DepartureBoardingActivity,call.ArrivalBoardingActivity].some(v=>String(v || '').toLowerCase()==='passthru') && !plannedDwell(aimedArr,aimedDep),
     status_raw:cancelled?'cancelled':raw, state,
+    ...(partly && arrivalCancelled?{arrival_cancelled:true}:{}),...(partly && departureCancelled?{departure_cancelled:true}:{}),
+    ...(String(call.PredictionInaccurate || '').toLowerCase()==='true'?{prediction_inaccurate:true}:{}),
   };
 }
 function category(feature='', product='', operator='') {
@@ -216,6 +224,10 @@ function clockDelay(planned, real) {
 function delayStatus(call, eventType='auto') {
   const raw=String(call?.status_raw || '').toLowerCase();
   if(raw==='cancelled') return 'Innstilt';
+  // A stop with only its arrival or its departure cancelled: cancelled on the
+  // board of that event.
+  const useArrival=eventType==='arrival' || (eventType==='auto' && !callHasDeparture(call));
+  if(useArrival ? call?.arrival_cancelled : call?.departure_cancelled) return 'Innstilt';
   const delay=delayMinutes(call,eventType);
   if(delay!=null && delay<=0) return null;
   if(delay!=null && delay>=1) return `Forsinket +${delay} min`;
@@ -236,8 +248,11 @@ function callHasPassed(call) {
   // At the final stop there is no departure; actual arrival completes the call.
   return Boolean(call.actual_arrival_iso || call.actual_iso || callIsRecorded(call));
 }
+// Togkart registers a set at its first station long before it leaves (3701
+// at Drammen 00:36 for 04:02): that is no start. Come to a station further
+// on, it has started, also while it stands there (2388 at Rena).
 function journeyStarted(journey) {
-  return Boolean(journey?.route?.some(call => call.state==='recorded' && !call.awaiting_departure &&
+  return Boolean(journey?.route?.some((call,index) => call.state==='recorded' && (!call.awaiting_departure || index>0) &&
     (call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso)));
 }
 // Expected delay (whole minutes) for a journey that has not started yet, or null.
@@ -393,7 +408,7 @@ export async function parseTogkart(data) {
         // Arrived, but the scheduled departure has not happened yet: the train is
         // still at the platform. Togkart also records a set's arrival at the first
         // stop long before it leaves (3701 at Drammen 00:36 for 04:02).
-        ...(actualArr && !actualDep && aimedDep ? {awaiting_departure:true} : {}),
+        ...(actualArr && !actualDep && aimedDep && cancelCode!=='D' ? {awaiting_departure:true} : {}),
         activity:stop.activity || ''
       };
     });
@@ -937,19 +952,24 @@ const latestActual=journey=>(journey?.route || []).map(call=>call.actual_arrival
 // Togkart drops a train once it has arrived. Without it the board keeps
 // SIRI's last guess (5509 «Forsinket +31 min» in Bergen, after it came in
 // 02:04). Trains whose time has come and that live Togkart no longer has are
-// looked up in today's archive.
+// looked up in today's archive. So are trains on their way that it dropped
+// before they came in: 2388 stood at Rena from 17:13 to 19:36, gone from
+// Togkart, while SIRI ET had it last at Koppang and took it to have passed
+// Hamar. The archive's journeys go along, to work out times from.
 async function droppedTogkartItems(items,live,locationCode,date,fromTime,toTime,includeRecent,eventType) {
-  if(!live) return [];
+  if(!live) return {items:[],journeys:[]};
   const liveNumbers=new Set((live.journeys || []).map(journey=>String(journey.train_no)));
   const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+  const status=item=>String(item.status || '').toLowerCase();
   const numbers=items.filter(item=>!item.graph_only && !item.actual_time && item.time && !liveNumbers.has(String(item.train_no)) &&
-    (Number(item.day_offset)<0 || item.time<=now) &&
-    !['passert','ankommet','innstilt'].some(value=>String(item.status || '').toLowerCase().includes(value))).map(item=>String(item.train_no));
-  if(!numbers.length) return [];
+    (Number(item.day_offset)<0 || item.time<=now || Boolean(item.current_location)) &&
+    (status(item).includes('trolig') || !['passert','ankommet','innstilt'].some(value=>status(item).includes(value)))).map(item=>String(item.train_no));
+  if(!numbers.length) return {items:[],journeys:[]};
   try {
     const archive=await getArchivedTogkartTrains(date,numbers);
-    return await enrichTogkartMetadata(queryDataset(archive,locationCode,date,fromTime,toTime,includeRecent,eventType),locationCode);
-  } catch { return []; }
+    return {items:await enrichTogkartMetadata(queryDataset(archive,locationCode,date,fromTime,toTime,includeRecent,eventType),locationCode),
+      journeys:archive.journeys || []};
+  } catch { return {items:[],journeys:[]}; }
 }
 async function getLiveEt(force=false) {
   if(!force && liveEtCache && Date.now()-liveEtCache.ts<45000) return liveEtCache.data;
@@ -1864,8 +1884,8 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
       // Togkart registered come from today's archive, for the timetable's
       // trains too (2382 at Røros this morning).
       const dropped=await droppedTogkartItems([...etItems,...graphResult.items],liveResult?.live,locationCode,date,fromTime,toTime,false,eventType);
-      const knownJourneys=[...(et?.journeys || []),...(liveResult?.live?.journeys || [])];
-      const merged=await liveGraphItems(mergeLiveItems(graphResult.items,etItems,[...(liveResult?.items || []),...dropped]),locationCode,location,date,eventType);
+      const knownJourneys=[...(et?.journeys || []),...(liveResult?.live?.journeys || []),...dropped.journeys];
+      const merged=await liveGraphItems(mergeLiveItems(graphResult.items,etItems,[...(liveResult?.items || []),...dropped.items]),locationCode,location,date,eventType);
       const items=filterLiveItems(
         estimateOnStretch(applyDownstreamConfirmations(applyGraphCancellations(merged,graphResult,date,locationCode),knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),
         fromTime,toTime,false,true,
@@ -1906,14 +1926,14 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
       if(et) { smItems=queryDataset(et,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType); smTime=et.source_time || null; }
     }
     const realtimeUnavailable=smResult.failed && liveResult.failed && !locationEt;
-    const liveItems=[...liveResult.items,
-      ...await droppedTogkartItems([...smItems,...graphResult.items],liveResult.live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType)];
+    const dropped=await droppedTogkartItems([...smItems,...graphResult.items],liveResult.live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType);
+    const liveItems=[...liveResult.items,...dropped.items];
     if(graphResult.items.length || smItems.length || liveItems.length) {
       const merged=await liveGraphItems(applyGraphCancellations(mergeLiveItems(graphResult.items,smItems,liveItems),graphResult,date,locationCode),locationCode,location,date,eventType);
       const awaitingConfirmation=merged.some(item=>!item.actual_time && item.time && (Number(item.day_offset)<0 || item.time<fromTime) &&
         !['passert','ankommet','innstilt'].some(value=>String(item.status || '').toLowerCase().includes(value)));
       if(awaitingConfirmation) await loadLocationEt();
-      const knownJourneys=[...(locationEt?.journeys || []),...(liveResult.live?.journeys || [])];
+      const knownJourneys=[...(locationEt?.journeys || []),...(liveResult.live?.journeys || []),...dropped.journeys];
       const items=filterLiveItems(estimateOnStretch(applyDownstreamConfirmations(merged,knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),fromTime,toTime,!strictStart).sort(compareItems);
       return {...base,items,operational_notices:graphResult.operational_notices,source_time:smTime || liveResult.time,mode:'live',
         ...sourceStatus(graphResult,realtimeUnavailable)};
@@ -2018,8 +2038,25 @@ export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode=''
   return {...detail,route:merged,source:detail.source?.includes('rutegraf')?detail.source:`${detail.source} + rutegraf`};
 }
 
+// A train standing at a station a few minutes past its departure, with no
+// departure registered: it has been stopped (2389 at Koppang from 17:14, to
+// leave 17:42, gone 19:54). Balise says «Toget har fått en stans».
+export function haltedAt(journey, now=Date.now()) {
+  const route=journey?.route || [];
+  const index=route.findLastIndex(isRegistered), last=route[index];
+  if(!last || index===route.length-1 || !last.actual_arrival_iso || last.actual_departure_iso || last.passing || last.departure_cancelled) return null;
+  const departure=Date.parse(last.aimed_departure_iso || '');
+  if(!Number.isFinite(departure) || now-departure<3*60000) return null;
+  return {name:last.name || last.code,arrived:isoClock(last.actual_arrival_iso),departure:isoClock(last.aimed_departure_iso),
+    minutes:Math.floor(now/60000)-Math.floor(departure/60000)};
+}
 export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
   if(!registeredJourney) return null;
+  const halted=haltedAt(registeredJourney);
+  // Bane NOR marks the forecast inaccurate where the train goes next.
+  const lastIndex=registeredJourney.route?.findLastIndex(isRegistered) ?? -1;
+  const uncertainForecast=!halted && Boolean(registeredJourney.route?.slice(lastIndex+1).find(call=>
+    String(call.status_raw || '').toLowerCase()!=='cancelled')?.prediction_inaccurate);
   const journey=withNearestDelay(registeredJourney);
   const selected=selectedCall(journey,locationCode), current=currentPosition(journey);
   const currentIndex=current ? journey.route.indexOf(current) : -1;
@@ -2035,6 +2072,7 @@ export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
     origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
     ...(selected?.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
+    ...(halted?{halted}:{}),...(uncertainForecast?{uncertain_forecast:true}:{}),
     current_location:current?.name || 'Ikke registrert ennå',route,source:journey.source,source_time:sourceTime};
 }
 

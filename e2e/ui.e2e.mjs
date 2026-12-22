@@ -1630,3 +1630,26 @@ test('innstilt rutegraftog: hver rad i ruta står på én linje, med «Innstilt�
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
   assert.deepEqual(errors, []);
 });
+
+test('ruta: et tog som står etter avgangstida har fått en stans', async t => {
+  // Toget kom til Nationaltheatret 11:41, skulle gått 11:43, og står der fortsatt klokka 12:00.
+  const train = BASE_TRAINS[1];
+  const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
+  const fare = {train_id: `${train.no}:${DATE}`, train_no: train.no, company: 'VY', line_no: 'R11', origin: 'LYS', destination: 'EID', stopindex: 1, stops: [
+    {city: 'LYS', std: epoch('11:38'), atd: epoch('11:38')},
+    {city: 'NTH', sta: epoch('11:42'), std: epoch('11:43'), ata: epoch('11:41')},
+    {city: 'OSL', std: epoch(train.aimed), etd: epoch(train.aimed), track: '2'},
+    {city: 'EID', sta: epoch('13:00')},
+  ]};
+  const {page, errors} = await openBoard(t, {api: {
+    '/api/sm': () => [200, 'application/xml', smXml([train])],
+    '/api/et': () => [200, 'application/xml', etXml([train])],
+    '/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: [fare]})],
+  }});
+  await page.locator('#rows .train-row', {hasText: train.no}).first().click();
+  await page.waitForSelector('#detail-content .route-table');
+  assert.equal(await page.locator('#detail-content .halt-note').innerText(),
+    '⛔ Toget har fått en stans på Nationaltheatret. Det kom 11:41 og skulle gått 11:43, og står der fortsatt. Tidene videre er beregnet ut fra hvor lenge det har stått, og blir senere jo lenger det står.');
+  await page.screenshot({path: process.env.SHOT || '/dev/null'}).catch(() => {});
+  assert.deepEqual(errors, []);
+});

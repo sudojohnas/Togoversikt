@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { haltedAt, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -2191,4 +2191,69 @@ test('a train standing past its time: the plan repeated further on is no forecas
   assert.equal(hamar.expected_arrival_iso,at('18:48'),'62 min late, not on time');
   // Not yet past its time at Rena: the forecast stands.
   assert.equal(withNearestDelay(journey,Date.parse(at('16:58'))).route[1].expected_arrival_iso,at('17:46'));
+});
+
+// 2388 on 22 December: came to Rena 17:13 for its departure 16:58 (Koppang–Rena
+// cancelled), stood there until 19:36. Togkart dropped it while it stood;
+// SIRI ET had it last at Koppang and no times further on.
+const et2388='<Siri><ServiceDelivery><ResponseTimestamp>2026-12-22T18:45:00+01:00</ResponseTimestamp><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame><EstimatedVehicleJourney>'
+  +'<LineRef>R60</LineRef><DirectionRef>HMR</DirectionRef><DatedVehicleJourneyRef>2388:2026-12-22</DatedVehicleJourneyRef><VehicleMode>rail</VehicleMode><OriginRef>ROS</OriginRef><OriginName>Røros</OriginName><DestinationRef>HMR</DestinationRef><DestinationName>Hamar</DestinationName><OperatorRef>SJN</OperatorRef><ProductCategoryRef>Rt</ProductCategoryRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><VehicleRef>2388</VehicleRef>'
+  +'<RecordedCalls><RecordedCall><StopPointRef>KOP</StopPointRef><StopPointName>Koppang</StopPointName><AimedArrivalTime>2026-12-22T16:12:00+01:00</AimedArrivalTime><ActualArrivalTime>2026-12-22T16:12:25+01:00</ActualArrivalTime><ArrivalStatus>arrived</ArrivalStatus><AimedDepartureTime>2026-12-22T16:13:00+01:00</AimedDepartureTime><DepartureStatus>cancelled</DepartureStatus></RecordedCall></RecordedCalls>'
+  +'<EstimatedCalls><EstimatedCall><StopPointRef>REN</StopPointRef><StopPointName>Rena</StopPointName><PredictionInaccurate>true</PredictionInaccurate><AimedArrivalTime>2026-12-22T16:55:00+01:00</AimedArrivalTime><ArrivalStatus>cancelled</ArrivalStatus><AimedDepartureTime>2026-12-22T16:58:00+01:00</AimedDepartureTime><DepartureStatus>delayed</DepartureStatus></EstimatedCall>'
+  +'<EstimatedCall><StopPointRef>HMR</StopPointRef><StopPointName>Hamar</StopPointName><PredictionInaccurate>true</PredictionInaccurate><AimedArrivalTime>2026-12-22T17:46:00+01:00</AimedArrivalTime><ArrivalStatus>delayed</ArrivalStatus><ArrivalPlatformName>2</ArrivalPlatformName></EstimatedCall></EstimatedCalls>'
+  +'</EstimatedVehicleJourney></EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>';
+const archive2388={archived_at:'2026-12-22T18:44:00+01:00',Fares:[{train_no:'2388',train_id:'2388:2026-12-22',origin:'ROS',destination:'HMR',line_no:'R60',company:'SJN',company_name:'SJ Norge AS',
+  stops:[
+    {city:'KOP',sta:epoch('2026-12-22T16:12:00+01:00'),std:epoch('2026-12-22T16:13:00+01:00'),ata:epoch('2026-12-22T16:12:25+01:00'),cancel:'D',track:'1'},
+    {city:'REN',sta:epoch('2026-12-22T16:55:00+01:00'),std:epoch('2026-12-22T16:58:00+01:00'),eta:epoch('2026-12-22T16:55:00+01:00'),etd:epoch('2026-12-22T16:58:00+01:00'),ata:epoch('2026-12-22T17:13:53+01:00'),cancel:'A',track:'2'},
+    {city:'HMR',sta:epoch('2026-12-22T17:46:00+01:00'),eta:epoch('2026-12-22T17:46:00+01:00'),cancel:'N',track:'2'},
+  ]}]};
+
+test('a train Togkart dropped while it stood: the board goes by the archive', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-22T18:45:00+01:00')});
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    const archived=archiveAnswer(path,'2026-12-22',archive2388);
+    if(archived) return archived;
+    if(path.startsWith('/api/sm')) return new Response('feil',{status:502});
+    if(path.startsWith('/api/togkart')) return Response.json({Fares:[]});
+    if(path.startsWith('/api/et')) return new Response(et2388);
+    if(path.startsWith('/api/daily-graph-lines')) return Response.json({location:'HMR',lines:[]});
+    if(path.startsWith('/api/daily-graphs')) return Response.json({trains:[],possible_work_trains:[],graphs_loaded:0,graphs_expected:0});
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const result=await queryTrains({locationCode:'HMR',location:'Hamar',date:'2026-12-22',today:'2026-12-22',fromTime:'18:40',toTime:'23:59',eventType:'arrival'});
+    const train=result.items.find(item=>item.train_no==='2388');
+    assert.ok(train,'2388 står på tavla');
+    // 1 h 47 min past its departure from Rena at 18:45: Hamar 17:46 + 107 min.
+    assert.equal(train.status,'Forsinket +107 min');
+    assert.equal(train.expected_time,'19:33');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('a train standing past its departure has been stopped', async () => {
+  const journey=(await parseTogkart(archive2388)).journeys[0];
+  assert.equal(haltedAt(journey,Date.parse('2026-12-22T16:59:00+01:00')),null,'a minute past its time is no stop');
+  assert.deepEqual(haltedAt(journey,Date.parse('2026-12-22T18:45:00+01:00')),{name:'Rena',arrived:'17:13',departure:'16:58',minutes:107});
+  const detail=detailFromJourney(journey,'HMR');
+  assert.equal(detail.halted?.name,'Rena');
+  // Gone from Rena: no longer stopped.
+  journey.route[1].actual_departure_iso='2026-12-22T19:36:00+01:00';
+  assert.equal(haltedAt(journey,Date.parse('2026-12-22T19:40:00+01:00')),null);
+});
+
+test('a stop with only its departure or arrival cancelled is cancelled on that board only', async () => {
+  let journey;
+  await withArchiveFetch('2026-12-22',archive2388,async()=>{ journey=(await parseTogkart(archive2388)).journeys[0]; });
+  const at=(code,eventType)=>queryDataset({journeys:[journey]},code,'2026-12-22','00:00','23:59',true,eventType)[0]?.status;
+  // Koppang: came, went no further. Rena: came, to go on from there.
+  assert.equal(at('KOP','departure'),'Innstilt');
+  assert.notEqual(at('KOP','arrival'),'Innstilt');
+  assert.equal(at('REN','arrival'),'Innstilt');
+  assert.notEqual(at('REN','departure'),'Innstilt');
 });
