@@ -1261,6 +1261,11 @@ export default {
     // Production timetable snapshot: today's every 10 minutes, tomorrow's
     // every 30. It runs alongside the other tasks of the minute.
     const ptDays=minute%10===4 ? 0 : minute===19 || minute===49 ? 1 : null;
+    // Togkart archive every third minute, with the SIRI archive (2, 5, 8 …).
+    // Togkart keeps a train from about four minutes to over an hour after it
+    // has arrived; once it is gone, the archive is the only place the arrival
+    // is (5509 in Bergen). Every 15 minutes missed some.
+    const archiveTogkartNow=minute%3===2;
     ctx.waitUntil((async()=>{
       const log={event:'scheduled_complete',date,minute};
       const problems=[];
@@ -1268,6 +1273,20 @@ export default {
       // A failed snapshot is only logged: /api/pt then asks Bane NOR directly.
       const ptTask=ptDays==null ? null : storePtSnapshot(env.ROUTE_GRAPHS,addDateDays(date,ptDays),fetchProductionTimetable,scheduledAt)
         .then(result=>{ log.pt_snapshot=result; },error=>{ log.pt_snapshot_error=errorMessage(error); });
+      const archiveTask=!archiveTogkartNow ? null : (async()=>{
+        try {
+          log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS);
+          if(!env.ROUTE_GRAPHS) problems.push('Togkart-arkiv: KV mangler');
+          await clearTogkartOutage(env.ROUTE_GRAPHS);
+        } catch(error) {
+          log.archive_error=errorMessage(error);
+          const since=await togkartOutageSince(env.ROUTE_GRAPHS,scheduledAt);
+          log.togkart_down_since=since.toISOString();
+          const alert=togkartOutageAlert(log.archive_error,since,scheduledAt);
+          problems.push(alert.message);
+          if(alert.title) alertTitle=alert.title;
+        }
+      })();
       // SIRI ET every third minute, in the minutes without a graph round for
       // today or tomorrow.
       if(minute%3===2) {
@@ -1293,29 +1312,16 @@ export default {
           graphs_deferred:result.deferred,graphs_parsed_elsewhere:result.parsed_elsewhere,graph_errors:failures.length});
         // The day after tomorrow may not be published yet; that is no error.
         if(failures.length && days<2) problems.push(`${failures.length} rutegrafdeler feilet (${graphDate})`);
-      } else if(slot===8) {
-        try {
-          log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS);
-          if(!env.ROUTE_GRAPHS) problems.push('Togkart-arkiv: KV mangler');
-          await clearTogkartOutage(env.ROUTE_GRAPHS);
-        } catch(error) {
-          log.archive_error=errorMessage(error);
-          const since=await togkartOutageSince(env.ROUTE_GRAPHS,scheduledAt);
-          log.togkart_down_since=since.toISOString();
-          const alert=togkartOutageAlert(log.archive_error,since,scheduledAt);
-          problems.push(alert.message);
-          if(alert.title) alertTitle=alert.title;
-        }
       } else if(minute===5) {
         try { log.retention=await maintainKvRetention(env.ROUTE_GRAPHS,scheduledAt,30); }
         catch(error) { log.retention_error=errorMessage(error); problems.push(`KV-retention: ${log.retention_error}`); }
-      } else if(minute%3!==2 && !ptTask) return;
-      if(ptTask) await ptTask;
+      } else if(minute%3!==2 && !ptTask && !archiveTask) return;
+      await Promise.all([ptTask,archiveTask]);
       console.log(JSON.stringify(log));
       // Siste status lagres så /health kan vise om cron-jobben virker; loggene
       // tar bare vare på et utvalg av kjøringene. Vellykket arkivering lagres
       // bare én gang i timen for å spare KV-skrivinger; feil lagres alltid.
-      const statusKey=problems.length?'cron-status:last-error':minute===8?'cron-status:last-archive':null;
+      const statusKey=problems.length?'cron-status:last-error':minute===5?'cron-status:last-archive':null;
       if(statusKey && env.ROUTE_GRAPHS) {
         try { await env.ROUTE_GRAPHS.put(statusKey,JSON.stringify({...log,at:scheduledAt.toISOString(),problems}),{expirationTtl:14*24*60*60}); } catch {}
       }

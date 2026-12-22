@@ -76,13 +76,10 @@ test('the scheduled job checks every graph part of today and tomorrow every thir
     for(const minute of ['01','04','58']) assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,['2026-10-09']);
     // Minutt 2, 17, 32 og 47: overmorgen, så den er klar ved midnatt.
     for(const minute of ['02','17','32','47']) assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,['2026-10-10']);
-    // Andre minutter med rest 2: bare SIRI-arkivet (Bane NOR, fire Entur-
-    // datasett og to KV-lesinger; ingen skriving når feedene er tomme).
-    assert.deepEqual(await run('2026-10-08T02:11:00+02:00'),{heads:0,dates:[],gets:5,storeOps:2,subrequests:7});
-    // Minutt 8 i hvert kvarter: togkart-arkivet i tillegg.
-    const archive=await run('2026-10-08T02:23:00+02:00');
-    assert.equal(archive.heads,0);
-    assert.equal(archive.gets,6);
+    // Andre minutter med rest 2: SIRI-arkivet (Bane NOR, fire Entur-datasett
+    // og to KV-lesinger; ingen skriving når feedene er tomme) og togkart-
+    // arkivet (Togkart, to lesinger og to skrivinger).
+    assert.deepEqual(await run('2026-10-08T02:11:00+02:00'),{heads:0,dates:[],gets:6,storeOps:6,subrequests:12});
     // Verste tilfelle uten tolkebindingen: alle delene er endret. Bare noen
     // få PDF-er lastes ned og tolkes i selve kjøringen; resten utsettes.
     changed=true;
@@ -411,9 +408,9 @@ test('the scheduled job writes one check marker per round and nothing else witho
     assert.equal(JSON.parse(markers[0].value).checked_at,'2026-10-08T00:00:00.000Z');
     assert.equal(writes.filter(write=>write.key.startsWith('graph-check-failed:')).length,0);
     assert.equal(writes.filter(write=>write.key==='cron-status:last-archive').length,1);
-    // Ellers bare togkart-arkivet: to datoer fire ganger i timen.
-    assert.equal(writes.filter(write=>write.key.startsWith('togkart-archive:')).length,8);
-    assert.equal(writes.length,53);
+    // Ellers bare togkart-arkivet: to datoer hvert tredje minutt.
+    assert.equal(writes.filter(write=>write.key.startsWith('togkart-archive:')).length,40);
+    assert.equal(writes.length,85);
   } finally {
     globalThis.fetch=originalFetch;
   }
@@ -534,15 +531,17 @@ test('the graph parser endpoint is reachable only through the internal host and 
 
 test('the scheduled job does not alert when the graphs for the day after tomorrow are not published yet', async () => {
   const originalFetch=globalThis.fetch;
-  globalThis.fetch=async url=>String(url).includes('EstimatedTimetable') ? new Response('<Siri/>') : new Response('nei',{status:404});
+  globalThis.fetch=async url=>String(url).includes('EstimatedTimetable') ? new Response('<Siri/>')
+    : String(url).includes('getongoing') ? Response.json({Fares:[]}) : new Response('nei',{status:404});
   const writes=[];
   const store={async get(){ return null; },async put(key){ writes.push(key); }};
   try {
     const waits=[];
     await worker.scheduled({scheduledTime:Date.parse('2026-10-08T00:32:00Z')},{ROUTE_GRAPHS:store},{waitUntil(promise){waits.push(promise);}});
     await Promise.all(waits);
-    // Rundens markør og feilnøkkel lagres, men ingen feilstatus eller varsel.
-    assert.deepEqual(writes.sort(),['graph-check-failed:v9:2026-10-10','graph-check:v9:2026-10-10']);
+    // Rundens markør og feilnøkkel lagres, og togkart-arkivet, men ingen
+    // feilstatus eller varsel.
+    assert.deepEqual(writes.sort(),['graph-check-failed:v9:2026-10-10','graph-check:v9:2026-10-10','togkart-archive:v1:2026-10-07','togkart-archive:v1:2026-10-08']);
   } finally {
     globalThis.fetch=originalFetch;
   }
@@ -698,6 +697,7 @@ test('a single slow SIRI round gives no alert, two in a row do', async () => {
   globalThis.fetch=async (url,options={})=>{
     const href=String(url);
     if(href.startsWith('https://ntfy.sh/')) { notifications.push(String(options.body)); return new Response('ok'); }
+    if(href.includes('getongoing')) return Response.json({Fares:[]});
     if(href.includes('EstimatedTimetable')) {
       if(siriDown) throw new DOMException('The operation was aborted due to timeout','TimeoutError');
       return new Response('<Siri></Siri>');
