@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withRegisteredDelay, estimateOnStretch, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -2019,4 +2019,47 @@ test('a train that has gone from the station it set off from is marked so the pa
   assert.deepEqual(marked.filter(item=>item.from_origin).map(item=>item.train_no),['2388']);
   // The status itself stays «Passert», so every rule for a train that has gone still holds.
   assert.equal(marked[0].status,'Passert');
+});
+
+// 2385 left Røros 5 min late. On Røros–Støren SIRI ET only repeats the
+// timetable (Glåmos «on time»), and Togkart has no forecast at Støren.
+function journey2385() {
+  const at=(clock,offset='+01:00')=>`2026-12-22T${clock}:00${offset}`;
+  const call=(code,name,arrival,departure,extra={})=>({code,name,aimed_arrival_iso:arrival?at(arrival):'',aimed_departure_iso:departure?at(departure):'',
+    planned_iso:at(arrival || departure),planned:arrival || departure,expected_arrival_iso:'',expected_departure_iso:'',expected_iso:'',expected:'',
+    actual_arrival_iso:'',actual_departure_iso:'',actual_iso:'',actual:'',platform:'1',passing:false,status_raw:'',state:'estimated',...extra});
+  return {journey_id:'2385:2026-12-22',train_no:'2385',origin:'Hamar',destination:'Trondheim S',source:'Bane NOR Togkart',route:[
+    call('HMR','Hamar','','12:30',{actual_departure_iso:at('12:30'),actual_iso:at('12:30'),state:'recorded'}),
+    call('ROS','Røros','15:39','15:44',{actual_arrival_iso:at('15:39'),actual_departure_iso:at('15:49'),actual_iso:at('15:49'),state:'recorded'}),
+    call('GOS','Glåmos','15:53','15:54',{expected_arrival_iso:at('15:53'),expected_departure_iso:at('15:54'),expected_iso:at('15:53'),expected:'15:53'}),
+    call('STØ','Støren','17:23','17:27'),
+    call('TND','Trondheim S','18:10','',{expected_arrival_iso:at('18:12'),expected_iso:at('18:12'),expected:'18:12'}),
+  ]};
+}
+
+test('a stop without its own forecast gets the delay from where the train was last registered', () => {
+  const route=withRegisteredDelay(journey2385()).route;
+  const byCode=Object.fromEntries(route.map(call=>[call.code,call]));
+  assert.equal(byCode.GOS.expected_arrival_iso,'2026-12-22T15:58:00+01:00','Glåmos on the stretch: Røros +5');
+  assert.equal(byCode.GOS.expected_departure_iso,'2026-12-22T15:59:00+01:00');
+  assert.deepEqual(byCode.GOS.delay_source,{kind:'recorded',name:'Røros'});
+  assert.equal(byCode['STØ'].expected_arrival_iso,'2026-12-22T17:28:00+01:00','Støren has no forecast: Røros +5');
+  assert.equal(byCode.TND.expected_arrival_iso,'2026-12-22T18:12:00+01:00','a forecast of its own is kept');
+  const [glamos]=queryDataset({journeys:[journey2385()]},'GOS','2026-12-22','00:00','23:59',true,'arrival');
+  assert.equal(glamos.status,'Forsinket +5 min');
+  assert.equal(glamos.expected_time,'15:58');
+  assert.deepEqual(glamos.delay_source,{kind:'recorded',name:'Røros'});
+  // Not yet registered anywhere: nothing to go by, the timetable stands.
+  const planned=journey2385(); planned.route=planned.route.map(call=>({...call,actual_arrival_iso:'',actual_departure_iso:'',actual_iso:'',state:'estimated'}));
+  assert.equal(withRegisteredDelay(planned),planned);
+});
+
+test('on Røros–Støren the board takes time and status from the train\'s journey, not the timetable echo', () => {
+  const echo={journey_id:'2385:2026-12-22',train_no:'2385',time:'15:53',planned_time:'15:53',expected_time:'15:53',actual_time:'',status:'I rute',event_type:'arrival'};
+  const [glamos]=estimateOnStretch([echo],[journey2385()],'GOS','2026-12-22','arrival');
+  assert.equal(glamos.status,'Forsinket +5 min');
+  assert.equal(glamos.time,'15:58');
+  assert.deepEqual(glamos.delay_source,{kind:'recorded',name:'Røros'});
+  // Outside the stretch Stop Monitoring's forecast stands.
+  assert.deepEqual(estimateOnStretch([echo],[journey2385()],'HMR','2026-12-22','arrival'),[echo]);
 });

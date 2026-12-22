@@ -497,10 +497,68 @@ function previousDayWindow(call, selectedDate, fromTime, eventType) {
   if(!(age>0 && age<UNCONFIRMED_OVERDUE_MINUTES)) return null;
   return {include:true,clock:isoClock(iso),overdue:true,day_offset:-1};
 }
+// A stop with no forecast of its own after the last point where the train was
+// registered gets that point's delay: the stops where Bane NOR seldom
+// registers trains (Røros–Støren), whose forecast in SIRI ET only repeats the
+// timetable, and any later stop without a forecast. «2385 left Røros 5 min
+// late» puts it at Glåmos 5 min late, not on time.
+function lastRegisteredDelay(call) {
+  for(const [actual,planned] of [['actual_departure_iso','aimed_departure_iso'],['actual_arrival_iso','aimed_arrival_iso'],['actual_iso','planned_iso']]) {
+    const a=Date.parse(call[actual] || ''), b=Date.parse(call[planned] || '');
+    if(Number.isFinite(a) && Number.isFinite(b)) return a-b;
+  }
+  return null;
+}
+export function withRegisteredDelay(journey) {
+  const route=journey?.route;
+  if(!Array.isArray(route) || !route.length) return journey;
+  const lastIndex=route.findLastIndex(call=>call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso);
+  if(lastIndex<0 || lastIndex===route.length-1) return journey;
+  const last=route[lastIndex], measured=lastRegisteredDelay(last);
+  if(measured==null) return journey;
+  // A train does not leave a station early: an early arrival is on time.
+  // Whole minutes, as the board counts a delay: a full minute past the plan.
+  const delay=Math.max(0,Math.floor(measured/60000))*60000;
+  const shift=iso=>{ const at=Date.parse(iso || ''); return Number.isFinite(at)?epochOsloIso(Math.round((at+delay)/1000)):''; };
+  let changed=false;
+  const estimated=route.map((call,index)=>{
+    if(index<=lastIndex || String(call.status_raw || '').toLowerCase()==='cancelled') return call;
+    const ownForecast=Boolean(call.expected_arrival_iso || call.expected_departure_iso || call.expected_iso);
+    if(ownForecast && !noRegistrationStretch(call.code)) return call;
+    changed=true;
+    const expected_arrival_iso=shift(call.aimed_arrival_iso), expected_departure_iso=shift(call.aimed_departure_iso);
+    const expected_iso=shift(call.planned_iso || call.aimed_arrival_iso || call.aimed_departure_iso);
+    return {...call,expected_arrival_iso,expected_departure_iso,expected_iso,expected:isoClock(expected_iso),
+      status_raw:delay?'delayed':call.status_raw==='delayed'?'':call.status_raw,estimated:true,
+      ...(delay?{delay_source:{kind:'recorded',name:last.name || last.code}}:{})};
+  });
+  return changed?{...journey,route:estimated}:journey;
+}
+// On a stretch where Bane NOR seldom registers trains, Stop Monitoring and
+// ET only repeat the timetable there. The time and status come instead from
+// the train's journey, from the delay where it was last registered.
+export function estimateOnStretch(items=[],journeys=[],locationCode='',date='',eventType='arrival') {
+  if(!noRegistrationStretch(locationCode)) return items;
+  return items.map(item=>{
+    if(item.actual_time || item.graph_only || /innstilt|passert|ankommet/i.test(String(item.status || ''))) return item;
+    const own=journeys.filter(journey=>String(journey.train_no)===String(item.train_no) &&
+      journey.route?.some(call=>call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso));
+    for(const journey of own) {
+      const estimate=queryDataset({journeys:[journey]},locationCode,date,'00:00','23:59',true,item.event_type==='departure'?'departure':eventType)
+        .find(found=>found.planned_time===item.planned_time && !found.actual_time);
+      if(!estimate?.expected_time) continue;
+      const {delay_source,...rest}=item;
+      return {...rest,time:estimate.time,expected_time:estimate.expected_time,status:estimate.status,forecast_delay_minutes:null,
+        ...(estimate.delay_source?{delay_source:estimate.delay_source}:{})};
+    }
+    return item;
+  });
+}
 export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTime, includeOverdue=false, eventType='arrival') {
   const items=[];
   const nearMidnight=includeOverdue && minutes(fromTime)<UNCONFIRMED_OVERDUE_MINUTES;
-  for(const journey of dataset.journeys) {
+  for(const registeredJourney of dataset.journeys) {
+    const journey=withRegisteredDelay(registeredJourney);
     const occurrences=locationOccurrences(journey,locationCode);
     occurrences.forEach((call,occurrence)=>{
       let window=callWindowState(call,selectedDate,fromTime,toTime,includeOverdue,eventType);
@@ -526,6 +584,7 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
         platform:call.platform,passing:Boolean(call.passing),status:window.overdue && !String(baseStatus).includes('Forsinket')?'Forsinket':baseStatus,
         ...(String(baseStatus).includes('Innstilt') && String(journey.source || '').includes('SIRI')?{siri_cancelled:true}:{}),
         unconfirmed_remaining_minutes:unconfirmedRemaining,
+        ...(call.delay_source && /Forsinket/.test(String(baseStatus))?{delay_source:call.delay_source}:{}),
         current_location:current?.name || null,current_location_code:current?.code || null,source:journey.source,event_type:eventType});
     });
   }
@@ -1689,7 +1748,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
       const knownJourneys=[...(et?.journeys || []),...(liveResult?.live?.journeys || [])];
       const merged=await liveGraphItems(mergeLiveItems(graphResult.items,etItems,[...(liveResult?.items || []),...dropped]),locationCode,location,date,eventType);
       const items=filterLiveItems(
-        applyDownstreamConfirmations(applyGraphCancellations(merged,graphResult,date,locationCode),knownJourneys,locationCode),
+        estimateOnStretch(applyDownstreamConfirmations(applyGraphCancellations(merged,graphResult,date,locationCode),knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),
         fromTime,toTime,false,true,
       ).sort(compareItems);
       return {...base,items,operational_notices:graphResult.operational_notices,
@@ -1736,7 +1795,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
         !['passert','ankommet','innstilt'].some(value=>String(item.status || '').toLowerCase().includes(value)));
       if(awaitingConfirmation) await loadLocationEt();
       const knownJourneys=[...(locationEt?.journeys || []),...(liveResult.live?.journeys || [])];
-      const items=filterLiveItems(applyDownstreamConfirmations(merged,knownJourneys,locationCode),fromTime,toTime,!strictStart).sort(compareItems);
+      const items=filterLiveItems(estimateOnStretch(applyDownstreamConfirmations(merged,knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),fromTime,toTime,!strictStart).sort(compareItems);
       return {...base,items,operational_notices:graphResult.operational_notices,source_time:smTime || liveResult.time,mode:'live',
         ...sourceStatus(graphResult,realtimeUnavailable)};
     }
@@ -1852,19 +1911,22 @@ function secondsLate(call) {
   }
   return out;
 }
-export function detailFromJourney(journey, locationCode, sourceTime) {
-  if(!journey) return null; const selected=selectedCall(journey,locationCode), current=currentPosition(journey);
+export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
+  if(!registeredJourney) return null;
+  const journey=withRegisteredDelay(registeredJourney);
+  const selected=selectedCall(journey,locationCode), current=currentPosition(journey);
   const currentIndex=current ? journey.route.indexOf(current) : -1;
   const route=journey.route.map((call,index)=>({code:call.code,name:call.name,planned:call.planned,expected:call.expected,actual:call.actual,
     planned_arrival:isoClock(call.aimed_arrival_iso),expected_arrival:isoClock(call.expected_arrival_iso),actual_arrival:isoClock(call.actual_arrival_iso),
     planned_departure:isoClock(call.aimed_departure_iso),expected_departure:isoClock(call.expected_departure_iso),actual_departure:isoClock(call.actual_departure_iso),
-    ...secondsLate(call),
+    ...secondsLate(call),...(call.estimated?{estimated:true}:{}),
     platform:call.platform,passing:Boolean(call.passing),status:currentIndex>=0 && index<currentIndex?'Passert':journeyCallStatus(journey,call),
     state:currentIndex>=0 && index<currentIndex?'recorded':current===call?'current':call.state,selected:call.code===locationCode}));
   const selectedIndex=selected ? journey.route.indexOf(selected) : -1;
   const selectedStatus=selected ? (currentIndex>=0 && selectedIndex<currentIndex?'Passert':journeyCallStatus(journey,selected)) : '–';
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
     origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
+    ...(selected?.delay_source && /Forsinket/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
     current_location:current?.name || 'Ikke registrert ennå',route,source:journey.source,source_time:sourceTime};
 }
 

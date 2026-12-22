@@ -1468,7 +1468,7 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   }});
   const notice = page.locator('#graph-live-notice');
   await notice.waitFor();
-  assert.match(await notice.innerText(), /Bane NOR registrerer bare unntaksvis tog på strekningen Røros–Støren, så vi kan som regel ikke vise eksakte tidspunkt her\. Der toget ikke er registrert, er tidene planlagte/);
+  assert.match(await notice.innerText(), /Bane NOR registrerer bare unntaksvis tog på strekningen Røros–Støren, så vi kan som regel ikke vise eksakte tidspunkt her\. Der toget ikke er registrert, er tid og status beregnet ut fra forsinkelsen der toget sist ble registrert, og trenger ikke stemme for akkurat dette stoppet/);
   assert.match(await notice.innerText(), /Sanntidsdata er tilgjengelig igjen fra Støren mot Trondheim og fra Røros mot Hamar\./);
   await page.fill('#from', '11:00');
   await page.locator('#from').dispatchEvent('change');
@@ -1479,8 +1479,11 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
   // Toget går mot Trondheim: bare Støren, der sanntiden kommer tilbake.
-  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR registrerer bare unntaksvis tog mellom Røros og Støren. Der toget ikke er registrert, er tidene planlagte. Toget får sanntidsdata igjen fra Støren.');
-  assert.match((await page.locator('#detail-content .rt-row', {hasText: 'Glåmos'}).innerText()).replace(/\s+/g, ' '), /Planlagt 11:39/i);
+  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR registrerer bare unntaksvis tog mellom Røros og Støren. Der toget ikke er registrert, er tidene beregnet ut fra forsinkelsen der det sist ble registrert. Toget får sanntidsdata igjen fra Støren.');
+  // Glåmos: no registration of its own, the time is worked out from Røros (on time).
+  const glamos = page.locator('#detail-content .rt-row', {hasText: 'Glåmos'});
+  assert.match((await glamos.innerText()).replace(/\s+/g, ' '), /11:39/);
+  assert.match(await glamos.getAttribute('class'), /\bestimated\b/);
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
   assert.deepEqual(errors, []);
 });

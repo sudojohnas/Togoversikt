@@ -292,7 +292,7 @@ function renderGraphLiveNotice(items) {
   const stretch = noRegistrationStretch($('station-search').dataset.code);
   if (stretch) {
     notice.hidden = false;
-    notice.textContent = `Bane NOR registrerer bare unntaksvis tog på strekningen ${stretch.from}–${stretch.to}, så vi kan som regel ikke vise eksakte tidspunkt her. Der toget ikke er registrert, er tidene planlagte, og status er hentet fra der toget sist ble registrert. ${stretch.resumes}`;
+    notice.textContent = `Bane NOR registrerer bare unntaksvis tog på strekningen ${stretch.from}–${stretch.to}, så vi kan som regel ikke vise eksakte tidspunkt her. Der toget ikke er registrert, er tid og status beregnet ut fra forsinkelsen der toget sist ble registrert, og trenger ikke stemme for akkurat dette stoppet. ${stretch.resumes}`;
     return;
   }
   const blockpost = $('station-search').dataset.kind === 'Blokkpost';
@@ -1041,7 +1041,7 @@ function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, 
       times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-now"><span class="rt-exp">${esc(t)}</span></span>` : ''}</div>`;
     } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', departed(stop))}</div>`;
     const cls = ['rt-row', done(stop) ? 'done' : 'ahead', stop.state === 'current' ? 'current' : '', stop.passing ? 'passing' : 'stops',
-      isPlannedOnly(stop) ? 'route-planned-only' : '', planOnly ? 'no-live' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
+      isPlannedOnly(stop) ? 'route-planned-only' : '', planOnly ? 'no-live' : '', stop.estimated && !planOnly ? 'estimated' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
       i === 0 ? 'first' : '', i === route.length - 1 ? 'last' : '',
       i === liveIdx[0] ? 'first-live' : '', i === liveIdx.at(-1) ? 'last-live' : ''].filter(Boolean).join(' ');
     // Into this point the line has this point's colour; out of it, the next one's.
@@ -1230,10 +1230,12 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const fromPlannedPoint = blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && (stop.graph_passing || blockposts.has(stop.code)));
     if (plannedPointsChoice?.key !== itemKey) plannedPointsChoice = {key: itemKey, on: fromPlannedPoint};
     const showPlanned = graphTrain || plannedPointsChoice.on;
-    // Stations on a stretch where Bane NOR registers no trains: shown with
-    // «Planlagt», never hidden, and the route says why.
-    const unregistered = stop => Boolean(noRegistrationStretch(stop.code)) && !timed(stop);
-    const shownPlanned = stop => withoutLiveData(stop) || unregistered(stop);
+    // Stations on a stretch where Bane NOR seldom registers trains: never
+    // hidden, and the route says why. Ahead of the train they have a time
+    // worked out from where it was last registered; without one, «Planlagt».
+    const onStretch = stop => Boolean(noRegistrationStretch(stop.code));
+    const unregistered = stop => onStretch(stop) && !(stop.actual_arrival || stop.actual_departure || stop.actual);
+    const shownPlanned = stop => withoutLiveData(stop) || (onStretch(stop) && !timed(stop));
     const stretches = [...new Set(route.filter(unregistered).map(stop => noRegistrationStretch(stop.code)))];
     // Only the end the train comes to after the stretch: Støren for a train
     // to Trondheim, Røros for one to Hamar.
@@ -1242,7 +1244,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       const end = stretch.ends.find(item => route.slice(last + 1).some(stop => stop.code === item.code));
       return end ? `Toget får sanntidsdata igjen fra ${end.name}.` : stretch.resumes;
     };
-    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer bare unntaksvis tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Der toget ikke er registrert, er tidene planlagte. ${esc(resumesFor(stretch))}</p>`).join('');
+    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer bare unntaksvis tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Der toget ikke er registrert, er tidene beregnet ut fra forsinkelsen der det sist ble registrert. ${esc(resumesFor(stretch))}</p>`).join('');
     const routeView = (x.route || []).length ? stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];
     try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}
