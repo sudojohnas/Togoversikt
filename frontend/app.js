@@ -272,36 +272,30 @@ function isGraphSourced(x) {
 
 // Én gul boks over tavla for et punkt uten sanntidsdata: en blokkpost, eller
 // et punkt der tog fra rutegrafen er funnet i sanntid. Statusen til de togene
-// er hentet fra et annet stopp.
-// Den grå boksen om rutegraftog tas da inn i den gule. Gir false når den
-// gule boksen ikke vises.
-function renderGraphLiveNotice(items, when) {
+// er hentet fra et annet stopp. Den grå boksen om rutegraftog står for seg.
+function renderGraphLiveNotice(items) {
   const notice = $('graph-live-notice');
-  if (!notice) return false;
+  if (!notice) return;
   const blockpost = $('station-search').dataset.kind === 'Blokkpost';
   const live = items.some(x => x.graph_live);
   notice.hidden = !blockpost && !live;
-  if (notice.hidden) return false;
+  if (notice.hidden) return;
   const place = blockpost ? 'denne blokkposten' : 'dette punktet';
-  const fetched = when ? ` (hentet ${when})` : '';
-  const graphTrains = items.some(isGraphSourced);
   notice.textContent = `Bane NOR har ikke sanntidsdata for ${place}. ` + (live
-    ? `Status for tog som kjører, er hentet fra nærmeste stopp med sanntidsdata, og trenger ikke stemme for akkurat ${place}.` +
-      (graphTrains ? ` Andre tog har tider fra rutegrafen${fetched}, og de kan avvike fra faktisk trafikk.` : '')
-    : `Tidene er hentet fra rutegrafen${fetched} og kan avvike fra faktisk trafikk.`);
-  return true;
+    ? `Status for tog som kjører, er hentet fra nærmeste stopp med sanntidsdata, og trenger ikke stemme for akkurat ${place}.`
+    : 'Tidene er hentet fra rutegrafen og kan avvike fra faktisk trafikk.');
 }
 
 function renderGraphSourceNotice(items) {
+  renderGraphLiveNotice(items);
   const notice = $('graph-source-notice');
+  if (!notice) return;
   const graphItems = items.filter(isGraphSourced);
+  notice.hidden = !graphItems.length;
+  if (!graphItems.length) return;
   const times = graphItems.map(x => new Date(x.graph_checked_at || '')).filter(d => !Number.isNaN(d.getTime()));
   const latest = times.length ? new Date(Math.max(...times)) : null;
   const when = latest ? `${localDate(latest) === localDate(new Date()) ? '' : `${osloDayMonthFmt.format(latest)} `}kl. ${localTime(latest)}` : '';
-  const merged = renderGraphLiveNotice(items, when);
-  if (!notice) return;
-  notice.hidden = merged || !graphItems.length;
-  if (notice.hidden) return;
   // The two parts wrap as units; the dot between them is hidden when the
   // second part starts a new line (see .graph-source-parts in style.css).
   notice.innerHTML = `<span class="graph-source-icon" aria-hidden="true">i</span><span class="graph-source-text"><span class="graph-source-parts">` +
