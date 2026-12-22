@@ -77,6 +77,7 @@ export function placeName(name) {
 // register trains.
 export const NO_REGISTRATION_STRETCHES = [
   {from:'Røros', to:'Støren', codes:['GOS','REI','ÅLN','HDN','LLE','SIN','KOT','RGN'],
+    ends:[{code:'STØ',name:'Støren'},{code:'ROS',name:'Røros'}],
     resumes:'Sanntidsdata er tilgjengelig igjen fra Støren mot Trondheim og fra Røros mot Hamar.'},
 ];
 export function noRegistrationStretch(code) {

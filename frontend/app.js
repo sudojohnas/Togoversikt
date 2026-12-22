@@ -1130,7 +1130,14 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const unregistered = stop => Boolean(noRegistrationStretch(stop.code)) && !timed(stop);
     const shownPlanned = stop => withoutLiveData(stop) || unregistered(stop);
     const stretches = [...new Set(route.filter(unregistered).map(stop => noRegistrationStretch(stop.code)))];
-    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer ikke tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Tidene der er planlagte. ${esc(stretch.resumes)}</p>`).join('');
+    // Only the end the train comes to after the stretch: Støren for a train
+    // to Trondheim, Røros for one to Hamar.
+    const resumesFor = stretch => {
+      const last = route.findLastIndex(stop => stretch.codes.includes(stop.code));
+      const end = stretch.ends.find(item => route.slice(last + 1).some(stop => stop.code === item.code));
+      return end ? `Toget får sanntidsdata igjen fra ${end.name}.` : stretch.resumes;
+    };
+    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer ikke tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Tidene der er planlagte. ${esc(resumesFor(stretch))}</p>`).join('');
     const routeView = (x.route || []).length ? stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];
     try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}

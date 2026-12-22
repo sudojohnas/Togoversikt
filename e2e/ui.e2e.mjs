@@ -1467,7 +1467,8 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   assert.doesNotMatch(await row.innerText(), /Passert/);
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
-  assert.match(await page.locator('.stretch-note').innerText(), /Bane NOR registrerer ikke tog mellom Røros og Støren\. Tidene der er planlagte\./);
+  // Toget går mot Trondheim: bare Støren, der sanntiden kommer tilbake.
+  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR registrerer ikke tog mellom Røros og Støren. Tidene der er planlagte. Toget får sanntidsdata igjen fra Støren.');
   assert.match((await page.locator('#detail-content .rt-row', {hasText: 'Glåmos'}).innerText()).replace(/\s+/g, ' '), /Planlagt 11:39/i);
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
   assert.deepEqual(errors, []);
