@@ -114,6 +114,10 @@ function currentTrainQuery(fromTime=$('from').value || '00:00') {
 async function fetchLocations(q) { return searchLocationData(q); }
 
 function hideSuggestions() {
+  // A list still to be fetched after typing, or being fetched, is not shown
+  // after this: a place picked right after typing keeps the list closed.
+  clearTimeout(searchTimer);
+  suggestionRequest++;
   $('suggestions').hidden = true;
   $('station-search').setAttribute('aria-expanded','false');
   $('station-search').removeAttribute('aria-activedescendant');
@@ -326,7 +330,7 @@ function mobileStatus(x) {
   }
   if (x.graph_only) {
     const line = graphLineNumber(x);
-    return status(line ? `Rutegraf ${line}` : 'Rutegraf', '', true);
+    return status(line ? `Rutegraf ${line}` : 'Rutegraf', x.graph_until ? 'Tid ikke fastsatt' : '', true);
   }
   if (s.includes('Innstilt')) return status('Innstilt');
   if (s.includes('Forsinket')) {
@@ -405,7 +409,9 @@ function tableTime(x) {
   // On a phone on its side the word is hidden and the planned time struck through.
   const planned = delayed && x.planned_time && x.planned_time !== x.time
     ? `<small><span class="planned-word">Planlagt </span><span class="planned-clock">${esc(x.planned_time)}</span></small>` : '';
-  return `<span class="tt ${rowClass(x)}"><b>${esc(time)}</b>${planned}</span>`;
+  // A possible work train that passes without a time here: the time between.
+  const until = x.graph_until ? `<small class="graph-until">til ${esc(x.graph_until)}</small>` : '';
+  return `<span class="tt ${rowClass(x)}"><b>${esc(time)}</b>${planned}${until}</span>`;
 }
 
 function tableTrain(x) {
@@ -506,7 +512,8 @@ function mobileCard(x) {
   // På mobil står «Passerer» bare under tiden. Et tog som venter og har to
   // tider, står med ankomst og avgang.
   const passingLabel = x.passing_row || (x.passing && boardMode !== 'both');
-  const event = passingLabel ? '<small class="mc-passing">Passerer</small>'
+  const event = x.graph_until ? `<small class="graph-until">til ${esc(x.graph_until)}</small>`
+    : passingLabel ? '<small class="mc-passing">Passerer</small>'
     : boardMode === 'both' ? `<small>${eventLabel(x)}</small>` : '';
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const platform = String(x.platform || '').trim();
@@ -1115,6 +1122,12 @@ function graphDetailHtml(x, {route, lineNo, sourceLinks}) {
   // graphs give a time only where it is drawn, the stations between are shown
   // without times.
   const untimed = route.some(stop => !graphStopTime(stop));
+  // Opened from a station it passes without a time: the times around it.
+  const passing = selected && !graphStopTime(selected) ? (() => {
+    const at = route.indexOf(selected);
+    const before = route.slice(0, at).reverse().find(graphStopTime), after = route.slice(at + 1).find(graphStopTime);
+    return before && after ? `Mellom ${graphStopTime(before)} og ${graphArrivalTime(after)}` : '';
+  })() : '';
   return `
       <div class="detail-head"><div><div class="kicker">Rutegraftog</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${lineNo ? `<span class="detail-line">${esc(lineNo)}</span>` : ''}${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
       <p class="graph-train-note">${fullyCancelled ? 'Toget er innstilt ifølge rutegrafen hos Bane NOR.' : untimed
@@ -1124,6 +1137,7 @@ function graphDetailHtml(x, {route, lineNo, sourceLinks}) {
         ${cell('Avgang', first, graphStopTime(first))}
         ${first !== last ? cell('Ankomst', last, graphArrivalTime(last), duration ? `Kjøretid ${duration}` : '') : ''}
         ${here ? cell('Ved valgt punkt', here, graphTimeText(here), graphDwell(here) ? `Står ${graphDwell(here).minutes} min` : '', 'graph-here') : ''}
+        ${passing ? cell('Ved valgt punkt', selected, '', `${passing}, tid ikke fastsatt`, 'graph-here') : ''}
       </div>
       ${sourceLinks}
       <div class="route-head"><h3>Rute</h3><span class="graph-route-count">${route.length} punkter</span></div>

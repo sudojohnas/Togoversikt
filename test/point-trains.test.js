@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readWorkTrainPieces, stationsBetween, ownPieces } from '../src/point-trains.js';
+import { readWorkTrainPieces, stationsBetween, ownPieces, untimedWindow, workTrainsPassing } from '../src/point-trains.js';
 
 // Arbeidstog fra rutegrafene 22. og 23. desember 2026, slik parseren leser
 // dem: hvert stykke av toget med tidene som står i grafen, og andre tog i
@@ -158,4 +158,30 @@ test('stykker på samme stasjon uten et punkt alene settes sammen med opphold (5
   assert.deepEqual(codesOf(out),['TUN','FIN','TUN','HAU','UST','GEI','HOL','ÅL']);
   const finse=out.train.route[1];
   assert.deepEqual([finse.arrival_time,finse.time],['13:30','13:40']);
+});
+
+test('tog som passerer en stasjon uten tid: 55219 og 55220 på Os og Tolga, med tidene før og etter', () => {
+  const graph=[...rorosbanen,train(55219,[['ROS','08:34']]),train(55219,[['TYN','09:35']]),
+    train(55220,[['TYN','09:35']]),train(55220,[['ROS','12:11']]),
+    // Ikke tolket: ett punkt alene, og et arbeidstog som holder en strekning.
+    train(54679,[['TOL','10:30']]),train(53344,[['ROS','07:00']]),train(53344,[['TYN','15:13']])];
+  const sections=[{train_no:'53344',section_codes:['ROS','TYN']}];
+  const at=code=>workTrainsPassing(graph,code,sections).map(read=>{
+    const {from,to}=untimedWindow(read.route,code);
+    return `${read.train_no} ${from.time}–${to.time}`;
+  });
+  assert.deepEqual(at('OS'),['55219 08:34–09:35','55220 09:35–12:11']);
+  assert.deepEqual(at('TOL'),['55219 08:34–09:35','55220 09:35–12:11']);
+  // På Røros og Tynset har togene tid, og står på tavla som før.
+  assert.deepEqual(at('ROS'),[]);
+  assert.deepEqual(at('TYN'),[]);
+  // Et tog som ikke er arbeidstog, regnes ikke med.
+  assert.deepEqual(workTrainsPassing([...rorosbanen,train(2105,[['ROS','08:34']],{work:false}),train(2105,[['TYN','09:35']],{work:false})],'OS'),[]);
+});
+
+test('tidsrommet ved en stasjon uten tid: tiden før og etter, også etter en strekning med tider (53129 Dale)', () => {
+  const route=[{code:'VOS',time:'05:15'},{code:'BUL',time:'05:28'},{code:'DL',time:null,untimed:true},{code:'ARN',time:'09:15'}];
+  assert.deepEqual(Object.values(untimedWindow(route,'DL')).map(stop=>stop.code),['BUL','ARN']);
+  assert.equal(untimedWindow(route,'BUL'),null);
+  assert.equal(untimedWindow(route,'OSL'),null);
 });

@@ -118,3 +118,26 @@ export function readWorkTrainPieces(trains, trainNo, sections = []) {
     route: route.map(stop => cancelled ? {...stop, cancelled: true} : stop),
   }};
 }
+
+// The times around a station a read train passes without a time: the last
+// time before it and the first after it. Null when the train has a time
+// there, or does not pass it.
+export function untimedWindow(route, code) {
+  const index = (route || []).findIndex(stop => stop.code === code && stop.untimed);
+  if (index < 0) return null;
+  const from = route.slice(0, index).reverse().find(stop => stop.time);
+  const to = route.slice(index + 1).find(stop => stop.time);
+  return from && to ? {from, to} : null;
+}
+
+// The work trains in one graph (one line, one day: every part of it) that
+// pass a station without a time there, read safely (55219 Røros–Tynset
+// passes Os and Tolga). Each once, with the read route.
+export function workTrainsPassing(trains, code, sections = []) {
+  const numbers = [...new Set(trains.filter(train => train.work_hint).map(train => String(train.train_no)))];
+  return numbers.flatMap(trainNo => {
+    if (trains.some(train => String(train.train_no) === trainNo && (train.route || []).some(stop => stop.code === code))) return [];
+    const read = readWorkTrainPieces(trains, trainNo, sections);
+    return read?.safe && untimedWindow(read.train.route, code) ? [read.train] : [];
+  });
+}

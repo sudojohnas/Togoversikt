@@ -928,6 +928,10 @@ export function mergeDailyGraphResponses(responses=[], expected=responses.length
   return {
     trains:[...new Set(loaded.flatMap(response=>response.trains || []).map(String))],
     possible_work_trains:possible,
+    // Work trains that pass the location without a time there (the bundle
+    // reads them from whole graphs only).
+    passing_work_trains:[...new Map(loaded.flatMap(response=>response.passing_work_trains || [])
+      .map(train=>[train.journey_id,train])).values()],
     operational_markers:operationalMarkers,
     operational_sections:[...new Map(loaded.flatMap(response=>response.operational_sections || [])
       .map(section=>[[section.line_number,section.train_no,(section.section_codes || []).join('-'),section.time].join(':'),section])).values()],
@@ -1192,20 +1196,34 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
     const stop=locationStops.find(item=>item.date===date) || locationStops[0];
     return !stop || stop.time<fromTime || stop.time>toTime ? [] : [{train,stop}];
   });
+  // A possible work train that passes here without a time (Os for 55219
+  // Røros 08:34–Tynset 09:35): on the board for the time between the times
+  // before and after, from the time before it.
+  const passingCandidates=(response.passing_work_trains || []).flatMap(train=>{
+    if(siriCallNumbers.has(String(train.train_no))) return [];
+    const index=(train.route || []).findIndex(stop=>stop.code===locationCode && !stop.time);
+    if(index<0) return [];
+    const from=train.route.slice(0,index).reverse().find(stop=>stop.time);
+    const to=train.route.slice(index+1).find(stop=>stop.time);
+    if(!from || !to || from.time>toTime || to.time<fromTime) return [];
+    return [{train,stop:{...from,code:locationCode},until:to.time}];
+  });
   // The piece in the graph at this station may be only part of the train's
   // route. The whole route, as the train view shows it, names where the train
   // starts and ends, and whether it arrives or leaves here. A work train drawn
   // as a point is asked for too: the worker puts its pieces together, or says
   // it cannot be read.
-  const wholeRoutes=await graphWholeRoutes(date,locationCode,graphCandidates
-    .filter(({train})=>new Set((train.route || []).map(stop=>stop.code)).size>1 || train.work_hint)
+  const wholeRoutes=await graphWholeRoutes(date,locationCode,[...graphCandidates
+    .filter(({train})=>new Set((train.route || []).map(stop=>stop.code)).size>1 || train.work_hint),...passingCandidates]
     .map(({train,stop})=>({train_no:String(train.train_no),time:stop.time})));
-  const graphOnly=graphCandidates.flatMap(({train,stop})=>{
+  const graphOnly=[...graphCandidates,...passingCandidates].flatMap(({train,stop,until})=>{
     const metadata=metadataJourneyForTrain(metadataPlan.journeys,train.train_no,date);
     const route=(train.route || []).map(item=>({code:item.code,name:names.get(item.code) || item.code,time:item.time,
       ...(item.date?{date:item.date}:{})}));
     const resolved=wholeRoutes.get(graphRouteKey(train.train_no,stop.time));
     if(resolved===UNREADABLE_GRAPH_TRAIN) return [];
+    // Shown only when the worker reads it the same way, with its checks across graphs.
+    if(until && !(Array.isArray(resolved) && resolved.some(item=>item.code===locationCode && !item.time))) return [];
     const whole=longerGraphRoute(resolved,route);
     const singlePoint=route.length===1 && !whole;
     // A work train drawn as a short line at one station only, such as a
@@ -1228,6 +1246,8 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
       planned_time:stop.time,expected_time:null,actual_time:null,platform:'',passing:false,status:'Hentet fra rutegraf, ingen sanntidsdata',
       current_location:null,current_location_code:null,source:metadata?'Bane NOR SIRI PT + rutegraf':'Bane NOR rutegraf (tolket)',event_type:eventType,
       graph_fallback:true,graph_only:true,graph_route:route,graph_url:dailyGraphUrl(date,train.line_number),
+      // Kept on the board until the time after it, as a train that is still to come.
+      ...(until?{graph_until:until,active_until_time:until}:{}),
       ...(resolved?{graph_route_resolved:true}:{}),...(whole?{graph_whole_route:whole}:{}),...(event?{graph_event:event}:{}),
       ...((response.checked_at || response.source_time)?{graph_checked_at:response.checked_at || response.source_time}:{})}];
   });

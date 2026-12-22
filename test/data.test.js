@@ -1110,7 +1110,7 @@ test('merges independently processed daily graph lines', () => {
     {trains:['123','456'],possible_work_trains:[{train_no:'9002'}],graphs_loaded:1,source_time:'2026-10-06T10:02:00Z',checked_at:'2026-10-06T10:03:00Z'},
   ],3);
   assert.deepEqual(merged,{
-    trains:['123','456'],possible_work_trains:[{train_no:'9001'},{train_no:'9002'}],
+    trains:['123','456'],possible_work_trains:[{train_no:'9001'},{train_no:'9002'}],passing_work_trains:[],
     operational_markers:[],operational_sections:[],
     graphs_loaded:2,graphs_expected:3,source_time:'2026-10-06T10:02:00Z',checked_at:'2026-10-06T10:03:00Z',
   });

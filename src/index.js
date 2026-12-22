@@ -1,6 +1,6 @@
 import { DAILY_GRAPH_COUNT, extractDailyGraphData, graphResponseVersion, graphUrl, matchCandidateTrainNumbers } from './daily-graphs.js';
 import STATION_GRAPH_LINES from './station-graph-map.json' with { type: 'json' };
-import { POINT_TRAIN_EDGE_MINUTES, ownPieces, readWorkTrainPieces } from './point-trains.js';
+import { POINT_TRAIN_EDGE_MINUTES, ownPieces, readWorkTrainPieces, untimedWindow, workTrainsPassing } from './point-trains.js';
 import LOCATIONS from '../public/locations.json' with { type: 'json' };
 import { nearestFeatures } from './nearest-locations.js';
 import { ENTUR_ET_DATASETS, ENTUR_ET_URL, applyEnturActuals, combineArchives, enturActuals, mergeSiriSnapshot, siriArchiveKey, siriEtFares } from './siri-archive.js';
@@ -1030,7 +1030,17 @@ async function dailyGraphBundle(request, store) {
   // A part parsed since the check that found it is current again.
   const pending=tasks.filter((task,index)=>(!results[index] || results[index].stale) &&
     (check?.pending || []).includes(`${task.line}:${task.part}`));
-  return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),missing,stale,pending},
+  // Work trains that pass here without a time, read from their whole graph:
+  // only from a graph with every part loaded.
+  const lines=[...new Set(tasks.map(task=>task.line))];
+  const passingWorkTrains=lines.flatMap(line=>{
+    const own=tasks.map((task,index)=>task.line===line?results[index]:undefined).filter(result=>result!==undefined);
+    if(!own.every(Boolean)) return [];
+    const trains=own.flatMap(result=>result.possible_work_trains || []);
+    return workTrainsPassing(trains,locationCode,own.flatMap(result=>result.operational_sections || []));
+  });
+  return Response.json({...summarizeGraphData(combineGraphResults(date,loaded,tasks.length),locationCode,candidates),
+    passing_work_trains:passingWorkTrains,missing,stale,pending},
     {headers:{'Cache-Control':'public, max-age=60'}});
 }
 
@@ -1113,21 +1123,33 @@ function graphPieceReader(date, store) {
 // the train at the location is not such a train: it is then followed as
 // usual. {route} when it is read safely, from start to end with the stations
 // filled in without times, and {unreadable} when it cannot be read safely
-// and is not to be shown.
+// and is not to be shown. A train that passes the location without a time
+// there is found by the time it has before it (55219 at Os: Røros 08:34).
 async function workTrainPiecesAt(reader, date, trainNo, locationCode, time) {
   const {lineTrains}=reader;
   const [hours,minutes]=time.split(':').map(Number), wanted=hours*60+minutes;
   const linesAt=code=>STATION_GRAPH_LINES[code] || [];
-  const isHere=train=>String(train.train_no)===trainNo && (train.route || []).some(stop=>
-    stop.code===locationCode && Math.abs(Number(stop.minute)-wanted)<=GRAPH_TRAIN_TOLERANCE);
-  let line=null, trains=null;
+  const near=stop=>Math.abs(Number(stop.minute)-wanted)<=GRAPH_TRAIN_TOLERANCE;
+  const isHere=train=>String(train.train_no)===trainNo && (train.route || []).some(stop=>stop.code===locationCode && near(stop));
+  let line=null, trains=null, read=null;
   for(const candidate of linesAt(locationCode)) {
     const all=await lineTrains(date,candidate);
     if(all.some(isHere)) { line=candidate; trains=all; break; }
   }
-  // With a part of a graph missing, a piece of the train may be in it.
-  if(!trains?.complete) return null;
-  const read=readWorkTrainPieces(trains,trainNo,trains.sections || []);
+  if(trains) {
+    // With a part of a graph missing, a piece of the train may be in it.
+    if(!trains.complete) return null;
+    read=readWorkTrainPieces(trains,trainNo,trains.sections || []);
+  } else {
+    for(const candidate of linesAt(locationCode)) {
+      const all=await lineTrains(date,candidate);
+      if(!all.complete || !all.some(train=>String(train.train_no)===trainNo)) continue;
+      const passing=readWorkTrainPieces(all,trainNo,all.sections || []);
+      const window=passing?.safe ? untimedWindow(passing.train.route,locationCode) : null;
+      if(window && near(window.from)) { line=candidate; trains=all; read=passing; break; }
+    }
+    if(!trains) return null;
+  }
   if(!read || read.edge) return null;
   // The train may go on in another graph through one of its stations: then
   // it is followed as usual. Its pieces in another graph through the same

@@ -1092,6 +1092,16 @@ test('a work train drawn only as points is read from start to end, or not shown 
   assert.deepEqual((await find('55219')).map(text),[['ROS 08:34','OS','TOL','TYN 09:35']]);
   assert.deepEqual(await find('53344'),[]);
   assert.deepEqual(await find('50818'),[]);
+  // Tavla på Os får togene som går forbi uten tid der, fra den hele grafen.
+  const bundle=async location=>(await (await worker.fetch(new Request(
+    `https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=${location}`),{ROUTE_GRAPHS:store},{waitUntil(){}})).json()).passing_work_trains;
+  assert.deepEqual((await bundle('OS')).map(train=>text(train)),[['ROS 08:34','OS','TOL','TYN 09:35'],['TYN 09:35','TOL','OS','ROS 12:11']]);
+  assert.deepEqual(await bundle('ROS'),[]);
+  // Toget slås opp fra Os med tiden før: Røros 08:34. En annen tid finner det ikke.
+  const os=await route('55219','OS','08:34');
+  assert.deepEqual(text(os),['ROS 08:34','OS','TOL','TYN 09:35']);
+  assert.equal((await worker.fetch(new Request(
+    `https://togoversikt.no/api/daily-graph-train?date=${today}&train=55219&location=OS&time=11:00`),{ROUTE_GRAPHS:store},{})).status,404);
   // Mangler grafen, finnes ikke toget.
   const partial={async get(key){ return /:11$/.test(key)?null:store.get(key); }};
   const without=await worker.fetch(new Request(
