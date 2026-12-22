@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withRegisteredDelay, estimateOnStretch, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -2037,13 +2037,15 @@ function journey2385() {
   ]};
 }
 
-test('a stop without its own forecast gets the delay from where the train was last registered', () => {
-  const route=withRegisteredDelay(journey2385()).route;
+test('a stop without its own forecast gets the delay at the nearest point with a forecast or a registration', () => {
+  const route=withNearestDelay(journey2385()).route;
   const byCode=Object.fromEntries(route.map(call=>[call.code,call]));
   assert.equal(byCode.GOS.expected_arrival_iso,'2026-12-22T15:58:00+01:00','Glåmos on the stretch: Røros +5');
   assert.equal(byCode.GOS.expected_departure_iso,'2026-12-22T15:59:00+01:00');
   assert.deepEqual(byCode.GOS.delay_source,{kind:'recorded',name:'Røros'});
-  assert.equal(byCode['STØ'].expected_arrival_iso,'2026-12-22T17:28:00+01:00','Støren has no forecast: Røros +5');
+  // Støren has no forecast: Trondheim S's forecast (+2, 47 min on) is nearer than Røros (+5, 1 h 44 min back).
+  assert.equal(byCode['STØ'].expected_arrival_iso,'2026-12-22T17:25:00+01:00');
+  assert.deepEqual(byCode['STØ'].delay_source,{kind:'forecast',name:'Trondheim S'});
   assert.equal(byCode.TND.expected_arrival_iso,'2026-12-22T18:12:00+01:00','a forecast of its own is kept');
   const [glamos]=queryDataset({journeys:[journey2385()]},'GOS','2026-12-22','00:00','23:59',true,'arrival');
   assert.equal(glamos.status,'Forsinket +5 min');
@@ -2051,7 +2053,7 @@ test('a stop without its own forecast gets the delay from where the train was la
   assert.deepEqual(glamos.delay_source,{kind:'recorded',name:'Røros'});
   // Not yet registered anywhere: nothing to go by, the timetable stands.
   const planned=journey2385(); planned.route=planned.route.map(call=>({...call,actual_arrival_iso:'',actual_departure_iso:'',actual_iso:'',state:'estimated'}));
-  assert.equal(withRegisteredDelay(planned),planned);
+  assert.equal(withNearestDelay(planned),planned);
 });
 
 test('on Røros–Støren the board takes time and status from the train\'s journey, not the timetable echo', () => {

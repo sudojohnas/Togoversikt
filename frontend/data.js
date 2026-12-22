@@ -497,40 +497,60 @@ function previousDayWindow(call, selectedDate, fromTime, eventType) {
   if(!(age>0 && age<UNCONFIRMED_OVERDUE_MINUTES)) return null;
   return {include:true,clock:isoClock(iso),overdue:true,day_offset:-1};
 }
-// A stop with no forecast of its own after the last point where the train was
-// registered gets that point's delay: the stops where Bane NOR seldom
-// registers trains (Røros–Støren), whose forecast in SIRI ET only repeats the
-// timetable, and any later stop without a forecast. «2385 left Røros 5 min
-// late» puts it at Glåmos 5 min late, not on time.
-function lastRegisteredDelay(call) {
-  for(const [actual,planned] of [['actual_departure_iso','aimed_departure_iso'],['actual_arrival_iso','aimed_arrival_iso'],['actual_iso','planned_iso']]) {
-    const a=Date.parse(call[actual] || ''), b=Date.parse(call[planned] || '');
+// A stop with no forecast of its own, ahead of the train, gets the delay at
+// the nearest point with a forecast or a registration, before or after it:
+// the stops where Bane NOR seldom registers trains (Røros–Støren), whose
+// forecast in SIRI ET only repeats the timetable, and any other stop without
+// a forecast. Glåmos goes by Røros just behind it, Kotsøy by Støren's
+// forecast just ahead.
+const plannedAt=call=>Date.parse(call?.aimed_arrival_iso || call?.aimed_departure_iso || call?.planned_iso || '');
+function delayBetween(call,pairs) {
+  for(const [real,planned] of pairs) {
+    const a=Date.parse(call[real] || ''), b=Date.parse(call[planned] || '');
     if(Number.isFinite(a) && Number.isFinite(b)) return a-b;
   }
   return null;
 }
-export function withRegisteredDelay(journey) {
+const registeredDelay=call=>delayBetween(call,[['actual_departure_iso','aimed_departure_iso'],['actual_arrival_iso','aimed_arrival_iso'],['actual_iso','planned_iso']]);
+const forecastDelay=call=>delayBetween(call,[['expected_arrival_iso','aimed_arrival_iso'],['expected_departure_iso','aimed_departure_iso'],['expected_iso','planned_iso']]);
+// The nearer in time of the two wins; at equal distance, the registration.
+function nearestDelaySource(at,registered,forecast) {
+  const options=[registered && {...registered,distance:Math.abs(at-registered.at)},forecast && {...forecast,distance:Math.abs(forecast.at-at)}]
+    .filter(option=>option && option.delay!=null && Number.isFinite(option.distance));
+  return options.sort((a,b)=>a.distance-b.distance || (a.kind==='recorded'?-1:1))[0] || null;
+}
+const isRegistered=call=>Boolean(call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso);
+const hasOwnForecast=call=>Boolean(call.expected_arrival_iso || call.expected_departure_iso || call.expected_iso);
+export function withNearestDelay(journey) {
   const route=journey?.route;
   if(!Array.isArray(route) || !route.length) return journey;
-  const lastIndex=route.findLastIndex(call=>call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso);
+  const lastIndex=route.findLastIndex(isRegistered);
   if(lastIndex<0 || lastIndex===route.length-1) return journey;
-  const last=route[lastIndex], measured=lastRegisteredDelay(last);
-  if(measured==null) return journey;
-  // A train does not leave a station early: an early arrival is on time.
-  // Whole minutes, as the board counts a delay: a full minute past the plan.
-  const delay=Math.max(0,Math.floor(measured/60000))*60000;
-  const shift=iso=>{ const at=Date.parse(iso || ''); return Number.isFinite(at)?epochOsloIso(Math.round((at+delay)/1000)):''; };
+  const last=route[lastIndex];
+  const registered={kind:'recorded',name:last.name || last.code,at:plannedAt(last),delay:registeredDelay(last)};
+  // A forecast to go by: a stop of its own, not on a stretch where the
+  // forecast only repeats the timetable.
+  const forecastAt=index=>{
+    const call=route.slice(index+1).find(later=>!isRegistered(later) && hasOwnForecast(later) && !noRegistrationStretch(later.code) &&
+      String(later.status_raw || '').toLowerCase()!=='cancelled');
+    return call ? {kind:'forecast',name:call.name || call.code,at:plannedAt(call),delay:forecastDelay(call)} : null;
+  };
   let changed=false;
   const estimated=route.map((call,index)=>{
     if(index<=lastIndex || String(call.status_raw || '').toLowerCase()==='cancelled') return call;
-    const ownForecast=Boolean(call.expected_arrival_iso || call.expected_departure_iso || call.expected_iso);
-    if(ownForecast && !noRegistrationStretch(call.code)) return call;
+    if(hasOwnForecast(call) && !noRegistrationStretch(call.code)) return call;
+    const source=nearestDelaySource(plannedAt(call),registered,forecastAt(index));
+    if(!source) return call;
+    // A train does not leave a station early: an early arrival is on time.
+    // Whole minutes, as the board counts a delay: a full minute past the plan.
+    const delay=Math.max(0,Math.floor(source.delay/60000))*60000;
+    const shift=iso=>{ const at=Date.parse(iso || ''); return Number.isFinite(at)?epochOsloIso(Math.round((at+delay)/1000)):''; };
     changed=true;
     const expected_arrival_iso=shift(call.aimed_arrival_iso), expected_departure_iso=shift(call.aimed_departure_iso);
     const expected_iso=shift(call.planned_iso || call.aimed_arrival_iso || call.aimed_departure_iso);
     return {...call,expected_arrival_iso,expected_departure_iso,expected_iso,expected:isoClock(expected_iso),
       status_raw:delay?'delayed':call.status_raw==='delayed'?'':call.status_raw,estimated:true,
-      ...(delay?{delay_source:{kind:'recorded',name:last.name || last.code}}:{})};
+      delay_source:{kind:source.kind,name:source.name}};
   });
   return changed?{...journey,route:estimated}:journey;
 }
@@ -558,7 +578,7 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
   const items=[];
   const nearMidnight=includeOverdue && minutes(fromTime)<UNCONFIRMED_OVERDUE_MINUTES;
   for(const registeredJourney of dataset.journeys) {
-    const journey=withRegisteredDelay(registeredJourney);
+    const journey=withNearestDelay(registeredJourney);
     const occurrences=locationOccurrences(journey,locationCode);
     occurrences.forEach((call,occurrence)=>{
       let window=callWindowState(call,selectedDate,fromTime,toTime,includeOverdue,eventType);
@@ -1644,10 +1664,14 @@ function graphPointCall(journey,item,locationCode,date,locationName) {
   };
   const next=route.find(call=>callSortTime(call)>at && !call.actual_iso && delayOf(call,'expected')!=null);
   const last=route.filter(call=>callSortTime(call)<=at && call.actual_iso).at(-1);
-  const delay=next ? delayOf(next,'expected') : last ? delayOf(last,'actual') : null;
+  // The nearest point with a forecast or a registration, before or after.
+  const source=nearestDelaySource(at,
+    last && {kind:'recorded',name:last.name || last.code,at:callSortTime(last),delay:delayOf(last,'actual')},
+    next && {kind:'forecast',name:next.name || next.code,at:callSortTime(next),delay:delayOf(next,'expected')});
+  const delay=source?.delay ?? null;
   const expected=delay && delay>=60000 ? new Date(at+delay) : null;
   // No forecast for this point: where the delay shown comes from.
-  const delaySource=expected ? (next ? {kind:'forecast',name:next.name || next.code} : {kind:'recorded',name:last.name || last.code}) : null;
+  const delaySource=expected ? {kind:source.kind,name:source.name} : null;
   const expectedIso=expected ? epochOsloIso(Math.round(expected.getTime()/1000)) : '';
   return {code:locationCode,name:locationName || locationCode,planned_iso:aimed,expected_iso:expectedIso,actual_iso:'',
     aimed_arrival_iso:aimed,aimed_departure_iso:aimed,expected_arrival_iso:expectedIso,expected_departure_iso:expectedIso,
@@ -1913,7 +1937,7 @@ function secondsLate(call) {
 }
 export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
   if(!registeredJourney) return null;
-  const journey=withRegisteredDelay(registeredJourney);
+  const journey=withNearestDelay(registeredJourney);
   const selected=selectedCall(journey,locationCode), current=currentPosition(journey);
   const currentIndex=current ? journey.route.indexOf(current) : -1;
   const route=journey.route.map((call,index)=>({code:call.code,name:call.name,planned:call.planned,expected:call.expected,actual:call.actual,
