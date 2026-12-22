@@ -282,7 +282,7 @@ function renderGraphLiveNotice(items) {
   if (notice.hidden) return;
   const place = blockpost ? 'denne blokkposten' : 'dette punktet';
   notice.textContent = `Bane NOR har ikke sanntidsdata for ${place}. ` + (live
-    ? `Status for tog som kjører, er hentet fra nærmeste stopp med sanntidsdata, og trenger ikke stemme for akkurat ${place}.`
+    ? `Status og tid for tog som kjører, er beregnet ut fra forsinkelsen ved nærmeste punkt med sanntidsdata, og trenger ikke stemme for akkurat ${place}.`
     : 'Tidene er hentet fra rutegrafen og kan avvike fra faktisk trafikk.');
 }
 

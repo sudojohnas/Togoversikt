@@ -1415,7 +1415,7 @@ test('rutegraftog som kjører i Togkart: en gul boks og togvisningen sier at sta
   assert.match(text, /\+4 min/);
   assert.doesNotMatch(text, /Rutegraf|Ingen prognose/);
   // Én gul boks over tavla sier at statusen er hentet fra et annet stopp.
-  assert.match(await page.locator('#graph-live-notice').innerText(), /Status for tog som kjører, er hentet fra nærmeste stopp med sanntidsdata, og trenger ikke stemme for akkurat dette punktet\./);
+  assert.match(await page.locator('#graph-live-notice').innerText(), /Status og tid for tog som kjører, er beregnet ut fra forsinkelsen ved nærmeste punkt med sanntidsdata, og trenger ikke stemme for akkurat dette punktet\./);
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
   const status = (await page.locator('.detail-grid > div', {hasText: 'Status'}).innerText()).replace(/\s+/g, ' ');
