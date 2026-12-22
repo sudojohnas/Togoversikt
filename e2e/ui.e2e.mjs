@@ -1389,7 +1389,7 @@ test('tavla sier fra når rutetabellen er en eldre kopi', async t => {
   assert.match(await page.locator('#data-warning').innerText(), /Rutetabellen er sist oppdatert kl\.\s10:34/);
 });
 
-test('rutegraftog som kjører i Togkart: kortet og togvisningen sier at forsinkelsen er fra et annet punkt', async t => {
+test('rutegraftog som kjører i Togkart: en gul boks og togvisningen sier at statusen er fra et annet punkt', async t => {
   const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
   // Toget er bare i rutegrafen på Oslo S. Togkart har det i gang, registrert
   // 4 min forsinket på Lillestrøm, men har ikke Oslo S i ruta.
@@ -1410,9 +1410,9 @@ test('rutegraftog som kjører i Togkart: kortet og togvisningen sier at forsinke
   const text = (await row.innerText()).replace(/\s+/g, ' ');
   assert.match(text, /12:14/);
   assert.match(text, /\+4 min/);
-  assert.match(text, /Ingen prognose her/);
-  assert.match(text, /anslått fra\s*Lillestrøm/);
-  assert.doesNotMatch(text, /Rutegraf/);
+  assert.doesNotMatch(text, /Rutegraf|Ingen prognose/);
+  // Én gul boks over tavla sier at statusen er hentet fra et annet stopp.
+  assert.match(await page.locator('#graph-live-notice').innerText(), /Status for tog som kjører, er hentet fra nærmeste stopp med sanntidsdata, og trenger ikke stemme for akkurat dette punktet\./);
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
   const status = (await page.locator('.detail-grid > div', {hasText: 'Status'}).innerText()).replace(/\s+/g, ' ');

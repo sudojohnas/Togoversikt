@@ -4833,6 +4833,25 @@ body {
 .planned-note[hidden] {
   display: none;
 }
+.graph-live-notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #f0d9a0;
+  border-radius: 10px;
+  background: #fff6e0;
+  color: #7a5200;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.graph-live-notice[hidden] {
+  display: none;
+}
+:root[data-theme="dark"] .graph-live-notice {
+  border-color: #6b5320;
+  background: #2e2410;
+  color: #f2d18b;
+}
 :root[data-theme="dark"] .planned-switch {
   color: #9fb0bf;
 }

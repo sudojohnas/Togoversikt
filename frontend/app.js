@@ -171,7 +171,6 @@ function selectLocation(location) {
   syncSearchClear();
   $('station-search').dataset.code = location.code;
   $('station-search').dataset.kind = location.kind;
-  $('blockpost-notice').hidden = location.kind !== 'Blokkpost';
 }
 
 // A train from the search opens in the train view. The board behind it and
@@ -271,15 +270,38 @@ function isGraphSourced(x) {
   return Boolean(x.graph_only || (String(x.status || '').includes('Innstilt') && shouldApplyGraphCancellationDetail(x)));
 }
 
+// Én gul boks over tavla for et punkt uten sanntidsdata: en blokkpost, eller
+// et punkt der tog fra rutegrafen er funnet i sanntid. Statusen til de togene
+// er hentet fra et annet stopp.
+// Den grå boksen om rutegraftog tas da inn i den gule. Gir false når den
+// gule boksen ikke vises.
+function renderGraphLiveNotice(items, when) {
+  const notice = $('graph-live-notice');
+  if (!notice) return false;
+  const blockpost = $('station-search').dataset.kind === 'Blokkpost';
+  const live = items.some(x => x.graph_live);
+  notice.hidden = !blockpost && !live;
+  if (notice.hidden) return false;
+  const place = blockpost ? 'denne blokkposten' : 'dette punktet';
+  const fetched = when ? ` (hentet ${when})` : '';
+  const graphTrains = items.some(isGraphSourced);
+  notice.textContent = `Bane NOR har ikke sanntidsdata for ${place}. ` + (live
+    ? `Status for tog som kjører, er hentet fra nærmeste stopp med sanntidsdata, og trenger ikke stemme for akkurat ${place}.` +
+      (graphTrains ? ` Andre tog har tider fra rutegrafen${fetched}, og de kan avvike fra faktisk trafikk.` : '')
+    : `Tidene er hentet fra rutegrafen${fetched} og kan avvike fra faktisk trafikk.`);
+  return true;
+}
+
 function renderGraphSourceNotice(items) {
   const notice = $('graph-source-notice');
-  if (!notice) return;
   const graphItems = items.filter(isGraphSourced);
-  notice.hidden = !graphItems.length;
-  if (!graphItems.length) return;
   const times = graphItems.map(x => new Date(x.graph_checked_at || '')).filter(d => !Number.isNaN(d.getTime()));
   const latest = times.length ? new Date(Math.max(...times)) : null;
   const when = latest ? `${localDate(latest) === localDate(new Date()) ? '' : `${osloDayMonthFmt.format(latest)} `}kl. ${localTime(latest)}` : '';
+  const merged = renderGraphLiveNotice(items, when);
+  if (!notice) return;
+  notice.hidden = merged || !graphItems.length;
+  if (notice.hidden) return;
   // The two parts wrap as units; the dot between them is hidden when the
   // second part starts a new line (see .graph-source-parts in style.css).
   notice.innerHTML = `<span class="graph-source-icon" aria-hidden="true">i</span><span class="graph-source-text"><span class="graph-source-parts">` +
@@ -522,12 +544,8 @@ function overdueDisplay(x) {
 // Når den planlagte tiden har passert uten at toget er meldt avgått (eller
 // ankommet), vises den nyeste forventede tiden fra Bane NOR. Har også den
 // passert, står det at hendelsen ikke er bekreftet.
-// Et punkt uten egen prognose (blokkpost): forsinkelsen er hentet fra et
-// annet punkt i ruta, og det skal stå hvor.
-function delaySourceParts(source) {
-  if (!source?.name) return null;
-  return ['Ingen prognose her', `anslått fra\u00a0${source.name}`];
-}
+// Et punkt uten egen prognose (blokkpost): togvisningen sier hvor
+// forsinkelsen er hentet fra.
 function delaySourceSentence(source) {
   if (!source?.name) return '';
   return `Ingen prognose her. Forsinkelsen er ${source.kind === 'forecast' ? `fra prognosen for ${source.name}` : `registrert på ${source.name}`}.`;
@@ -540,8 +558,8 @@ function unconfirmedNote(x) {
   const expected = delayMinutes(x) ? x.time : '';
   // Hver del holdes samlet på én linje; skilleprikken forsvinner der teksten brytes.
   const note = (...parts) => `<small class="unconfirmed-note"><span class="note-parts">${parts.map((part, i) => `<span class="note-part">${i ? '<span class="sr-only">· </span>' : ''}${esc(part)}</span>`).join('')}</span></small>`;
-  const fromElsewhere = expected && delaySourceParts(x.delay_source);
-  if (fromElsewhere) return note(...fromElsewhere);
+  // Statusen er hentet fra et annet punkt: det sier den gule boksen over tavla.
+  if (x.graph_live) return '';
   const remaining = Number(x.unconfirmed_remaining_minutes);
   if (Number.isFinite(remaining) && remaining > 0) {
     return expected ? note(`Forventet\u00a0${expected}`, `${kind} ikke\u00a0bekreftet`) : note(`${kind[0].toUpperCase()}${kind.slice(1)} ikke\u00a0bekreftet`);
@@ -1207,7 +1225,6 @@ $('station-search').addEventListener('input', () => {
   if (!typedOver && selectedLocation && $('station-search').dataset.code) typedOver = {location: selectedLocation, notices: lastOperationalNotices};
   $('station-search').dataset.code = '';
   $('station-search').dataset.kind = '';
-  $('blockpost-notice').hidden = true;
   lastOperationalNotices = [];
   renderOperationalNotices();
   clearTimeout(searchTimer);
