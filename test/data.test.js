@@ -1846,3 +1846,51 @@ test('a graph train on the board of a block post opens with real-time data when 
     globalThis.fetch=originalFetch;
   }
 });
+
+test('a train the board of a block post has from the graphs only shows its real-time status when Togkart has it running', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-06-15T12:30:00+02:00')});
+  const epoch=iso=>Date.parse(iso)/1000;
+  const graph={date:'2026-06-15',trains:[],graphs_loaded:1,graphs_expected:1,checked_at:'2026-06-15T01:50:00+02:00',possible_work_trains:[
+    {journey_id:'graph:2026-06-15:8:330:12:20:1',train_no:'330',line_number:8,origin_code:'HMR',destination_code:'EVL',work_hint:false,
+      route:[{code:'HMR',time:'12:20',minute:740},{code:'KRK',time:'12:50',minute:770},{code:'EVL',time:'12:52',minute:772}]},
+    {journey_id:'graph:2026-06-15:8:10805:12:40:1',train_no:'10805',line_number:8,origin_code:'HMR',destination_code:'EVL',work_hint:true,
+      route:[{code:'HMR',time:'12:40',minute:760},{code:'KRK',time:'12:55',minute:775},{code:'EVL',time:'12:58',minute:778}]}]};
+  const fare={train_id:'330:2026-06-15',train_no:330,company:'VY',line_no:'RE10',origin:'HOV',destination:'EVL',stopindex:1,stops:[
+    {city:'LHM',std:epoch('2026-06-15T11:36:00+02:00'),atd:epoch('2026-06-15T11:36:20+02:00')},
+    {city:'HMR',sta:epoch('2026-06-15T12:18:00+02:00'),std:epoch('2026-06-15T12:20:00+02:00'),ata:epoch('2026-06-15T12:19:00+02:00'),atd:epoch('2026-06-15T12:21:10+02:00')},
+    {city:'EVL',sta:epoch('2026-06-15T12:52:00+02:00'),eta:epoch('2026-06-15T12:54:00+02:00')}]};
+  const et='<Siri><ServiceDelivery><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><LineRef>RE10</LineRef><DatedVehicleJourneyRef>330:2026-06-15</DatedVehicleJourneyRef><OriginName>Lillehammer</OriginName><DestinationName>Skien</DestinationName><OperatorRef>VY</OperatorRef><VehicleRef>330</VehicleRef><EstimatedCalls><EstimatedCall><StopPointRef>EVL</StopPointRef><StopPointName>Eidsvoll</StopPointName><AimedArrivalTime>2026-06-15T12:52:00+02:00</AimedArrivalTime></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney></EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>';
+  const asked=[];
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const path=String(url);
+    if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
+    if(path.startsWith('/api/pt')) return new Response('<Siri><ServiceDelivery><ProductionTimetableDelivery><DatedTimetableVersionFrame></DatedTimetableVersionFrame></ProductionTimetableDelivery></ServiceDelivery></Siri>');
+    if(path.startsWith('/api/daily-graph-lines')) return Response.json({location:'KRK',lines:[8]});
+    if(path.startsWith('/api/daily-graph-train')) return Response.json({detail:'ingen'},{status:404});
+    if(path.startsWith('/api/daily-graphs')) return Response.json(graph);
+    if(path.startsWith('/api/sm')) return new Response('<Siri><ServiceDelivery><StopMonitoringDelivery></StopMonitoringDelivery></ServiceDelivery></Siri>');
+    if(path.startsWith('/api/togkart?trains=')) { asked.push(path); return Response.json({Fares:[fare]}); }
+    if(path.startsWith('/api/togkart')) return Response.json({Fares:[]});
+    if(path.startsWith('/api/et')) return new Response(et);
+    throw new Error(`Uventet kall: ${path}`);
+  };
+  try {
+    const result=await queryTrains({locationCode:'KRK',location:'Kråkvål BP',date:'2026-06-15',today:'2026-06-15',fromTime:'12:30',toTime:'23:59'});
+    assert.deepEqual(asked.filter(path=>path.startsWith('/api/togkart')),['/api/togkart?trains=10805,330']);
+    const train=result.items.find(item=>item.train_no==='330');
+    assert.equal(train.graph_live,true);
+    assert.ok(!train.graph_only);
+    assert.equal(train.planned_time,'12:50');
+    // The forecast for Eidsvoll (+2) gives the time at the block post.
+    assert.equal(train.expected_time,'12:52');
+    assert.match(train.status,/Forsinket|I rute/);
+    assert.equal(train.origin,'Lillehammer');
+    assert.equal(train.destination,'Skien');
+    // Not in Togkart: still from the graph.
+    const other=result.items.find(item=>item.train_no==='10805');
+    assert.equal(other.graph_only,true);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});

@@ -181,7 +181,11 @@ test('looks up one train in Togkart by its number, wherever it runs', async () =
     const response=await worker.fetch(new Request('https://togoversikt.no/api/togkart?train=601'),{},{});
     assert.equal(response.status,200);
     assert.deepEqual((await response.json()).Fares.map(fare=>fare.train_no),[601]);
-    for(const bad of ['', '?train=abc', '?train=1234567']) {
+    // Several trains at once: the trains a board has from the graphs only.
+    const several=await worker.fetch(new Request('https://togoversikt.no/api/togkart?trains=2,601,9'),{},{});
+    assert.deepEqual((await several.json()).Fares.map(fare=>fare.train_no),[601,2]);
+    const tooMany=Array.from({length:61},(_,i)=>i+1).join(',');
+    for(const bad of ['', '?train=abc', '?train=1234567', '?trains=1,,2', `?trains=${tooMany}`]) {
       assert.equal((await worker.fetch(new Request(`https://togoversikt.no/api/togkart${bad}`),{},{})).status,400);
     }
   } finally {

@@ -100,11 +100,13 @@ export function estimatedTimetableFor(index, {locationCode='', trainNumbers=[]}=
   return new TextDecoder().decode(index.bytes);
 }
 
-// The trains at a place, or one train wherever it runs.
+// The trains at a place, or some trains (numbers separated by commas)
+// wherever they run.
 export function filterTogkartPayload(payload, locationCode='', trainNo='') {
+  const numbers=new Set(String(trainNo).split(',').filter(Boolean));
   return {...payload,Fares:(payload?.Fares || []).filter(fare=>locationCode ?
     fare?.origin===locationCode || fare?.destination===locationCode || (fare?.stops || []).some(stop=>stop?.city===locationCode) :
-    String(fare?.train_no ?? '')===String(trainNo))};
+    numbers.has(String(fare?.train_no ?? '')))};
 }
 
 export class LiveFeeds {
@@ -132,7 +134,7 @@ export class LiveFeeds {
       }
       if(url.pathname==='/togkart') {
         const feed=await this.feed('togkart');
-        const body=JSON.stringify(filterTogkartPayload(feed.payload,url.searchParams.get('location') || '',url.searchParams.get('train') || ''));
+        const body=JSON.stringify(filterTogkartPayload(feed.payload,url.searchParams.get('location') || '',url.searchParams.get('train') || url.searchParams.get('trains') || ''));
         return this.answer(body,'application/json; charset=utf-8',feed);
       }
       return new Response('Not found',{status:404});

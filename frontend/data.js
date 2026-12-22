@@ -1460,6 +1460,88 @@ function sourceStatus(graphResult, realtimeUnavailable=false) {
     graphs_loaded:Number(graphResult?.graphs_loaded) || 0,graphs_expected:Number(graphResult?.graphs_expected) || 0,
     graphs_pending:Number(graphResult?.graphs_pending) || 0};
 }
+// Trains the board has from the graphs only: at a block post, or any other
+// point without real-time data, no feed has the train there. Togkart may
+// still have it running: then a point is put in its route at the time the
+// graph gives, with the train's delay from the next forecast or the last
+// registered stop, and the board shows it like any other train there.
+const togkartTrainsCache=new Map();
+async function getTogkartTrains(numbers) {
+  const key=[...numbers].sort().join(',');
+  const cached=togkartTrainsCache.get(key);
+  if(cached && Date.now()-cached.ts<20000) return cached.promise;
+  const entry={ts:Date.now(),promise:fetchJson(`/api/togkart?trains=${key}`).then(parseTogkart)};
+  if(togkartTrainsCache.size>50) togkartTrainsCache.clear();
+  togkartTrainsCache.set(key,entry);
+  try { return await entry.promise; }
+  catch(error) { if(togkartTrainsCache.get(key)===entry) togkartTrainsCache.delete(key); throw error; }
+}
+function graphPointCall(journey,item,locationCode,date,locationName) {
+  const point=(item.graph_route || []).find(stop=>stop.code===locationCode && stop.time===item.planned_time)
+    || (item.graph_route || []).find(stop=>stop.code===locationCode);
+  const time=point?.time || item.planned_time || item.time;
+  if(!time) return null;
+  const aimed=zonedIso(point?.date || (item.day_offset ? addDays(date,item.day_offset) : date),time), at=Date.parse(aimed);
+  const route=journey.route;
+  if(!(at>=callSortTime(route[0])-30*60000 && at<=callSortTime(route.at(-1))+30*60000)) return null;
+  const delayOf=(call,kind)=>{
+    for(const [actual,planned] of kind==='actual' ?
+      [['actual_departure_iso','aimed_departure_iso'],['actual_arrival_iso','aimed_arrival_iso']] :
+      [['expected_departure_iso','aimed_departure_iso'],['expected_arrival_iso','aimed_arrival_iso']]) {
+      const a=Date.parse(call[actual] || ''), b=Date.parse(call[planned] || '');
+      if(Number.isFinite(a) && Number.isFinite(b)) return a-b;
+    }
+    return null;
+  };
+  const next=route.find(call=>callSortTime(call)>at && !call.actual_iso && delayOf(call,'expected')!=null);
+  const last=route.filter(call=>callSortTime(call)<=at && call.actual_iso).at(-1);
+  const delay=next ? delayOf(next,'expected') : last ? delayOf(last,'actual') : null;
+  const expected=delay && delay>=60000 ? new Date(at+delay) : null;
+  const expectedIso=expected ? epochOsloIso(Math.round(expected.getTime()/1000)) : '';
+  return {code:locationCode,name:locationName || locationCode,planned_iso:aimed,expected_iso:expectedIso,actual_iso:'',
+    aimed_arrival_iso:aimed,aimed_departure_iso:aimed,expected_arrival_iso:expectedIso,expected_departure_iso:expectedIso,
+    actual_arrival_iso:'',actual_departure_iso:'',planned:time,expected:expectedIso?isoClock(expectedIso):'',actual:'',
+    platform:'',passing:true,status_raw:'',state:'estimated',activity:'P',graph_point:true};
+}
+async function liveGraphItems(items,locationCode,locationName,date,eventType) {
+  const graphItems=items.filter(item=>item.graph_only && item.train_no && !/innstilt/i.test(String(item.status || '')));
+  const numbers=[...new Set(graphItems.map(item=>String(item.train_no).trim()))].filter(no=>/^\d{1,6}$/.test(no)).slice(0,60);
+  if(!numbers.length) return items;
+  let live;
+  try { live=await getTogkartTrains(numbers); } catch { return items; }
+  const result=items.map(item=>{
+    if(!graphItems.includes(item)) return item;
+    const no=String(item.train_no).trim();
+    const found=live.journeys.filter(journey=>journey.train_no.trim()===no && operatingDate(journey)===date && journey.route.length);
+    if(found.length!==1) return item;
+    const journey=found[0];
+    let call=journey.route.some(stop=>stop.code===locationCode) ? null : graphPointCall(journey,item,locationCode,date,locationName);
+    if(!call && !journey.route.some(stop=>stop.code===locationCode)) return item;
+    const route=call ? [...journey.route,call].sort((a,b)=>callSortTime(a)-callSortTime(b)) : journey.route;
+    const [liveItem]=queryDataset({journeys:[{...journey,route}]},locationCode,date,'00:00','23:59',true,eventType);
+    if(!liveItem) return item;
+    return {...liveItem,origin:liveItem.origin || item.origin,destination:liveItem.destination || item.destination,
+      category:liveItem.category || item.category,operator:liveItem.operator || item.operator,line:liveItem.line || item.line,
+      passing:true,graph_live:true,graph_route:item.graph_route,graph_url:item.graph_url,
+      ...(item.graph_whole_route?{graph_whole_route:item.graph_whole_route}:{}),event_type:item.event_type};
+  });
+  // Names, operator and the ends of the journey from SIRI ET, as on a station board.
+  const found=result.filter(item=>item.graph_live);
+  if(!found.length) return result;
+  let et;
+  try { et=await getTrainsEt([...new Set(found.map(item=>String(item.train_no).trim()))]); } catch { return result; }
+  return result.map(item=>{
+    if(!item.graph_live) return item;
+    const meta=et.journeys.find(journey=>journey.journey_id===item.journey_id) ||
+      et.journeys.find(journey=>String(journey.train_no).trim()===String(item.train_no).trim() && operatingDate(journey)===date);
+    if(!meta) return item;
+    const names=new Map(meta.route.filter(call=>call.name && call.name!==call.code).map(call=>[call.code,call.name]));
+    return {...item,origin:meta.origin || item.origin,destination:meta.destination || item.destination,
+      operator:meta.operator || item.operator,category:meta.category || item.category,line:meta.line || item.line,
+      direction_ref:meta.direction_ref || item.direction_ref,current_location:names.get(item.current_location_code) || item.current_location};
+  });
+}
+
 export async function queryTrains({locationCode,location,date,fromTime,toTime,today,eventType='arrival'}) {
   if(eventType==='both') {
     const [arrival,departure]=await Promise.all([
@@ -1497,7 +1579,7 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
       const etItems=et ? queryDataset(et,locationCode,date,fromTime,toTime,false,eventType) : [];
       const dropped=await droppedTogkartItems(etItems,liveResult?.live,locationCode,date,fromTime,toTime,false,eventType);
       const knownJourneys=[...(et?.journeys || []),...(liveResult?.live?.journeys || [])];
-      const merged=mergeLiveItems(graphResult.items,etItems,[...(liveResult?.items || []),...dropped]);
+      const merged=await liveGraphItems(mergeLiveItems(graphResult.items,etItems,[...(liveResult?.items || []),...dropped]),locationCode,location,date,eventType);
       const items=filterLiveItems(
         applyDownstreamConfirmations(applyGraphCancellations(merged,graphResult,date,locationCode),knownJourneys,locationCode),
         fromTime,toTime,false,
@@ -1541,7 +1623,7 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
     const liveItems=[...liveResult.items,
       ...await droppedTogkartItems(smItems,liveResult.live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType)];
     if(graphResult.items.length || smItems.length || liveItems.length) {
-      const merged=applyGraphCancellations(mergeLiveItems(graphResult.items,smItems,liveItems),graphResult,date,locationCode);
+      const merged=await liveGraphItems(applyGraphCancellations(mergeLiveItems(graphResult.items,smItems,liveItems),graphResult,date,locationCode),locationCode,location,date,eventType);
       const awaitingConfirmation=merged.some(item=>!item.actual_time && item.time && (Number(item.day_offset)<0 || item.time<fromTime) &&
         !['passert','ankommet','innstilt'].some(value=>String(item.status || '').toLowerCase().includes(value)));
       if(awaitingConfirmation) await loadLocationEt();
@@ -1934,11 +2016,19 @@ async function liveGraphTrain(item,date,locationCode,force) {
 
 export async function trainDetail({journeyId,date,locationCode,locationName='',today,item,force=false}) {
   const withGraph=detail=>mergeDetailRouteWithGraph(detail,item?.graph_route || [],locationCode);
-  if(item?.graph_only && date===today) {
+  // A graph train found running on the board (graph_live) or not yet.
+  if((item?.graph_only || item?.graph_live) && date===today) {
     const live=await liveGraphTrain(item,date,locationCode,force);
-    if(live) return withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
+    if(live) {
+      const detail=withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
+      // The point is not in the train's real-time route: its status from the
+      // point put in at the graph's time, as on the board.
+      const call=detail.status==='–' ? graphPointCall(live.journey,item,locationCode,date,locationName) : null;
+      if(call) detail.status=journeyCallStatus({...live.journey,route:[...live.journey.route,call].sort((a,b)=>callSortTime(a)-callSortTime(b))},call);
+      return detail;
+    }
   }
-  if(item?.graph_only) {
+  if(item?.graph_only || item?.graph_live) {
     const whole=await wholeGraphRoute(item,date,locationCode);
     const route=whole || (item.graph_route || []).map(stop=>graphRouteStop(stop,locationCode));
     // Without a timetable the board names the ends of the piece in this

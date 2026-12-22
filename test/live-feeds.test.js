@@ -29,6 +29,7 @@ test('Togkart held ready answers per place or per train', () => {
   assert.deepEqual(filterTogkartPayload(payload,'BRG').Fares.map(fare=>fare.train_no),[2]);
   assert.deepEqual(filterTogkartPayload(payload,'','2').Fares.map(fare=>fare.train_no),[2]);
   assert.deepEqual(filterTogkartPayload(payload,'','9').Fares,[]);
+  assert.deepEqual(filterTogkartPayload(payload,'','2,1,9').Fares.map(fare=>fare.train_no),[1,2]);
 });
 
 function harness() {

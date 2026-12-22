@@ -375,8 +375,10 @@ async function proxyTogkart(request, env) {
   const incoming=new URL(request.url);
   const locationCode=String(incoming.searchParams.get('location') || '').toUpperCase();
   // A train looked up by its number: only that train, wherever it runs.
-  const trainNo=String(incoming.searchParams.get('train') || '');
-  if(!validLocationCode(locationCode) && !/^\d{1,6}$/.test(trainNo)) return Response.json({detail:'Mangler gyldig stedskode'},{status:400});
+  // Or some trains at once (up to 60), for the trains a board has from the
+  // graphs only.
+  const trainNo=String(incoming.searchParams.get('train') || incoming.searchParams.get('trains') || '');
+  if(!validLocationCode(locationCode) && !/^\d{1,6}(,\d{1,6}){0,59}$/.test(trainNo)) return Response.json({detail:'Mangler gyldig stedskode'},{status:400});
   const live=await fromLiveFeeds(env,`/togkart?${new URLSearchParams(validLocationCode(locationCode)?{location:locationCode}:{train:trainNo})}`);
   if(live) return new Response(live.body,{status:200,headers:liveHeaders(live,'public, max-age=15','Bane NOR Togkart')});
   const upstream = new URL(TOGKART);
