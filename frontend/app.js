@@ -346,6 +346,8 @@ function mobileStatus(x) {
     const delay = match ? Number(match[1]) : (x.delay_minutes ?? delayMinutes(x));
     return status(delay ? `+${delay} min` : 'Forsinket', x.planned_time ? `Planlagt ${x.planned_time}` : '');
   }
+  // Not registered here: gone by the time worked out for this point.
+  if (s === 'Trolig passert') return status('Trolig passert', x.time ? `Ikke registrert her · beregnet ${x.time}` : 'Ikke registrert her', true);
   if (s.includes('Passert')) return status(passedWord(x));
   if (s.includes('Ankommet')) return status('Ankommet');
   const label = s || 'I rute';
@@ -555,7 +557,7 @@ const nowMinutes = () => clockMinutes(localTime(new Date()));
 // forsinkelsen i statusfeltet.
 function overdueDisplay(x) {
   if (!x || x.actual_time || x.graph_only || !x.expected_time || !x.planned_time) return x;
-  if (!isTodayBoard() || /Innstilt|Passert|Ankommet/.test(String(x.status || ''))) return x;
+  if (!isTodayBoard() || /Innstilt|Passert|passert|Ankommet/.test(String(x.status || ''))) return x;
   const planned = clockMinutes(x.planned_time) - (Number(x.day_offset) < 0 ? 1440 : 0);
   const remaining = Number(x.unconfirmed_remaining_minutes);
   if (!(planned < nowMinutes()) && !(Number.isFinite(remaining) && remaining > 0)) return x;
@@ -576,7 +578,7 @@ function delaySourceSentence(source) {
 
 function unconfirmedNote(x) {
   if (!x || x.actual_time || x.graph_only) return '';
-  if (/Innstilt|Passert|Ankommet/.test(String(x.status || ''))) return '';
+  if (/Innstilt|Passert|passert|Ankommet/.test(String(x.status || ''))) return '';
   const kind = x.passing_row ? 'passering' : x.event_type === 'arrival' ? 'ankomst' : 'avgang';
   const expected = delayMinutes(x) ? x.time : '';
   // Hver del holdes samlet på én linje; skilleprikken forsvinner der teksten brytes.

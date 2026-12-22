@@ -554,13 +554,41 @@ export function withNearestDelay(journey) {
   });
   return changed?{...journey,route:estimated}:journey;
 }
+// A point where trains are not registered: on Røros–Støren, or a block post.
+// Once the time worked out for it has gone, what is known of the train says
+// what it shows. Registered further on: «Passert» (journeyCallStatus). Still
+// standing at the last station it came to: delayed, a minute more each
+// minute. Gone from there with nothing after: «Trolig passert», never
+// «Passert», as no one confirmed it.
+const eventIso=(call,eventType)=>eventType==='departure' ?
+  call.expected_departure_iso || call.aimed_departure_iso || call.expected_iso || call.planned_iso :
+  call.expected_arrival_iso || call.aimed_arrival_iso || call.expected_departure_iso || call.aimed_departure_iso || call.expected_iso || call.planned_iso;
+const plannedEventIso=(call,eventType)=>eventType==='departure' ?
+  call.aimed_departure_iso || call.planned_iso : call.aimed_arrival_iso || call.aimed_departure_iso || call.planned_iso;
+export function uncertainPointStatus(journey,call,eventType='auto',now=Date.now()) {
+  if(!call || isRegistered(call) || !(call.estimated || call.graph_point || noRegistrationStretch(call.code))) return null;
+  if(String(call.status_raw || '').toLowerCase()==='cancelled' || journey?.cancelled) return null;
+  const route=journey?.route || [], index=route.indexOf(call), lastIndex=route.findLastIndex(isRegistered);
+  if(index<0 || lastIndex<0 || lastIndex>index) return null;
+  const at=Date.parse(eventIso(call,eventType) || '');
+  if(!Number.isFinite(at) || now<=at) return null;
+  const last=route[lastIndex];
+  const standing=Boolean(last.actual_arrival_iso) && !last.actual_departure_iso && !last.passing;
+  if(standing) {
+    const planned=Date.parse(plannedEventIso(call,eventType) || '');
+    const late=Number.isFinite(planned)?Math.floor((now-planned)/60000):0;
+    return {status:late>=1?`Forsinket +${late} min`:'I rute',expected_iso:epochOsloIso(Math.floor(now/60000)*60),standing_at:last.name || last.code};
+  }
+  return {status:'Trolig passert'};
+}
 // On a stretch where Bane NOR seldom registers trains, Stop Monitoring and
 // ET only repeat the timetable there. The time and status come instead from
 // the train's journey, from the delay where it was last registered.
 export function estimateOnStretch(items=[],journeys=[],locationCode='',date='',eventType='arrival') {
   if(!noRegistrationStretch(locationCode)) return items;
   return items.map(item=>{
-    if(item.actual_time || item.graph_only || /innstilt|passert|ankommet/i.test(String(item.status || ''))) return item;
+    if(item.actual_time || item.graph_only || /innstilt|ankommet/i.test(String(item.status || '')) ||
+      (/passert/i.test(String(item.status || '')) && !/trolig/i.test(String(item.status || '')))) return item;
     const own=journeys.filter(journey=>String(journey.train_no)===String(item.train_no) &&
       journey.route?.some(call=>call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso));
     for(const journey of own) {
@@ -569,6 +597,7 @@ export function estimateOnStretch(items=[],journeys=[],locationCode='',date='',e
       if(!estimate?.expected_time) continue;
       const {delay_source,...rest}=item;
       return {...rest,time:estimate.time,expected_time:estimate.expected_time,status:estimate.status,forecast_delay_minutes:null,
+        unconfirmed_remaining_minutes:estimate.unconfirmed_remaining_minutes ?? null,
         ...(estimate.delay_source?{delay_source:estimate.delay_source}:{})};
     }
     return item;
@@ -586,14 +615,15 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
       if(!window.include) return;
       const clock=window.clock;
       const current=currentPosition(journey);
-      const baseStatus=journeyCallStatus(journey,call,eventType);
-      const display=callDisplayTimes(call,eventType);
+      const uncertain=uncertainPointStatus(journey,call,eventType);
+      const baseStatus=uncertain?.status || journeyCallStatus(journey,call,eventType);
+      const display=uncertain?.expected_iso ? {...callDisplayTimes(call,eventType),expected:isoClock(uncertain.expected_iso)} : callDisplayTimes(call,eventType);
       const forecast=baseStatus==='Planlagt' && !window.overdue ? forecastDelayMinutes(journey,call,eventType) : null;
       const activeUntil=activeUntilIso(call,eventType);
       const now=new Date(zonedIso(selectedDate,fromTime)).getTime();
       const activeUntilTime=new Date(activeUntil).getTime();
       const unconfirmedAge=Number.isFinite(now) && Number.isFinite(activeUntilTime)?(now-activeUntilTime)/60000:minutes(fromTime)-minutes(clock);
-      const terminal=['Passert','Ankommet','Innstilt'].some(value=>String(baseStatus).includes(value));
+      const terminal=['Passert','passert','Ankommet','Innstilt'].some(value=>String(baseStatus).includes(value));
       const unconfirmedRemaining=!terminal && !display.actual && unconfirmedAge>0 && unconfirmedAge<UNCONFIRMED_OVERDUE_MINUTES?
         UNCONFIRMED_OVERDUE_MINUTES-unconfirmedAge:null;
       items.push({journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,
@@ -601,7 +631,7 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
         direction_ref:journey.direction_ref,time:forecast && display.planned?display.planned:clock,planned_time:display.planned,expected_time:display.expected,actual_time:display.actual,
         active_until_time:isoClock(activeUntil),forecast_delay_minutes:forecast,
         ...(occurrence?{occurrence}:{}),...(window.day_offset?{day_offset:window.day_offset}:{}),
-        platform:call.platform,passing:Boolean(call.passing),status:window.overdue && !String(baseStatus).includes('Forsinket')?'Forsinket':baseStatus,
+        platform:call.platform,passing:Boolean(call.passing),status:window.overdue && !uncertain && !String(baseStatus).includes('Forsinket')?'Forsinket':baseStatus,
         ...(String(baseStatus).includes('Innstilt') && String(journey.source || '').includes('SIRI')?{siri_cancelled:true}:{}),
         unconfirmed_remaining_minutes:unconfirmedRemaining,
         ...(call.delay_source && /Forsinket/.test(String(baseStatus))?{delay_source:call.delay_source}:{}),
@@ -629,6 +659,8 @@ export function filterLiveItems(items, fromTime, toTime, includeEarlier=true, ke
     // particular, do not retain an early arrival until its scheduled time.
     if(status.includes('ankommet') && !keepCompleted) return false;
     if(!beforeFrom(item)) return true;
+    // «Trolig passert» stays a while, as a train not confirmed does.
+    if(status.includes('trolig')) return includeEarlier && minutes(fromTime)-referenceMinutes(item)<UNCONFIRMED_OVERDUE_MINUTES;
     if(status.includes('passert')) return false;
     if(!includeEarlier) return false;
     // Keep upcoming cancellations on the board, but remove them once their
@@ -1947,7 +1979,8 @@ export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
     platform:call.platform,passing:Boolean(call.passing),status:currentIndex>=0 && index<currentIndex?'Passert':journeyCallStatus(journey,call),
     state:currentIndex>=0 && index<currentIndex?'recorded':current===call?'current':call.state,selected:call.code===locationCode}));
   const selectedIndex=selected ? journey.route.indexOf(selected) : -1;
-  const selectedStatus=selected ? (currentIndex>=0 && selectedIndex<currentIndex?'Passert':journeyCallStatus(journey,selected)) : '–';
+  const selectedStatus=selected ? (currentIndex>=0 && selectedIndex<currentIndex?'Passert':
+    uncertainPointStatus(journey,selected)?.status || journeyCallStatus(journey,selected)) : '–';
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
     origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
     ...(selected?.delay_source && /Forsinket/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),

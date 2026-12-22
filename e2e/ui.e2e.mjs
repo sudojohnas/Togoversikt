@@ -1474,8 +1474,10 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   await page.locator('#from').dispatchEvent('change');
   const row = page.locator('#rows .train-row', {hasText: '411'}).first();
   await row.waitFor();
-  // Reitan er bare «passert» uten tid i ET: toget er ikke merket som passert der.
+  // Reitan er bare «passert» uten tid i ET: toget er ikke merket som passert der,
+  // men som trolig passert, siden tida er gått og det dro fra Røros.
   assert.doesNotMatch(await row.innerText(), /Passert/);
+  assert.match(await row.innerText(), /Trolig passert/);
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
   // Toget går mot Trondheim: bare Støren, der sanntiden kommer tilbake.

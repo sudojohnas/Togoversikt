@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -2037,7 +2037,9 @@ function journey2385() {
   ]};
 }
 
-test('a stop without its own forecast gets the delay at the nearest point with a forecast or a registration', () => {
+test('a stop without its own forecast gets the delay at the nearest point with a forecast or a registration', t => {
+  // Before Glåmos' time, worked out to 15:58.
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-22T15:50:00+01:00')});
   const route=withNearestDelay(journey2385()).route;
   const byCode=Object.fromEntries(route.map(call=>[call.code,call]));
   assert.equal(byCode.GOS.expected_arrival_iso,'2026-12-22T15:58:00+01:00','Glåmos on the stretch: Røros +5');
@@ -2056,7 +2058,9 @@ test('a stop without its own forecast gets the delay at the nearest point with a
   assert.equal(withNearestDelay(planned),planned);
 });
 
-test('on Røros–Støren the board takes time and status from the train\'s journey, not the timetable echo', () => {
+test('on Røros–Støren the board takes time and status from the train\'s journey, not the timetable echo', t => {
+  // Before Glåmos' time, worked out to 15:58.
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-22T15:50:00+01:00')});
   const echo={journey_id:'2385:2026-12-22',train_no:'2385',time:'15:53',planned_time:'15:53',expected_time:'15:53',actual_time:'',status:'I rute',event_type:'arrival'};
   const [glamos]=estimateOnStretch([echo],[journey2385()],'GOS','2026-12-22','arrival');
   assert.equal(glamos.status,'Forsinket +5 min');
@@ -2064,4 +2068,49 @@ test('on Røros–Støren the board takes time and status from the train\'s jour
   assert.deepEqual(glamos.delay_source,{kind:'recorded',name:'Røros'});
   // Outside the stretch Stop Monitoring's forecast stands.
   assert.deepEqual(estimateOnStretch([echo],[journey2385()],'HMR','2026-12-22','arrival'),[echo]);
+});
+
+test('once its time has gone, a point without registrations says what is known: trolig passert, still standing, or passed', () => {
+  const now=Date.parse('2026-12-22T16:05:00+01:00');
+  // Left Røros 5 min late, nothing after: Glåmos (15:58 worked out) «Trolig passert».
+  const gone=withNearestDelay(journey2385());
+  const glamos=gone.route.find(call=>call.code==='GOS');
+  assert.deepEqual(uncertainPointStatus(gone,glamos,'arrival',now),{status:'Trolig passert'});
+  // Before the worked-out time: nothing to say yet.
+  assert.equal(uncertainPointStatus(gone,glamos,'arrival',Date.parse('2026-12-22T15:57:00+01:00')),null);
+  // Still standing at Røros (came, not gone): delayed, a minute more each minute.
+  const standing=journey2385();
+  standing.route=standing.route.map(call=>call.code==='ROS'?{...call,actual_departure_iso:'',actual_iso:call.actual_arrival_iso}:call);
+  const estimated=withNearestDelay(standing);
+  const waiting=uncertainPointStatus(estimated,estimated.route.find(call=>call.code==='GOS'),'arrival',now);
+  assert.equal(waiting.status,'Forsinket +12 min');
+  assert.equal(waiting.standing_at,'Røros');
+  // Registered further on (Støren): not uncertain, the train has passed.
+  const later=journey2385();
+  later.route=later.route.map(call=>call.code==='STØ'?{...call,actual_arrival_iso:'2026-12-22T17:30:00+01:00',actual_iso:'2026-12-22T17:30:00+01:00'}:call);
+  const passed=withNearestDelay(later);
+  assert.equal(uncertainPointStatus(passed,passed.route.find(call=>call.code==='GOS'),'arrival',now),null);
+  assert.equal(journeyCallStatus(passed,passed.route.find(call=>call.code==='GOS')),'Passert');
+});
+
+test('«Trolig passert» stays on the board for a while, as a train not confirmed does', () => {
+  const item={train_no:'2385',time:'15:58',planned_time:'15:53',expected_time:'15:58',active_until_time:'15:58',status:'Trolig passert'};
+  assert.equal(filterLiveItems([item],'16:05','23:59').length,1);
+  assert.equal(filterLiveItems([item],'16:40','23:59').length,0);
+  assert.equal(filterLiveItems([item],'16:05','23:59',false).length,0,'not before a start that is ahead of now');
+});
+
+test('a block post the train has gone by without a registration after it is «Trolig passert» too', () => {
+  const at=clock=>`2026-12-22T${clock}:00+01:00`;
+  const journey={journey_id:'325:2026-12-22',train_no:'325',route:[
+    {code:'EVL',name:'Eidsvoll',aimed_departure_iso:at('16:50'),actual_departure_iso:at('16:54'),actual_iso:at('16:54'),planned_iso:at('16:50')},
+    {code:'KRK',name:'Kråkvål',aimed_arrival_iso:at('17:00'),aimed_departure_iso:at('17:00'),planned_iso:at('17:00'),
+      expected_arrival_iso:at('17:04'),expected_departure_iso:at('17:04'),expected_iso:at('17:04'),passing:true,graph_point:true},
+    {code:'HMR',name:'Hamar',aimed_arrival_iso:at('17:30'),planned_iso:at('17:30'),expected_arrival_iso:at('17:34'),expected_iso:at('17:34')},
+  ]};
+  const post=journey.route[1];
+  assert.equal(uncertainPointStatus(journey,post,'arrival',Date.parse(at('17:03'))),null);
+  assert.deepEqual(uncertainPointStatus(journey,post,'arrival',Date.parse(at('17:06'))),{status:'Trolig passert'});
+  // A station with real-time data of its own is not guessed at.
+  assert.equal(uncertainPointStatus(journey,journey.route[2],'arrival',Date.parse(at('17:40'))),null);
 });
