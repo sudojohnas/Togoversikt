@@ -1207,6 +1207,7 @@ test('ruta: et punkt Togkart ikke har tider for, er uten sanntidsdata: skjult, o
     {city: 'SKØ', sta: epoch('11:44'), std: epoch('11:45')},
     {city: 'NTH', sta: epoch('11:48'), std: epoch('11:49'), ata: epoch('11:49'), atd: epoch('11:50')},
     {city: 'OSL', std: epoch(train.aimed), etd: epoch(train.expected), track: '2'},
+    {city: 'LLS', sta: epoch('12:30'), std: epoch('12:31')},
     {city: 'EID', sta: epoch('13:00')},
   ]};
   const {page, errors} = await openBoard(t, {api: {
@@ -1225,6 +1226,8 @@ test('ruta: et punkt Togkart ikke har tider for, er uten sanntidsdata: skjult, o
   assert.deepEqual(await skoyen.locator('.rt-plan').allInnerTexts(), ['PLANLAGT', 'PLANLAGT']);
   assert.deepEqual(await times('Skøyen').allInnerTexts(), ['11:44', '11:45']);
   for (const time of await times('Skøyen').all()) assert.equal(await time.getAttribute('class'), 'rt-unreg');
+  // Et stopp toget ikke har kommet til, uten prognose ennå: vanlig stopp.
+  assert.equal(await page.locator('#detail-content .rt-row', {hasText: 'Lillestrøm'}).locator('.rt-plan').count(), 0);
   // Endestasjonen, uten tider fra Togkart, står alltid.
   assert.equal(await page.locator('#detail-content .rt-row', {hasText: 'Eidsvoll'}).locator('.rt-plan').count(), 0);
   // Registrert: farget som før.
@@ -1232,6 +1235,32 @@ test('ruta: et punkt Togkart ikke har tider for, er uten sanntidsdata: skjult, o
   assert.equal(await times('Nationaltheatret').first().getAttribute('class'), 'late');
   await page.click('#route-legend summary');
   assert.match(await page.locator('#route-legend').innerText(), /Grå tid der toget har vært: ikke registrert der, bare planlagt tid\./);
+  assert.deepEqual(errors, []);
+});
+
+test('ruta: bryteren står av når toget åpnes fra et stopp det ikke har kommet til, uten prognose (500 på Lillestrøm)', async t => {
+  const train = BASE_TRAINS[1];
+  const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
+  // Oslo S, der toget åpnes, har bare planen: toget er ikke kommet dit.
+  const fare = {train_id: `${train.no}:${DATE}`, train_no: train.no, company: 'VY', line_no: 'R11', origin: 'LYS', destination: 'EID', stopindex: 2, stops: [
+    {city: 'LYS', std: epoch('11:40'), atd: epoch('11:40')},
+    {city: 'SKØ', sta: epoch('11:44'), std: epoch('11:45')},
+    {city: 'NTH', sta: epoch('11:48'), std: epoch('11:49'), ata: epoch('11:49'), atd: epoch('11:50')},
+    {city: 'OSL', std: epoch(train.aimed), track: '2'},
+    {city: 'LLS', sta: epoch('12:30'), std: epoch('12:31')},
+    {city: 'EID', sta: epoch('13:00')},
+  ]};
+  const {page, errors} = await openBoard(t, {api: {
+    '/api/sm': () => [200, 'application/xml', smXml([train])],
+    '/api/et': () => [200, 'application/xml', etXml([train])],
+    '/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: [fare]})],
+  }});
+  await page.locator('#rows .train-row', {hasText: train.no}).first().click();
+  await page.waitForSelector('#detail-content .route-table');
+  assert.equal(await page.getAttribute('#planned-switch', 'aria-checked'), 'false');
+  // Skøyen, som toget har passert uten registrering, er skjult; stoppene foran vises.
+  assert.equal(await page.locator('#detail-content .rt-row', {hasText: 'Skøyen'}).locator('.rt-name').isVisible(), false);
+  assert.equal(await page.locator('#detail-content .rt-row', {hasText: 'Lillestrøm'}).locator('.rt-name').isVisible(), true);
   assert.deepEqual(errors, []);
 });
 

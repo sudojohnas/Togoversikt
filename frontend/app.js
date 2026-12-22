@@ -1070,7 +1070,11 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     // point is without real-time data too. The ends always show.
     const route = x.route || [];
     const timed = stop => Boolean(stop.actual_arrival || stop.actual_departure || stop.expected_arrival || stop.expected_departure || stop.actual || stop.expected);
-    const untimed = new Set(route.some(timed) ? route.filter((stop, i) => i > 0 && i < route.length - 1 && stop.status !== 'Innstilt' && !timed(stop)) : []);
+    // Only points the train has gone past: a stop ahead often has no
+    // forecast yet (500 at Lillestrøm before it has set off), and that is
+    // no lack of real-time data.
+    const lastTimed = route.findLastIndex(timed);
+    const untimed = new Set(route.filter((stop, i) => i > 0 && i < lastTimed && stop.status !== 'Innstilt' && !timed(stop)));
     const withoutLiveData = stop => Boolean(stop.graph_passing) || blockposts.has(stop.code) || untimed.has(stop);
     const isPlannedOnly = stop => withoutLiveData(stop) && !stop.selected;
     const plannedCount = (x.route || []).filter(isPlannedOnly).length;
