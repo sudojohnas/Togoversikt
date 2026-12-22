@@ -148,7 +148,13 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
   await page.locator('.suggestion.train-suggestion').click();
   await page.waitForSelector('#detail-content h2');
   assert.match(await page.locator('#detail-content h2').innerText(), /Tog 11763/);
-  assert.match(await page.locator('#detail-content').innerText(), /Hentet fra rutegraf/);
+  // Rutegraftog har en egen visning: bare planlagte tider, uten status, sist registrert og spor.
+  assert.equal(await page.locator('#detail-content .kicker').innerText(), 'RUTEGRAFTOG');
+  assert.match(await page.locator('.graph-train-note').innerText(), /^Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det\. Alle tider er planlagte/);
+  assert.match((await page.locator('.graph-detail-grid').innerText()).replace(/\s+/g, ' '), /AVGANG Lerkendal 08:26.*ANKOMST Trondheim S 08:35 Kjøretid 9 min/i);
+  assert.doesNotMatch(await page.locator('#detail-content').innerText(), /Sist registrert|Hentet fra rutegraf|Planlagt\s+\d/i);
+  assert.deepEqual(await page.locator('#route .rt-h').allInnerTexts(), ['', 'STED', 'PLANLAGT']);
+  assert.equal(await page.locator('#route .rt-track').count(), 0);
   assert.match(await page.locator('#detail-content').innerText(), /Lerkendal/);
   // Et rutegraftog har ingen bryter, og alle punktene vises.
   assert.equal(await page.locator('#planned-switch').count(), 0);
