@@ -367,7 +367,12 @@ export async function parseTogkart(data) {
       const expectedDep=terminalWithoutDeparture?'':epochOsloIso(stop.etd);
       const actualDep=terminalWithoutDeparture?'':epochOsloIso(stop.atd);
       const planned=aimedDep || aimedArr, expected=expectedDep || expectedArr, actual=actualDep || actualArr;
-      const cancelled=stop.cancel && stop.cancel!=='N';
+      // Togkart marks a stop Y when the train does not call there at all, A
+      // when only its arrival is cancelled and D when only its departure is:
+      // 2389 was cancelled Rena–Koppang, D at Rena and A at Koppang, and came
+      // to Koppang to go on from there.
+      const cancelCode=String(stop.cancel || 'N').toUpperCase();
+      const cancelled=cancelCode!=='N' && cancelCode!=='A' && cancelCode!=='D';
       return {
         code:stop.city || '', name:names.get(stop.city) || stop.city || '',
         planned_iso:planned, expected_iso:expected, actual_iso:actual,
@@ -377,6 +382,7 @@ export async function parseTogkart(data) {
         planned:isoClock(planned), expected:isoClock(expected), actual:isoClock(actual),
         platform:String(stop.track ?? stop.planned_track ?? ''), passing:String(stop.activity || '').toUpperCase()==='P' && !plannedDwell(aimedArr,aimedDep),
         status_raw:cancelled?'cancelled':'',
+        ...(cancelCode==='A'?{arrival_cancelled:true}:{}),...(cancelCode==='D'?{departure_cancelled:true}:{}),
         state:(actualArr || actualDep || (Number.isInteger(currentIndex) && index===stops.length-1 && currentIndex>=index))?'recorded':'estimated',
         reached:Number.isInteger(currentIndex) && index===stops.length-1 && currentIndex>=index,
         // Arrived, but the scheduled departure has not happened yet: the train is
@@ -539,29 +545,31 @@ export function withNearestDelay(journey,now=Date.now()) {
   const lastIndex=route.findLastIndex(isRegistered);
   if(lastIndex<0 || lastIndex===route.length-1) return journey;
   const last=route[lastIndex];
-  let measured=registeredDelay(last);
+  let measured=registeredDelay(last), stalled=false;
   // Come to a station and not yet gone: it leaves at its time at the
-  // earliest, however early it came, and later the longer it stands there.
-  // A stop cancelled for the train gets no departure registered: it is taken
-  // to leave on time (2389 came to Koppang 17:14 for 17:42, Koppang
-  // cancelled).
-  if(last.aimed_departure_iso && !last.actual_departure_iso && !last.passing) {
+  // earliest, however early it came (2389 at Koppang 17:14 for 17:42), and
+  // later the longer it stands there.
+  if(last.aimed_departure_iso && !last.actual_departure_iso && !last.passing && !last.departure_cancelled) {
     const departure=Date.parse(last.aimed_departure_iso);
-    const cancelledHere=String(last.status_raw || '').toLowerCase()==='cancelled';
-    measured=Math.max(measured ?? 0,0,!cancelledHere && Number.isFinite(departure)?now-departure:0);
+    stalled=Number.isFinite(departure) && now-departure>=60000;
+    measured=Math.max(measured ?? 0,0,Number.isFinite(departure)?now-departure:0);
   }
+  // Still standing past its time, a forecast that only repeats the plan
+  // further on says nothing: 2388 stood at Rena from 17:13 for 16:58, while
+  // Togkart kept Hamar at 17:46.
+  const forecastHere=call=>realForecast(call) && (!stalled || ownStretchForecast(call));
   const registered={kind:'recorded',name:last.name || last.code,at:plannedAt(last),delay:measured};
   // A forecast to go by: a stop of its own, not on a stretch where the
   // forecast only repeats the timetable.
   const forecastAt=index=>{
-    const call=route.slice(index+1).find(later=>!isRegistered(later) && realForecast(later) &&
+    const call=route.slice(index+1).find(later=>!isRegistered(later) && forecastHere(later) &&
       String(later.status_raw || '').toLowerCase()!=='cancelled');
     return call ? {kind:'forecast',name:call.name || call.code,at:plannedAt(call),delay:forecastDelay(call)} : null;
   };
   let changed=false;
   const estimated=route.map((call,index)=>{
     if(index<=lastIndex || String(call.status_raw || '').toLowerCase()==='cancelled') return call;
-    if(realForecast(call)) return call;
+    if(forecastHere(call)) return call;
     const source=nearestDelaySource(plannedAt(call),registered,forecastAt(index));
     if(!source) return call;
     // Whole minutes, as the board counts them: a full minute late or early.
@@ -599,8 +607,7 @@ export function uncertainPointStatus(journey,call,eventType='auto',now=Date.now(
   const at=Date.parse(eventIso(call,eventType) || '');
   if(!Number.isFinite(at) || now<=at) return null;
   const last=route[lastIndex];
-  const standing=Boolean(last.actual_arrival_iso) && !last.actual_departure_iso && !last.passing &&
-    String(last.status_raw || '').toLowerCase()!=='cancelled';
+  const standing=Boolean(last.actual_arrival_iso) && !last.actual_departure_iso && !last.passing && !last.departure_cancelled;
   if(standing) {
     const planned=Date.parse(plannedEventIso(call,eventType) || '');
     const late=Number.isFinite(planned)?Math.floor((now-planned)/60000):0;
@@ -611,16 +618,35 @@ export function uncertainPointStatus(journey,call,eventType='auto',now=Date.now(
 // On a stretch where Bane NOR seldom registers trains, Stop Monitoring and
 // ET only repeat the timetable there. The time and status come instead from
 // the train's journey, from the delay where it was last registered.
+// The time a journey was last registered anywhere.
+const lastRegisteredAt=journey=>Math.max(0,...(journey.route || []).map(call=>
+  Math.max(...[call.actual_departure_iso,call.actual_arrival_iso,call.actual_iso].map(iso=>Date.parse(iso || '') || 0))));
+// A point the train gets no registration at: on Røros–Støren, and wherever
+// its time or status is worked out from where it was registered. The source
+// registered last wins:
+// Togkart had 2389 at Koppang 17:14 when SIRI ET had it last at Rena.
 export function estimateOnStretch(items=[],journeys=[],locationCode='',date='',eventType='arrival') {
-  if(!noRegistrationStretch(locationCode)) return items;
+  const stretch=noRegistrationStretch(locationCode);
   return items.map(item=>{
+    if(!stretch && !/trolig/i.test(String(item.status || ''))) return item;
     if(item.actual_time || item.graph_only || /innstilt|ankommet/i.test(String(item.status || '')) ||
       (/passert/i.test(String(item.status || '')) && !/trolig/i.test(String(item.status || '')))) return item;
-    // Togkart first: it has Bane NOR's own times on the stretch, where SIRI
-    // ET only marks the stations passed.
-    const own=journeys.filter(journey=>String(journey.train_no)===String(item.train_no) &&
-      journey.route?.some(call=>call.actual_departure_iso || call.actual_arrival_iso || call.actual_iso))
-      .sort((a,b)=>Number(/Togkart/.test(String(b.source || '')))-Number(/Togkart/.test(String(a.source || ''))));
+    // The source registered last first; on a tie Togkart, which has Bane
+    // NOR's own times on the stretch, where SIRI ET only marks the stations passed.
+    const own=journeys.filter(journey=>String(journey.train_no)===String(item.train_no) && lastRegisteredAt(journey)>0)
+      .sort((a,b)=>lastRegisteredAt(b)-lastRegisteredAt(a) ||
+        Number(/Togkart/.test(String(b.source || '')))-Number(/Togkart/.test(String(a.source || ''))));
+    // Off the stretch a train taken to have passed is only kept back by a
+    // source that registered it later, still standing at a station: Togkart
+    // had 2389 at Koppang when SIRI ET had it last at Rena. Elsewhere Togkart's
+    // times only repeat the plan once it has lost the train too (2388 to Hamar).
+    if(!stretch) {
+      const from=journeys.find(journey=>String(journey.train_no)===String(item.train_no) && journey.source===item.source);
+      const last=own[0]?.route?.findLast(isRegistered);
+      const standing=last && last.actual_arrival_iso && !last.actual_departure_iso && !last.passing && !last.departure_cancelled;
+      const later=standing && (!from || lastRegisteredAt(own[0])-lastRegisteredAt(from)>=120000) ? own[0] : null;
+      own.splice(0,own.length,...(later?[later]:[]));
+    }
     for(const journey of own) {
       const estimate=queryDataset({journeys:[journey]},locationCode,date,'00:00','23:59',true,item.event_type==='departure'?'departure':eventType)
         .find(found=>found.planned_time===item.planned_time && !found.actual_time);
@@ -665,6 +691,7 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
         ...(String(baseStatus).includes('Innstilt') && String(journey.source || '').includes('SIRI')?{siri_cancelled:true}:{}),
         unconfirmed_remaining_minutes:unconfirmedRemaining,
         ...(call.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(String(baseStatus))?{delay_source:call.delay_source}:{}),
+        ...(uncertain?.standing_at?{standing_at:uncertain.standing_at}:{}),
         current_location:current?.name || null,current_location_code:current?.code || null,source:journey.source,event_type:eventType});
     });
   }

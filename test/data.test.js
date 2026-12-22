@@ -2155,7 +2155,32 @@ test('a train that came early to a station and waits there is not early further 
   assert.equal(rognes.expected_arrival_iso,at('21:11'),'on time, not 27 min early');
   // Still at Koppang at 17:50, 8 min past its time: 8 min late further on.
   assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].expected_arrival_iso,at('21:19'));
-  // Koppang cancelled for the train: no departure will be registered there, so on time.
-  journey.route[0].status_raw='cancelled';
-  assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].expected_arrival_iso,at('21:11'));
+  // Only its arrival at Koppang is cancelled: it still leaves from there, 8 min late.
+  journey.route[0].arrival_cancelled=true;
+  assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].expected_arrival_iso,at('21:19'));
+});
+
+test('Togkart: a stop with only its arrival or departure cancelled is not cancelled', async () => {
+  const t=clock=>Date.parse(`2026-12-22T${clock}:00+01:00`)/1000;
+  const stop=(city,arr,dep,cancel,extra={})=>({city,sta:t(arr),std:t(dep),cancel,activity:'S',...extra});
+  const parsed=await parseTogkart({Fares:[{train_no:2389,origin:'HMR',destination:'TND',train_id:'2389:2026-12-22',company:'SJN',cancel:'N',stops:[
+    stop('REN','16:58','16:59','D',{ata:t('16:56')}),stop('SNV','17:06','17:07','Y'),stop('KOP','17:41','17:42','A',{ata:t('17:14')}),stop('ATN','18:01','18:03','N'),
+  ]}]});
+  const route=parsed.journeys[0].route;
+  assert.deepEqual(route.map(call=>call.status_raw),['','cancelled','','']);
+  assert.equal(route[0].departure_cancelled,true);
+  assert.equal(route[2].arrival_cancelled,true);
+});
+
+test('a train standing past its time: the plan repeated further on is no forecast', () => {
+  const at=clock=>`2026-12-22T${clock}:00+01:00`;
+  // 2388 came to Rena 17:13 for its departure 16:58; Togkart kept Hamar at 17:46.
+  const journey={journey_id:'2388:2026-12-22',train_no:'2388',source:'Bane NOR Togkart',route:[
+    {code:'REN',name:'Rena',aimed_arrival_iso:at('16:55'),aimed_departure_iso:at('16:58'),planned_iso:at('16:58'),actual_arrival_iso:at('17:13'),actual_iso:at('17:13'),arrival_cancelled:true},
+    {code:'HMR',name:'Hamar',aimed_arrival_iso:at('17:46'),planned_iso:at('17:46'),expected_arrival_iso:at('17:46'),expected_iso:at('17:46')},
+  ]};
+  const hamar=withNearestDelay(journey,Date.parse(at('18:00'))).route[1];
+  assert.equal(hamar.expected_arrival_iso,at('18:48'),'62 min late, not on time');
+  // Not yet past its time at Rena: the forecast stands.
+  assert.equal(withNearestDelay(journey,Date.parse(at('16:58'))).route[1].expected_arrival_iso,at('17:46'));
 });
