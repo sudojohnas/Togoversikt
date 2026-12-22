@@ -61,7 +61,7 @@ function renderOperationalNotices() {
       <div class="operational-notice-mark" aria-hidden="true">!</div>
       <div class="operational-notice-copy">
         <div class="kicker">OBS</div>
-        <h2>Tog ${esc(notice.trainNo)} · ${esc(notice.route)}</h2>
+        <h2 class="dot-parts"><span class="dot-parts-inner"><span class="dot-part">Tog ${esc(notice.trainNo)}</span><span class="dot-part">${esc(notice.route)}</span></span></h2>
         <p class="operational-notice-time">${esc(noticeTimeSummary(notice))}</p>
         <p>${esc(notice.message)} <strong>Sjekk rutegrafen.</strong></p>
         ${(notice.missing || []).length ? `<p class="operational-notice-missing"><strong>Mangler:</strong> ${esc(notice.missing.join(' og '))}.</p>` : ''}

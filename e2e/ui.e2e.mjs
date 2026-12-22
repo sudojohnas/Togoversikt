@@ -1570,6 +1570,36 @@ test('mulig arbeidstog som passerer uten tid: på tavla med tidsrommet, og «Ved
   assert.deepEqual(errors, []);
 });
 
+test('OBS-tittelen: prikken mellom tognummer og strekning vises bare når de står på samme linje', async t => {
+  // Arbeidstog 54001 holder Oslo S–Kongsvinger fra 08:00 til 16:00.
+  const bundle = {...GRAPH_BUNDLE,
+    operational_markers: [
+      {train_no: '54001', line_number: 6, station_code: 'OSL', time: '08:00', minute: 480, work_hint: true},
+      {train_no: '54001', line_number: 6, station_code: 'KVG', time: '16:00', minute: 960, work_hint: true},
+    ],
+    operational_sections: [{train_no: '54001', line_number: 6, time: '10:00', minute: 600, section_codes: ['OSL', 'KVG']}]};
+  for (const [width, sameLine] of [[320, false], [430, true]]) {
+    const {page, errors} = await openBoard(t, {viewport: {width, height: 800},
+      api: {'/api/daily-graphs-bundle': () => [200, 'application/json', JSON.stringify(bundle)]}});
+    const title = page.locator('#operational-notices .operational-notice h2');
+    await title.waitFor();
+    assert.equal((await title.innerText()).replace(/\s+/g, ' ').trim(), 'Tog 54001 Oslo S–Kongsvinger');
+    const parts = await title.evaluate(h2 => {
+      const box = h2.getBoundingClientRect();
+      return [...h2.querySelectorAll('.dot-part')].map(part => {
+        const r = part.getBoundingClientRect(), dot = parseFloat(getComputedStyle(part, '::before').width);
+        // The dot is the first part of the part, before its text.
+        return {top: Math.round(r.top), dotShown: r.left + dot / 2 >= box.left};
+      });
+    });
+    assert.equal(parts.length, 2);
+    assert.equal(parts[0].top === parts[1].top, sameLine, `${width} px: samme linje`);
+    assert.equal(parts[0].dotShown, false, 'ingen prikk foran tognummeret');
+    assert.equal(parts[1].dotShown, sameLine, `${width} px: prikk bare på samme linje`);
+    assert.deepEqual(errors, []);
+  }
+});
+
 test('innstilt rutegraftog: hver rad i ruta står på én linje, med «Innstilt» i tidskolonnen', async t => {
   const bundle = {...GRAPH_BUNDLE, possible_work_trains: [{
     journey_id: `graph:${DATE}:9:11763:12:05:1`, train_no: '11763', line_number: 9, origin_code: 'LRK', destination_code: 'TND', work_hint: false, cancelled_hint: true,

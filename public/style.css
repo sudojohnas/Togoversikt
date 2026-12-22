@@ -5664,3 +5664,21 @@ body {
     padding: 0 9px;
   }
 }
+
+/* Parts with a dot between them, such as «Tog 53344 · Hallingskeid–Myrdal»:
+   the dot shows only between two parts on the same line. A part that starts
+   a new line has its dot outside the box, where it is cut away. */
+.dot-parts {
+  overflow: hidden;
+}
+.dot-parts-inner {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -1.1em;
+}
+.dot-part::before {
+  content: "·" / "";
+  display: inline-block;
+  width: 1.1em;
+  text-align: center;
+}

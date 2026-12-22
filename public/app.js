@@ -8,7 +8,7 @@
       <div class="operational-notice-mark" aria-hidden="true">!</div>
       <div class="operational-notice-copy">
         <div class="kicker">OBS</div>
-        <h2>Tog ${w(n.trainNo)} \xB7 ${w(n.route)}</h2>
+        <h2 class="dot-parts"><span class="dot-parts-inner"><span class="dot-part">Tog ${w(n.trainNo)}</span><span class="dot-part">${w(n.route)}</span></span></h2>
         <p class="operational-notice-time">${w(Ul(n))}</p>
         <p>${w(n.message)} <strong>Sjekk rutegrafen.</strong></p>
         ${(n.missing||[]).length?`<p class="operational-notice-missing"><strong>Mangler:</strong> ${w(n.missing.join(" og "))}.</p>`:""}
