@@ -522,6 +522,17 @@ function overdueDisplay(x) {
 // Når den planlagte tiden har passert uten at toget er meldt avgått (eller
 // ankommet), vises den nyeste forventede tiden fra Bane NOR. Har også den
 // passert, står det at hendelsen ikke er bekreftet.
+// Et punkt uten egen prognose (blokkpost): forsinkelsen er hentet fra et
+// annet punkt i ruta, og det skal stå hvor.
+function delaySourceParts(source) {
+  if (!source?.name) return null;
+  return ['Ingen prognose her', `anslått fra\u00a0${source.name}`];
+}
+function delaySourceSentence(source) {
+  if (!source?.name) return '';
+  return `Ingen prognose her. Forsinkelsen er ${source.kind === 'forecast' ? `fra prognosen for ${source.name}` : `registrert på ${source.name}`}.`;
+}
+
 function unconfirmedNote(x) {
   if (!x || x.actual_time || x.graph_only) return '';
   if (/Innstilt|Passert|Ankommet/.test(String(x.status || ''))) return '';
@@ -529,6 +540,8 @@ function unconfirmedNote(x) {
   const expected = delayMinutes(x) ? x.time : '';
   // Hver del holdes samlet på én linje; skilleprikken forsvinner der teksten brytes.
   const note = (...parts) => `<small class="unconfirmed-note"><span class="note-parts">${parts.map((part, i) => `<span class="note-part">${i ? '<span class="sr-only">· </span>' : ''}${esc(part)}</span>`).join('')}</span></small>`;
+  const fromElsewhere = expected && delaySourceParts(x.delay_source);
+  if (fromElsewhere) return note(...fromElsewhere);
   const remaining = Number(x.unconfirmed_remaining_minutes);
   if (Number.isFinite(remaining) && remaining > 0) {
     return expected ? note(`Forventet\u00a0${expected}`, `${kind} ikke\u00a0bekreftet`) : note(`${kind[0].toUpperCase()}${kind.slice(1)} ikke\u00a0bekreftet`);
@@ -1110,7 +1123,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       ${formationHtml(item?.formation, formationOpenFor === itemKey)}
       <div class="detail-grid">
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
-        <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(x.status)}</strong></div>
+        <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(x.status)}</strong>${x.delay_source ? `<small class="detail-sub">${esc(delaySourceSentence(x.delay_source))}</small>` : ''}</div>
         ${x.passing ? '<div class="detail-stop"><span>Stopper<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> – passerer uten stopp</span></strong></div>' : ''}
         ${fullyCancelled ? '' : `<div${lastSeen ? ' class="detail-seen"' : ''}><div><span>Sist registrert</span><strong>${esc(x.current_location)}${lastSeenAt ? ` <span class="detail-at">${esc(lastSeenAt)}</span>` : ''}</strong></div>${lastSeen ? '<button type="button" class="seen-pill" id="seen-pill">Vis i ruten <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>' : ''}</div>`}
       </div>

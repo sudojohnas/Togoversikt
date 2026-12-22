@@ -1388,3 +1388,36 @@ test('tavla sier fra når rutetabellen er en eldre kopi', async t => {
   await page.locator('#data-warning').waitFor({state: 'visible'});
   assert.match(await page.locator('#data-warning').innerText(), /Rutetabellen er sist oppdatert kl\.\s10:34/);
 });
+
+test('rutegraftog som kjører i Togkart: kortet og togvisningen sier at forsinkelsen er fra et annet punkt', async t => {
+  const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
+  // Toget er bare i rutegrafen på Oslo S. Togkart har det i gang, registrert
+  // 4 min forsinket på Lillestrøm, men har ikke Oslo S i ruta.
+  const bundle = {...GRAPH_BUNDLE, possible_work_trains: [{
+    journey_id: `graph:${DATE}:6:9300:11:40:1`, train_no: '9300', line_number: 6, origin_code: 'LLS', destination_code: 'DRM', work_hint: false,
+    route: [{code: 'LLS', time: '11:40', minute: 700}, {code: 'OSL', time: '12:10', minute: 730}, {code: 'DRM', time: '12:50', minute: 770}],
+  }]};
+  const fare = {train_id: `9300:${DATE}`, train_no: 9300, company: 'CN', origin: 'LLS', destination: 'DRM', stopindex: 0, stops: [
+    {city: 'LLS', std: epoch('11:40'), atd: epoch('11:44')},
+    {city: 'DRM', sta: epoch('12:50')},
+  ]};
+  const {page, errors} = await openBoard(t, {api: {
+    '/api/daily-graphs-bundle': () => [200, 'application/json', JSON.stringify(bundle)],
+    '/api/togkart': req => [200, 'application/json', JSON.stringify({Fares: /[?&]trains?=/.test(req.url) ? [fare] : []})],
+  }});
+  const row = page.locator('#rows .train-row', {hasText: '9300'}).first();
+  await row.waitFor();
+  const text = (await row.innerText()).replace(/\s+/g, ' ');
+  assert.match(text, /12:14/);
+  assert.match(text, /\+4 min/);
+  assert.match(text, /Ingen prognose her/);
+  assert.match(text, /anslått fra\s*Lillestrøm/);
+  assert.doesNotMatch(text, /Rutegraf/);
+  await row.click();
+  await page.waitForSelector('#detail-content .route-table');
+  const status = (await page.locator('.detail-grid > div', {hasText: 'Status'}).innerText()).replace(/\s+/g, ' ');
+  assert.match(status, /Forsinket \+4 min/);
+  assert.match(status, /Ingen prognose her\. Forsinkelsen er registrert på Lillestrøm\./);
+  if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
+  assert.deepEqual(errors, []);
+});

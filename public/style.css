@@ -334,6 +334,16 @@ th {
   margin-top: 3px;
   font-size: 14px;
 }
+.detail-grid .detail-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #66727f;
+}
+:root[data-theme="dark"] .detail-grid .detail-sub {
+  color: #94a7b8;
+}
 .muted {
   color: #66727f;
 }

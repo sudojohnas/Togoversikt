@@ -1885,6 +1885,8 @@ test('a train the board of a block post has from the graphs only shows its real-
     assert.equal(train.planned_time,'12:50');
     // The forecast for Eidsvoll (+2) gives the time at the block post.
     assert.equal(train.expected_time,'12:52');
+    // There is no forecast for the block post itself: the card says where the delay is from.
+    assert.deepEqual(train.delay_source,{kind:'forecast',name:'Eidsvoll'});
     assert.match(train.status,/Forsinket|I rute/);
     assert.equal(train.origin,'Lillehammer');
     assert.equal(train.destination,'Skien');

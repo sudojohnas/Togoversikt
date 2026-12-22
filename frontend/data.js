@@ -1517,11 +1517,14 @@ function graphPointCall(journey,item,locationCode,date,locationName) {
   const last=route.filter(call=>callSortTime(call)<=at && call.actual_iso).at(-1);
   const delay=next ? delayOf(next,'expected') : last ? delayOf(last,'actual') : null;
   const expected=delay && delay>=60000 ? new Date(at+delay) : null;
+  // No forecast for this point: where the delay shown comes from.
+  const delaySource=expected ? (next ? {kind:'forecast',name:next.name || next.code} : {kind:'recorded',name:last.name || last.code}) : null;
   const expectedIso=expected ? epochOsloIso(Math.round(expected.getTime()/1000)) : '';
   return {code:locationCode,name:locationName || locationCode,planned_iso:aimed,expected_iso:expectedIso,actual_iso:'',
     aimed_arrival_iso:aimed,aimed_departure_iso:aimed,expected_arrival_iso:expectedIso,expected_departure_iso:expectedIso,
     actual_arrival_iso:'',actual_departure_iso:'',planned:time,expected:expectedIso?isoClock(expectedIso):'',actual:'',
-    platform:'',passing:true,status_raw:'',state:'estimated',activity:'P',graph_point:true};
+    platform:'',passing:true,status_raw:'',state:'estimated',activity:'P',graph_point:true,
+    ...(delaySource?{delay_source:delaySource}:{})};
 }
 async function liveGraphItems(items,locationCode,locationName,date,eventType) {
   const graphItems=items.filter(item=>item.graph_only && item.train_no && !/innstilt/i.test(String(item.status || '')));
@@ -1541,6 +1544,7 @@ async function liveGraphItems(items,locationCode,locationName,date,eventType) {
     return {...liveItem,origin:liveItem.origin || item.origin,destination:liveItem.destination || item.destination,
       category:liveItem.category || item.category,operator:liveItem.operator || item.operator,line:liveItem.line || item.line,
       passing:true,graph_live:true,graph_route:item.graph_route,graph_url:item.graph_url,
+      ...(call?.delay_source?{delay_source:call.delay_source}:{}),
       ...(item.graph_whole_route?{graph_whole_route:item.graph_whole_route}:{}),event_type:item.event_type};
   });
   // Names, operator and the ends of the journey from SIRI ET, as on a station board.
@@ -2040,7 +2044,10 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
       // The point is not in the train's real-time route: its status from the
       // point put in at the graph's time, as on the board.
       const call=detail.status==='–' ? graphPointCall(live.journey,item,locationCode,date,locationName) : null;
-      if(call) detail.status=journeyCallStatus({...live.journey,route:[...live.journey.route,call].sort((a,b)=>callSortTime(a)-callSortTime(b))},call);
+      if(call) {
+        detail.status=journeyCallStatus({...live.journey,route:[...live.journey.route,call].sort((a,b)=>callSortTime(a)-callSortTime(b))},call);
+        if(call.delay_source && /Forsinket/.test(detail.status)) detail.delay_source=call.delay_source;
+      }
       return detail;
     }
   }
