@@ -4947,6 +4947,11 @@ body {
 .rt-t .rt-exp {
   font-weight: 600;
 }
+/* Passed without being registered: the plan, greyed. */
+.rt-t .rt-unreg {
+  color: var(--rt-mute);
+  font-weight: 500;
+}
 /* The time the train came is on the row's middle line, like the name and the
    track; the planned time crossed out above it gets as much room below. */
 /* A row with a planned time crossed out: both times together sit in the

@@ -1194,6 +1194,35 @@ for (const siriTrack of ['4','']) {
   });
 }
 
+test('ruta: et punkt toget har passert uten å bli registrert der, har grå planlagt tid', async t => {
+  // Togkart har bare planen for Skøyen (som Seimsgrend for 5511); Nationaltheatret er registrert etter.
+  const train = BASE_TRAINS[1];
+  const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
+  const fare = {train_id: `${train.no}:${DATE}`, train_no: train.no, company: 'VY', line_no: 'R11', origin: 'LYS', destination: 'EID', stopindex: 2, stops: [
+    {city: 'LYS', std: epoch('11:40'), atd: epoch('11:40')},
+    {city: 'SKØ', sta: epoch('11:44'), std: epoch('11:45')},
+    {city: 'NTH', sta: epoch('11:48'), std: epoch('11:49'), ata: epoch('11:49'), atd: epoch('11:50')},
+    {city: 'OSL', std: epoch(train.aimed), etd: epoch(train.expected), track: '2'},
+    {city: 'EID', sta: epoch('13:00')},
+  ]};
+  const {page, errors} = await openBoard(t, {api: {
+    '/api/sm': () => [200, 'application/xml', smXml([train])],
+    '/api/et': () => [200, 'application/xml', etXml([train])],
+    '/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: [fare]})],
+  }});
+  await page.locator('#rows .train-row', {hasText: train.no}).first().click();
+  await page.waitForSelector('#detail-content .route-table');
+  const times = name => page.locator('#detail-content .rt-row', {hasText: name}).locator('.rt-t .rt-now > span');
+  assert.deepEqual(await times('Skøyen').allInnerTexts(), ['11:44', '11:45']);
+  for (const time of await times('Skøyen').all()) assert.equal(await time.getAttribute('class'), 'rt-unreg');
+  // Registrert: farget som før.
+  assert.equal(await times('Lysaker').first().getAttribute('class'), 'ok');
+  assert.equal(await times('Nationaltheatret').first().getAttribute('class'), 'late');
+  await page.click('#route-legend summary');
+  assert.match(await page.locator('#route-legend').innerText(), /Grå tid der toget har vært: ikke registrert der, bare planlagt tid\./);
+  assert.deepEqual(errors, []);
+});
+
 // Tog som har passert planlagt tid uten å være meldt avgått: tavla viser
 // nyeste forventede tid og sier fra når heller ikke den er bekreftet.
 const OVERDUE_TRAINS = [

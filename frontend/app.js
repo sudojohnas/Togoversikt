@@ -856,6 +856,9 @@ const lateSign = d => d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0';
 function routeTableCell(stop, kind, passed) {
   const planned = stop[`planned_${kind}`], actual = stop[`actual_${kind}`], real = actual || stop[`expected_${kind}`];
   if (!planned && !real) return '';
+  // Passed, but never registered there (Seimsgrend: Togkart has only the
+  // plan): the planned time is not a time the train came, so it is not green.
+  if (passed && !real) return `<span class="rt-now"><span class="rt-unreg">${esc(planned)}</span></span>`;
   const d = lateBy(stop, kind, real);
   const shown = real || planned;
   if (!actual && !d) return `<span class="rt-now"><span class="${passed ? 'ok' : 'rt-exp'}">${esc(shown)}</span></span>`;
@@ -963,6 +966,7 @@ function routeLegendHtml() {
       ${row('<i class="lg-bar cancelled"></i>', '<strong>Innstilt</strong>')}
       <span class="rt-legend-sep"></span>
       ${row('<b class="lg-num">+2</b>', 'Minutter forsinket, eller <strong>−1</strong> før tiden. Overstreket tid er planlagt tid.')}
+      ${row('', '<strong>Grå tid</strong> der toget har vært: ikke registrert der, bare planlagt tid.')}
     </div>
   </details>`;
 }
