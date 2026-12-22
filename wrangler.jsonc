@@ -29,6 +29,11 @@
   "kv_namespaces": [
     { "binding": "ROUTE_GRAPHS" }
   ],
+  // The archives of what actually happened, one row per journey
+  // (src/archive-store.js). Tables are made by the Worker itself.
+  "d1_databases": [
+    { "binding": "ARCHIVE", "database_name": "togoversikt-archive", "database_id": "84e8ee52-661a-4443-bdd3-f6a38feb7e6c" }
+  ],
   // Bane NOR's whole SIRI ET and Togkart, held ready in memory and fetched
   // again every 25 seconds while the site is in use (src/live-feeds.js).
   "durable_objects": {
@@ -67,6 +72,9 @@
         "binding": "ROUTE_GRAPHS",
         "id": "0c179a3e0d614d5394c3ea2dbb47d340"
       }
+    ],
+    "d1_databases": [
+      { "binding": "ARCHIVE", "database_name": "togoversikt-preview-archive", "database_id": "8810bb15-f7eb-4547-8d4c-93cfacba3189" }
     ],
     // Each preview gets its own Durable Object namespace.
     "durable_objects": {

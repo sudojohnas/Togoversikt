@@ -591,6 +591,7 @@ function filteredTrainItems() {
 // Only keyboard users need focus kept there, so a tapped row lets it go.
 let detailOpenedByPointer = false;
 $('detail').addEventListener('close', () => {
+  plannedPointsChoice = null;
   if (!detailOpenedByPointer) return;
   const active = document.activeElement;
   if (active?.classList?.contains('train-row')) active.blur();
@@ -1073,7 +1074,10 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const withoutLiveData = stop => Boolean(stop.graph_passing) || blockposts.has(stop.code) || untimed.has(stop);
     const isPlannedOnly = stop => withoutLiveData(stop) && !stop.selected;
     const plannedCount = (x.route || []).filter(isPlannedOnly).length;
-    const fromPlannedPoint = blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && withoutLiveData(stop));
+    // Off each time a train is opened, unless it was opened from a point
+    // without real-time data or is a train only the graphs know of. The
+    // choice holds while the train is open (it refreshes itself), no longer.
+    const fromPlannedPoint = Boolean(item?.graph_only) || blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && withoutLiveData(stop));
     if (plannedPointsChoice?.key !== itemKey) plannedPointsChoice = {key: itemKey, on: fromPlannedPoint};
     const showPlanned = plannedPointsChoice.on;
     const routeView = (x.route || []).length ? routeTableHtml(x.route, {isPlannedOnly, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';

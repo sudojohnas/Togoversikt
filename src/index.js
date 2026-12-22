@@ -4,6 +4,7 @@ import LOCATIONS from '../public/locations.json' with { type: 'json' };
 import { nearestFeatures } from './nearest-locations.js';
 import { ENTUR_ET_DATASETS, ENTUR_ET_URL, applyEnturActuals, combineArchives, enturActuals, mergeSiriSnapshot, siriArchiveKey, siriEtFares } from './siri-archive.js';
 import { filterEstimatedTimetableByTrains, filterEstimatedTimetableXml, filterProductionTimetableXml } from './pt-filter.js';
+import { archiveStore, fareTouches } from './archive-store.js';
 import { LIVE_HOST, LiveFeeds, filterTogkartPayload } from './live-feeds.js';
 import { PT_SNAPSHOT_MAX_AGE_MS, addDays as addPtDays, ptSnapshotDateForWindow, ptSnapshotFetchedAt, readPtSnapshot, storePtSnapshot } from './pt-snapshot.js';
 
@@ -396,6 +397,11 @@ function archiveKey(date) {
   return `togkart-archive:${TOGKART_ARCHIVE_VERSION}:${date}`;
 }
 
+function archiveStoreFor(env) {
+  return archiveStore({kv:env?.ROUTE_GRAPHS || null,db:env?.ARCHIVE || null,
+    kvKey:{togkart:archiveKey,siri:siriArchiveKey},kvExpiration:retentionExpiration});
+}
+
 function retentionExpiration(date) {
   return Math.floor((Date.parse(`${date}T00:00:00Z`)+(31*24*60*60*1000))/1000);
 }
@@ -462,8 +468,9 @@ function compactFare(fare) {
   return compact;
 }
 
-export async function archiveTogkart(scheduledAt, store) {
-  if(!store) return {dates:[],fares:0};
+export async function archiveTogkart(scheduledAt, store, db=null) {
+  if(!store && !db) return {dates:[],fares:0};
+  const archive=archiveStoreFor({ROUTE_GRAPHS:store,ARCHIVE:db});
   const today=OSLO_DATE.format(scheduledAt), yesterday=addDateDays(today,-1);
   const upstream=new URL(TOGKART);
   upstream.searchParams.set('timestamp',String(Math.floor(scheduledAt.getTime()/30000)*30+60));
@@ -472,16 +479,15 @@ export async function archiveTogkart(scheduledAt, store) {
   const payload=await response.json(), incoming=(payload?.Fares || []).map(compactFare);
   const results=[];
   for(const date of [yesterday,today]) {
-    const key=archiveKey(date), existing=await store.get(key,'json');
+    const {archive:existing,stored}=await archive.load('togkart',date);
     if(existing?.complete) { results.push({date,complete:true,fares:existing.Fares?.length || 0}); continue; }
     const fares=new Map((existing?.Fares || []).map(fare=>[String(fare.train_id || `${fare.train_no}:${fare.origin_time || ''}`),fare]));
     for(const fare of incoming.filter(item=>fareTouchesDate(item,date))) {
       fares.set(String(fare.train_id || `${fare.train_no}:${fare.origin_time || ''}`),fare);
     }
     const merged=[...fares.values()], complete=date<today && merged.length>0 && merged.every(fareResolved);
-    const archive={date,Fares:merged,archived_at:scheduledAt.toISOString(),complete};
-    await store.put(key,JSON.stringify(archive),{expiration:retentionExpiration(date)});
-    results.push({date,complete,fares:merged.length});
+    const written=await archive.save('togkart',date,{date,Fares:merged,archived_at:scheduledAt.toISOString(),complete},stored);
+    results.push({date,complete,fares:merged.length,written});
   }
   return {dates:results,fares:incoming.length};
 }
@@ -490,10 +496,11 @@ export async function archiveTogkart(scheduledAt, store) {
 // yesterday and today. Journeys that have arrived leave the feed soon after,
 // so this runs every few minutes. Actual times Bane NOR's feed never shows,
 // above all the arrival at the last stop, are then filled in from Entur.
-export async function archiveSiri(scheduledAt, store) {
-  if(!store) return {dates:[],journeys:0};
+export async function archiveSiri(scheduledAt, store, db=null) {
+  if(!store && !db) return {dates:[],journeys:0};
+  const archive=archiveStoreFor({ROUTE_GRAPHS:store,ARCHIVE:db});
   const today=OSLO_DATE.format(scheduledAt), yesterday=addDateDays(today,-1);
-  const dates=[yesterday,today], archives=new Map();
+  const dates=[yesterday,today], archives=new Map(), stored=new Map();
   const [siri,entur]=await Promise.all([
     (async()=>{
       const response=await fetchUpstream(`${SIRI}/et/EstimatedTimetable.xml`,{
@@ -504,17 +511,16 @@ export async function archiveSiri(scheduledAt, store) {
     })().then(fares=>({fares}),error=>({error})),
     fetchEnturActuals(),
     Promise.all(dates.map(async date=>{
-      const archive=await store.get(siriArchiveKey(date),'json');
-      if(archive?.Fares) archives.set(date,archive);
+      const loaded=await archive.load('siri',date);
+      if(loaded.archive?.Fares) archives.set(date,loaded.archive);
+      stored.set(date,loaded.stored);
     })),
   ]);
   const changed=siri.fares ? mergeSiriSnapshot(archives,siri.fares,dates,osloDateFromEpoch,scheduledAt.toISOString()) : new Map();
   const current=new Map([...archives,...changed]);
   const supplement=applyEnturActuals(current,entur.journeys);
   for(const [date,archive] of supplement.changed) changed.set(date,{...archive,archived_at:scheduledAt.toISOString()});
-  for(const [date,archive] of changed) {
-    await store.put(siriArchiveKey(date),JSON.stringify(archive),{expiration:retentionExpiration(date)});
-  }
+  for(const [date,day] of changed) await archive.save('siri',date,day,stored.get(date));
   if(siri.error) throw siri.error;
   const result={dates:dates.map(date=>({date,journeys:(changed.get(date) || archives.get(date))?.Fares?.length || 0,updated:changed.has(date)})),
     journeys:siri.fares.length,entur_journeys:entur.journeys.length,entur_filled:supplement.filled};
@@ -660,7 +666,7 @@ export function togkartOutageAlert(error, since, now) {
 
 // What actually happened on a date: the Togkart archive and the SIRI archive
 // combined, one journey per train.
-async function togkartArchive(request, store) {
+async function togkartArchive(request, env, ctx) {
   const params=new URL(request.url).searchParams;
   const date=params.get('date') || '';
   if(!validCalendarDate(date)) return Response.json({detail:'Ugyldig dato'},{status:400});
@@ -669,27 +675,48 @@ async function togkartArchive(request, store) {
   const trainsParam=params.get('trains');
   if(trainsParam!=null && !/^\d{1,6}(,\d{1,6}){0,59}$/.test(trainsParam)) return Response.json({detail:'Ugyldige tognummer'},{status:400});
   const trains=trainsParam==null?null:new Set(trainsParam.split(','));
-  const [togkart,siri]=store ? await Promise.all([store.get(archiveKey(date),'json'),store.get(siriArchiveKey(date),'json')]) : [null,null];
+  // The trains that call at one place, for a board.
+  const location=trains ? '' : String(params.get('location') || '').toUpperCase();
+  if(location && !validLocationCode(location)) return Response.json({detail:'Mangler gyldig stedskode'},{status:400});
+  // A finished day never changes: its answers are kept in the cache.
+  const cache=typeof caches!=='undefined' ? caches.default : null;
+  const settled=date<addDateDays(OSLO_DATE.format(new Date()),-1);
+  const cacheKey=new Request(`https://togoversikt.no/__cache/archive/v1/${date}?${trains?`trains=${[...trains].join(',')}`:location?`location=${encodeURIComponent(location)}`:'all'}`);
+  if(settled && cache) {
+    const cached=await cache.match(cacheKey).catch(()=>null);
+    if(cached) return cached;
+  }
+  const {togkart,siri,fareCount}=await archiveStoreFor(env).read(date,{trains,location});
   if(!togkart && !siri) return Response.json({detail:'Ingen arkiverte sanntidsdata for datoen'},{status:404});
   // Neither archive changes once the day before yesterday is over.
-  const settled=date<addDateDays(OSLO_DATE.format(new Date()),-1);
   const complete=Boolean(togkart?.complete) || settled;
   const archivedAt=[togkart?.archived_at,siri?.archived_at].filter(Boolean).sort().at(-1) || null;
   const fares=combineArchives(togkart,siri,osloDateFromEpoch);
-  const archive={date,Fares:trains?fares.filter(fare=>trains.has(String(fare?.train_no ?? ''))):fares,archived_at:archivedAt,complete};
-  return Response.json(archive,{headers:{'Cache-Control':complete?'public, max-age=86400':'public, max-age=60'}});
+  const selected=trains ? fares.filter(fare=>trains.has(String(fare?.train_no ?? ''))) : location ? fares.filter(fare=>fareTouches(fare,location)) : fares;
+  // How many journeys the whole day has, so the page can tell a day the
+  // archive covers only in part.
+  const archive={date,Fares:selected,archived_at:archivedAt,complete,fare_count:fareCount ?? fares.length};
+  const response=Response.json(archive,{headers:{'Cache-Control':complete?'public, max-age=86400':'public, max-age=60'}});
+  if(settled && cache) {
+    const stored=cache.put(cacheKey,response.clone()).catch(()=>{});
+    if(ctx?.waitUntil) ctx.waitUntil(stored); else await stored;
+  }
+  return response;
 }
 
 // The dates the archives hold, so the start page can say how many days back
 // actual times go. Cached for an hour: it only grows once a day.
-async function archiveDays(store, ctx) {
-  if(!store || typeof store.list!=='function') return Response.json({dates:[]},{headers:{'Cache-Control':'public, max-age=300'}});
+async function archiveDays(env, ctx) {
+  const store=env?.ROUTE_GRAPHS;
+  if((!store || typeof store.list!=='function') && !env?.ARCHIVE) return Response.json({dates:[]},{headers:{'Cache-Control':'public, max-age=300'}});
   const cache=typeof caches!=='undefined' ? caches.default : null;
   const cacheKey=new Request('https://togoversikt.no/__cache/archive-days');
   const cached=cache ? await cache.match(cacheKey) : null;
   if(cached) return cached;
   const dates=new Set();
-  for(const prefix of ['togkart-archive:','siri-archive:']) {
+  try { for(const date of await archiveStoreFor(env).dates()) dates.add(date); }
+  catch(error) { console.warn(JSON.stringify({event:'archive_d1_days_failed',error:errorMessage(error)})); }
+  for(const prefix of typeof store?.list==='function' ? ['togkart-archive:','siri-archive:'] : []) {
     let cursor;
     do {
       const page=await store.list({prefix,cursor,limit:1000});
@@ -1276,8 +1303,8 @@ export default {
       } else if (url.pathname === '/api/et') response=await withStaleFallback(request,ctx,()=>proxyEstimatedTimetable(request,ctx,env));
       else if (url.pathname === '/api/pt') response=await proxyProductionTimetable(request,ctx,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/togkart') response=await proxyTogkart(request,env);
-      else if (url.pathname === '/api/togkart-archive') response=await togkartArchive(request,env.ROUTE_GRAPHS);
-      else if (url.pathname === '/api/archive-days') response=await archiveDays(env.ROUTE_GRAPHS,ctx);
+      else if (url.pathname === '/api/togkart-archive') response=await togkartArchive(request,env,ctx);
+      else if (url.pathname === '/api/archive-days') response=await archiveDays(env,ctx);
       else if (url.pathname === '/api/daily-graphs') response=await dailyGraphMatches(request,ctx,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graphs-bundle') response=await dailyGraphBundle(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graph-lines') response=dailyGraphLines(request);
@@ -1340,7 +1367,7 @@ export default {
         .then(result=>{ log.pt_snapshot=result; },error=>{ log.pt_snapshot_error=errorMessage(error); });
       const archiveTask=!archiveTogkartNow ? null : (async()=>{
         try {
-          log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS);
+          log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS,env.ARCHIVE);
           if(!env.ROUTE_GRAPHS) problems.push('Togkart-arkiv: KV mangler');
           await clearTogkartOutage(env.ROUTE_GRAPHS);
         } catch(error) {
@@ -1355,7 +1382,7 @@ export default {
       // SIRI ET every third minute, in the minutes without a graph round for
       // today or tomorrow.
       if(minute%3===2) {
-        try { log.siri_archive=await archiveSiri(scheduledAt,env.ROUTE_GRAPHS); }
+        try { log.siri_archive=await archiveSiri(scheduledAt,env.ROUTE_GRAPHS,env.ARCHIVE); }
         catch(error) {
           log.siri_archive_error=errorMessage(error);
           // Bane NOR answers slowly now and then; the next round three minutes
@@ -1380,6 +1407,11 @@ export default {
       } else if(minute===5) {
         try { log.retention=await maintainKvRetention(env.ROUTE_GRAPHS,scheduledAt,30); }
         catch(error) { log.retention_error=errorMessage(error); problems.push(`KV-retention: ${log.retention_error}`); }
+        // The archive in D1 keeps the same 31 days as KV.
+        if(env.ARCHIVE) {
+          try { log.archive_retention=await archiveStoreFor(env).deleteBefore(addDateDays(OSLO_DATE.format(scheduledAt),-30)); }
+          catch(error) { log.archive_retention_error=errorMessage(error); problems.push(`D1-retention: ${log.archive_retention_error}`); }
+        }
       } else if(minute%3!==2 && !ptTask && !archiveTask) return;
       await Promise.all([ptTask,archiveTask]);
       console.log(JSON.stringify(log));

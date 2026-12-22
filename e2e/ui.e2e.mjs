@@ -88,7 +88,7 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
     /TrainNumbers=601\b/.test(req.url) ? etXml([bergen]) : etXml()],
   '/api/daily-graph-find': req => [200, 'application/json', JSON.stringify(/train=11763\b/.test(req.url)
     ? {date: DATE, train_no: '11763', trains: [{train_no: '11763', lines: [12, 9], route: [
-      {code: 'LRK', time: '08:26', date: DATE}, {code: 'SVN', time: '08:29', date: DATE}, {code: 'TND', time: '08:35', date: DATE}]}]}
+      {code: 'LRK', time: '08:26', date: DATE}, {code: 'KJM', time: '08:27', date: DATE}, {code: 'SVN', time: '08:29', date: DATE}, {code: 'TND', time: '08:35', date: DATE}]}]}
     : {date: DATE, trains: []})]};
   const {page, errors} = await openBoard(t, {api});
   await page.locator('#rows .train-row').first().waitFor();
@@ -133,6 +133,9 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
   assert.match(await page.locator('#detail-content h2').innerText(), /Tog 11763/);
   assert.match(await page.locator('#detail-content').innerText(), /Hentet fra rutegraf/);
   assert.match(await page.locator('#detail-content').innerText(), /Lerkendal/);
+  // Et rutegraftog åpnes med punktene uten sanntidsdata viste.
+  assert.equal(await page.getAttribute('#planned-switch', 'aria-checked'), 'true');
+  assert.equal(await page.locator('#detail-content .rt-row', {hasText: 'Kjerringmyrene'}).isVisible(), true);
   assert.equal(await page.inputValue('#station-search'), 'Oslo S');
   await page.evaluate(() => document.getElementById('detail').close());
 

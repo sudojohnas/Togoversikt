@@ -691,20 +691,25 @@ async function getTogkart(locationCode='',force=false,trainNo='') {
   try { return await promise; }
   finally { if(togkartPromises.get(key)===promise) togkartPromises.delete(key); }
 }
-async function getArchivedTogkart(date) {
+// The archive of a date: with a place, only the trains that call there (a
+// whole day is several megabytes).
+async function getArchivedTogkart(date,locationCode='') {
+  const code=String(locationCode || '').toUpperCase(), key=`${date}|${code}`;
   // A finished day never changes; today's archive grows every few minutes.
-  const cached=togkartArchiveCache.get(date);
+  const cached=togkartArchiveCache.get(key);
   if(cached && (cached.complete || Date.now()-cached.ts<60000)) return cached.promise;
   const entry={ts:Date.now(),complete:false};
   entry.promise=(async()=>{
-    const response=await fetchJson(`/api/togkart-archive?date=${encodeURIComponent(date)}`);
+    const response=await fetchJson(`/api/togkart-archive?date=${encodeURIComponent(date)}${code?`&location=${encodeURIComponent(code)}`:''}`);
     const data=await parseTogkart(response);
     entry.complete=Boolean(response.complete);
-    return {...data,source_time:response.archived_at || data.source_time,archive_complete:Boolean(response.complete)};
+    return {...data,source_time:response.archived_at || data.source_time,archive_complete:Boolean(response.complete),
+      fare_count:Number.isFinite(response.fare_count)?response.fare_count:data.journeys.length};
   })();
-  togkartArchiveCache.set(date,entry);
+  if(togkartArchiveCache.size>60) togkartArchiveCache.clear();
+  togkartArchiveCache.set(key,entry);
   try { return await entry.promise; }
-  catch(error) { if(togkartArchiveCache.get(date)===entry) togkartArchiveCache.delete(date); throw error; }
+  catch(error) { if(togkartArchiveCache.get(key)===entry) togkartArchiveCache.delete(key); throw error; }
 }
 // Some trains from the archive: when Togkart drops a train after it has
 // arrived, today's archive still has the times Togkart registered.
@@ -1551,7 +1556,7 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
       ...sourceStatus(graphResult,smResult.failed && liveResult.failed && !et)};
   }
   // The archive of an earlier date is fetched alongside the graphs.
-  const archivePromise=date<today ? getArchivedTogkart(date).catch(()=>null) : null;
+  const archivePromise=date<today ? getArchivedTogkart(date,locationCode).catch(()=>null) : null;
   const graphResult=await getGraphItems(locationCode,date,fromTime,toTime,eventType,today);
   if(date===addDays(today,1)) {
     let et=null;
@@ -1562,13 +1567,13 @@ export async function queryTrains({locationCode,location,date,fromTime,toTime,to
       ...sourceStatus(graphResult)};
   }
   let archive=null;
-  try { archive=await (archivePromise || getArchivedTogkart(date)); } catch {}
+  try { archive=await (archivePromise || getArchivedTogkart(date,locationCode)); } catch {}
   const archivedItems=archive?queryDataset(archive,locationCode,date,fromTime,toTime,false,eventType):[];
   return {...base,items:mergeLiveItems(graphResult.items,[],archivedItems).sort(compareItems),
     operational_notices:graphResult.operational_notices,source_time:archive?.source_time || graphResult.source_time,
     archive_complete:archive?.archive_complete || false,mode:archive?'archived':'planned',
     archive_missing:date<today && !archive,
-    archive_partial:date<today && Boolean(archive) && (archive.journeys?.length || 0)<PARTIAL_ARCHIVE_JOURNEYS,
+    archive_partial:date<today && Boolean(archive) && (archive.fare_count ?? archive.journeys?.length ?? 0)<PARTIAL_ARCHIVE_JOURNEYS,
     ...sourceStatus(graphResult),
     // An earlier date with an archive does not need the timetable.
     ...(archive?{plan_unavailable:false,plan_stale_since:null}:{})};
@@ -1706,11 +1711,17 @@ export function detailFromItem(item, locationCode, locationName='') {
 // The board item may carry the id of another feed, so fall back to the
 // train number at this location, nearest in time.
 async function archivedDetail(date,journeyId,item,locationCode) {
+  // The trains at this place, as the board has them; a train found some
+  // other way (the train search) may not call here, so then by its number.
+  const trainNo=String(item?.train_no || '').trim();
   let archive;
-  try { archive=await getArchivedTogkart(date); } catch { return null; }
+  try { archive=await getArchivedTogkart(date,locationCode); } catch { archive=null; }
+  if(trainNo && !archive?.journeys?.some(x=>x.journey_id===journeyId || String(x.train_no).trim()===trainNo)) {
+    try { archive=await getArchivedTogkartTrains(date,[trainNo]); } catch {}
+  }
+  if(!archive) return null;
   const journeys=archive?.journeys || [];
   let journey=journeys.find(x=>x.journey_id===journeyId);
-  const trainNo=String(item?.train_no || '').trim();
   if(!journey && trainNo) {
     const target=item?.planned_time || item?.time;
     journey=journeys
@@ -1889,7 +1900,7 @@ export async function findTrainsByNumber(trainNo, date, today) {
   };
   const settle=async loads=>{ for(const result of await Promise.allSettled(loads)) if(result.status==='fulfilled') add(result.value); };
   if(date===today) await settle([getTrainsEt([no]),getTogkart('',false,no)]);
-  else if(date<today) await settle([getArchivedTogkart(date)]);
+  else if(date<today) await settle([getArchivedTogkartTrains(date,[no])]);
   if(!found.size) await settle([getPlan(date,'',false,[no],true,15000)]);
   if(!found.size) return graphTrainsByNumber(no,date);
   return [...found.values()].map(journey=>({

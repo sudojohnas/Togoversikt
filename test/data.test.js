@@ -935,7 +935,8 @@ test('uses the archived terminal arrival for a previous day', async () => {
     if(path.startsWith('/api/pt')) return new Response(pt,{status:200});
     if(path.startsWith('/api/daily-graph-lines')) return Response.json({location:'HLD',lines:[24]});
     if(path.startsWith('/api/daily-graphs')) return Response.json({trains:[],possible_work_trains:[],graphs_loaded:1,graphs_expected:1});
-    if(path==='/api/togkart-archive?date=2099-01-03') return Response.json(archived);
+    const fromArchive=archiveAnswer(path,'2099-01-03',archived);
+    if(fromArchive) return fromArchive;
     throw new Error(`Uventet kall: ${path}`);
   };
   try {
@@ -961,12 +962,25 @@ const archived1617={archived_at:'2026-12-18T02:00:00+01:00',complete:true,Fares:
   ],
 }]};
 
+// Answers /api/togkart-archive as the server does: the date, and only the
+// trains asked for or the trains that call at the place asked for.
+const archiveRequests=[];
+function archiveAnswer(path,archiveDate,archive) {
+  const url=new URL(path,'https://togoversikt.no');
+  if(url.pathname!=='/api/togkart-archive' || url.searchParams.get('date')!==archiveDate) return null;
+  archiveRequests.push(url.search);
+  const trains=url.searchParams.get('trains')?.split(','), location=url.searchParams.get('location');
+  const fares=archive.Fares.filter(fare=>trains ? trains.includes(String(fare.train_no)) : location ? fare.stops.some(stop=>stop.city===location) : true);
+  return Response.json({...archive,Fares:fares,fare_count:archive.Fares.length});
+}
+
 async function withArchiveFetch(archiveDate,archive,run,extra=()=>null) {
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>{
     const path=String(url);
     if(path==='/locations.json') return new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'));
-    if(path===`/api/togkart-archive?date=${archiveDate}`) return Response.json(archive);
+    const archived=archiveAnswer(path,archiveDate,archive);
+    if(archived) return archived;
     const answer=extra(path);
     if(answer) return answer;
     throw new Error(`Uventet kall: ${path}`);
@@ -1782,4 +1796,17 @@ test('blokkposter skrives «BP»', () => {
   assert.equal(placeName('Bpstasjon'), 'Bpstasjon');
   assert.equal(placeName('Oslo S'), 'Oslo S');
   assert.equal(placeName(undefined), undefined);
+});
+
+test('an earlier date reads only the archive of the place, and a train elsewhere by its number', async () => {
+  archiveRequests.length=0;
+  await withArchiveFetch('2026-12-17',archived1617,async () => {
+    // Opened from the train search while Oslo S is chosen: 1617 does not call there.
+    const detail=await trainDetail({journeyId:'siri:1617:2026-12-17',date:'2026-12-17',locationCode:'OSL',locationName:'Oslo S',
+      today:'2026-12-18',item:{journey_id:'siri:1617:2026-12-17',train_no:'1617',time:'09:41'}});
+    assert.equal(detail.route.find(stop=>stop.code==='KLØ').actual_departure,'09:46');
+  });
+  // Never the whole day. (The lookup by number may come from the cache of an earlier test.)
+  assert.equal(archiveRequests[0],'?date=2026-12-17&location=OSL');
+  assert.ok(archiveRequests.every(query=>/&(location|trains)=/.test(query)),archiveRequests.join(' '));
 });
