@@ -930,18 +930,32 @@ function routeDayLabel(route, i) {
   const date = new Date(`${day}T12:00:00Z`);
   return `<small class="rt-day">${esc(Number.isNaN(date.getTime()) ? day : noticeDateFmt.format(date))}</small>`;
 }
+// When a graph train leaves a point, and when it comes to it. They differ
+// only where it stands (10 min at Trondheim S).
 const graphStopTime = stop => stop.planned_departure || stop.planned_arrival || stop.planned || '';
-// Minutes between two route points, the day included (a train over midnight).
+const graphArrivalTime = stop => stop.planned_arrival || stop.planned || stop.planned_departure || '';
+const graphDwell = stop => {
+  const arrival = graphArrivalTime(stop), departure = graphStopTime(stop);
+  if (!arrival || !departure || arrival === departure) return null;
+  const minutes = clockMinutesBetween(arrival, departure);
+  return minutes ? {arrival, departure, minutes} : null;
+};
+// Minutes from one clock time to the next, over midnight too.
+function clockMinutesBetween(from, to) {
+  const a = clockMinutes(from), b = clockMinutes(to);
+  return a == null || b == null ? null : (b - a + 24 * 60) % (24 * 60);
+}
+// From leaving the first point to coming to the last, the day included.
 function graphMinutesBetween(from, to) {
-  const at = stop => {
-    const [h, m] = String(graphStopTime(stop)).split(':').map(Number);
-    const day = stop.planned_date ? Date.parse(`${stop.planned_date}T00:00:00Z`) / 60000 : 0;
-    return Number.isFinite(h) && Number.isFinite(m) ? day + h * 60 + m : NaN;
-  };
-  let minutes = at(to) - at(from);
+  const at = (stop, clock) => clockMinutes(clock) == null ? NaN : (stop.planned_date ? Date.parse(`${stop.planned_date}T00:00:00Z`) / 60000 : 0) + clockMinutes(clock);
+  let minutes = at(to, graphArrivalTime(to)) - at(from, graphStopTime(from));
   if (Number.isFinite(minutes) && minutes < 0 && !(from.planned_date && to.planned_date)) minutes += 24 * 60;
   return Number.isFinite(minutes) && minutes >= 0 ? minutes : null;
 }
+const graphTimeText = stop => {
+  const dwell = graphDwell(stop);
+  return dwell ? `${dwell.arrival}–${dwell.departure}` : graphStopTime(stop);
+};
 const durationText = minutes => minutes == null ? '' : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} t${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
 
 // A train only the route graphs know of: one planned time per point, no
@@ -958,8 +972,8 @@ function graphRouteHtml(route) {
     const tone = cancelled ? 'cancelled' : 'ahead', next = route[i + 1]?.status === 'Innstilt' ? 'cancelled' : 'ahead';
     const cls = ['rt-row', 'ahead', 'stops', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
       i === 0 ? 'first' : '', i === route.length - 1 ? 'last' : ''].filter(Boolean).join(' ');
-    const time = graphStopTime(stop);
-    return `<div class="${cls}"><div class="rt-c rt-line in-${tone} out-${next} dot-${tone}"><i></i></div><div class="rt-c rt-name"><strong>${esc(stop.name)}</strong>${routeDayLabel(route, i)}</div>${cancelled ? '<div class="rt-c rt-cancelled rt-gt">Innstilt</div>' : `<div class="rt-c rt-t rt-gt">${esc(time)}</div>`}</div>`;
+    const dwell = graphDwell(stop);
+    return `<div class="${cls}${dwell ? ' dwell' : ''}"><div class="rt-c rt-line in-${tone} out-${next} dot-${tone}"><i></i></div><div class="rt-c rt-name"><strong>${esc(stop.name)}</strong>${dwell && !cancelled ? `<small class="rt-dwell">Står ${dwell.minutes} min</small>` : ''}${routeDayLabel(route, i)}</div>${cancelled ? '<div class="rt-c rt-cancelled rt-gt">Innstilt</div>' : `<div class="rt-c rt-t rt-gt">${esc(graphTimeText(stop))}</div>`}</div>`;
   }).join('');
   return `${note ? `<p class="rt-cancel-note">${esc(note)}</p>` : ''}<div id="route" class="route-table graph-route"><div class="rt-h"></div><div class="rt-h">Sted</div><div class="rt-h">Planlagt</div>${rows}</div>
     <p class="muted graph-route-foot">Tidene er de toget er tegnet inn med i rutegrafen. Rutegrafen viser ikke hvor toget stopper.</p>`;
@@ -1087,16 +1101,16 @@ function formationHtml(formation, open) {
 function graphDetailHtml(x, {route, lineNo, sourceLinks}) {
   const first = route[0], last = route.at(-1), selected = route.find(stop => stop.selected);
   const fullyCancelled = route.length > 0 && route.every(stop => stop.status === 'Innstilt');
-  const cell = (label, stop, sub = '', cls = '') => stop ? `<div${cls ? ` class="${cls}"` : ''}><span>${esc(label)}</span><strong>${esc(stop.name)} <span class="detail-at">${esc(graphStopTime(stop))}</span></strong>${sub ? `<small class="detail-sub">${esc(sub)}</small>` : ''}</div>` : '';
+  const cell = (label, stop, time, sub = '', cls = '') => stop ? `<div${cls ? ` class="${cls}"` : ''}><span>${esc(label)}</span><strong>${esc(stop.name)} <span class="detail-at">${esc(time)}</span></strong>${sub ? `<small class="detail-sub">${esc(sub)}</small>` : ''}</div>` : '';
   const duration = first && last && first !== last ? durationText(graphMinutesBetween(first, last)) : '';
   const here = selected && selected !== first && selected !== last ? selected : null;
   return `
       <div class="detail-head"><div><div class="kicker">Rutegraftog</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${lineNo ? `<span class="detail-line">${esc(lineNo)}</span>` : ''}${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
       <p class="graph-train-note">${fullyCancelled ? 'Toget er innstilt ifølge rutegrafen hos Bane NOR.' : 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Alle tider er planlagte og kan avvike fra når toget faktisk kjører.'}</p>
       <div class="detail-grid graph-detail-grid">
-        ${cell('Avgang', first)}
-        ${first !== last ? cell('Ankomst', last, duration ? `Kjøretid ${duration}` : '') : ''}
-        ${here ? cell('Ved valgt punkt', here, '', 'graph-here') : ''}
+        ${cell('Avgang', first, graphStopTime(first))}
+        ${first !== last ? cell('Ankomst', last, graphArrivalTime(last), duration ? `Kjøretid ${duration}` : '') : ''}
+        ${here ? cell('Ved valgt punkt', here, graphTimeText(here), graphDwell(here) ? `Står ${graphDwell(here).minutes} min` : '', 'graph-here') : ''}
       </div>
       ${sourceLinks}
       <div class="route-head"><h3>Rute</h3><span class="graph-route-count">${route.length} punkter</span></div>

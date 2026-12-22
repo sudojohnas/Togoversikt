@@ -5618,3 +5618,19 @@ body {
     grid-template-columns: 12px minmax(0, 1fr) 84px;
   }
 }
+/* A graph train that stands at a station: from when it comes to when it leaves. */
+.route-table.graph-route {
+  grid-template-columns: 12px minmax(0, 1fr) minmax(72px, max-content);
+}
+@media (min-width: 700px) {
+  .route-table.graph-route {
+    grid-template-columns: 12px minmax(0, 1fr) minmax(84px, max-content);
+  }
+}
+.graph-route .rt-dwell {
+  display: block;
+  margin-top: 1px;
+  color: var(--rt-mute);
+  font-size: 12px;
+  font-weight: 600;
+}

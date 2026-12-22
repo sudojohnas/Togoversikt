@@ -886,12 +886,12 @@ test('the whole graph route of a train is put together across graphs and midnigh
   const minute=time=>Number(time.slice(0,2))*60+Number(time.slice(3));
   const piece=(day,line,stops)=>({journey_id:`graph:${day}:${line}:5798:${stops[0][1]}:1`,train_no:'5798',line_number:line,
     origin_code:stops[0][0],destination_code:stops.at(-1)[0],work_hint:false,
-    route:stops.map(([code,time])=>({code,time,minute:minute(time)}))});
+    route:stops.map(([code,time,arrival])=>({code,time,minute:minute(time),...(arrival?{arrival_time:arrival,arrival_minute:minute(arrival)}:{})}))});
   // Tog 5798 Bodø–Trondheim S som rutegrafene tegner det: Bodø–Mosjøen før
   // midnatt og Eiteråga–Grong etter midnatt i graf 13, Grong–Trondheim S i graf 12.
   const evening=[['BO','18:36'],['FAU','19:53'],['MO','22:41'],['MSJ','23:53']];
   const night=[['EIT','00:12'],['MAJ','01:12'],['HAR','02:24'],['GRG','02:38']];
-  const south=[['GRG','02:37'],['STK','03:53'],['STJ','05:16'],['TND','05:44']];
+  const south=[['GRG','02:37'],['STK','03:53','03:40'],['STJ','05:16'],['TND','05:44']];
   const parts={
     [`${today}:13`]:[piece(today,13,night),piece(today,13,evening)],
     [`${today}:12`]:[piece(today,12,south)],
@@ -914,6 +914,9 @@ test('the whole graph route of a train is put together across graphs and midnigh
   const grong=data.route.find(stop=>stop.code==='GRG');
   assert.equal(grong.time,'02:37');
   assert.equal(grong.arrival,'02:38');
+  // Står toget på en stasjon inne i en graf, følger ankomsten med.
+  const steinkjer=data.route.find(stop=>stop.code==='STK');
+  assert.deepEqual([steinkjer.arrival,steinkjer.arrival_date,steinkjer.time],['03:40',tomorrow,'03:53']);
   assert.deepEqual(data.lines,[13,12]);
   // Samme tognummer natt til i dag hører til gårsdagens tog, og kobles ikke på.
   const earlier=await (await fetchRoute(today,'STK','03:53')).json();

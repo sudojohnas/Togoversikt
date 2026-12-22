@@ -105,7 +105,7 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
     /TrainNumbers=601\b/.test(req.url) ? etXml([bergen]) : etXml()],
   '/api/daily-graph-find': req => [200, 'application/json', JSON.stringify(/train=11763\b/.test(req.url)
     ? {date: DATE, train_no: '11763', trains: [{train_no: '11763', lines: [12, 9], route: [
-      {code: 'LRK', time: '08:26', date: DATE}, {code: 'KJM', time: '08:27', date: DATE}, {code: 'SVN', time: '08:29', date: DATE}, {code: 'TND', time: '08:35', date: DATE}]}]}
+      {code: 'LRK', time: '08:26', date: DATE}, {code: 'KJM', time: '08:27', date: DATE}, {code: 'SVN', time: '08:32', date: DATE, arrival: '08:29', arrival_date: DATE}, {code: 'TND', time: '08:35', date: DATE}]}]}
     : {date: DATE, trains: []})]};
   const {page, errors} = await openBoard(t, {api});
   await page.locator('#rows .train-row').first().waitFor();
@@ -158,6 +158,8 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
   // Alle punkter er like: ingen passeringer, ingen punkter uten sanntidsdata, ingen forklaring om prikker.
   assert.equal(await page.locator('#route .rt-row.passing, #route .rt-row.no-live, #route .rt-row.done').count(), 0);
   assert.equal(await page.locator('#route-legend').count(), 0);
+  // Står toget på en stasjon, viser ruta når det kommer og når det går.
+  assert.equal((await page.locator('#route .rt-row.dwell').innerText()).replace(/\s+/g, ' '), 'Marienborg Står 3 min 08:29–08:32');
   assert.match(await page.locator('#detail-content').innerText(), /Lerkendal/);
   // Et rutegraftog har ingen bryter, og alle punktene vises.
   assert.equal(await page.locator('#planned-switch').count(), 0);

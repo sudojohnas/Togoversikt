@@ -1090,7 +1090,10 @@ function graphPieceReader(date, store) {
       if(!byId.has(id) || train.route.length>byId.get(id).route.length) byId.set(id,train);
     }
     return [...byId.values()].map(train=>({id:`${day}:${train.journey_id}`,line:Number(train.line_number || line),date:day,
+      // A train standing at a station (10 min at Trondheim S) has its
+      // arrival there too; time is when it leaves.
       route:train.route.map(stop=>({code:stop.code,time:stop.time,date:day,at:dayStart(day)+Number(stop.minute),
+        ...(stop.arrival_time && Number.isFinite(Number(stop.arrival_minute))?{arrival:stop.arrival_time,arrival_date:day,arrival_at:dayStart(day)+Number(stop.arrival_minute)}:{}),
         ...(stop.cancelled?{cancelled:true}:{})}))}));
   };
   return {piecesOn,dayStart};

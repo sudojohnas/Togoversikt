@@ -1999,9 +1999,12 @@ async function wholeGraphRoute(item, date, locationCode) {
     if(locationCode) selectedAt=stops.findIndex(stop=>stop.code===locationCode && (stop.date || date)===date && stop.time===time);
     return stops.map((stop,index)=>{
       const shown={...stop,name:names.get(stop.code) || stop.code,date:crossesMidnight?stop.date:undefined};
-      // Where two graphs meet, the train arrives in one and leaves in the other.
-      const changes=stop.arrival && stop.arrival<stop.time && (stop.arrival_date || stop.date)===stop.date;
-      const leaves=stop.departure && stop.departure>stop.time && (stop.departure_date || stop.date)===stop.date;
+      // A train that stands at a station, or where two graphs meet (it
+      // arrives in one and leaves in the other), has an arrival and a
+      // departure. Over midnight too: the date goes with the time.
+      const at=(day,clock)=>`${day || stop.date || date}T${clock}`;
+      const changes=stop.arrival && at(stop.arrival_date,stop.arrival)<at(stop.date,stop.time);
+      const leaves=!changes && stop.departure && at(stop.departure_date,stop.departure)>at(stop.date,stop.time);
       const extra=changes?{planned_arrival:stop.arrival,planned_departure:stop.time}:
         leaves?{planned_arrival:stop.time,planned_departure:stop.departure}:{};
       return graphRouteStop(shown,locationCode,{...extra,selected:selectedAt>=0?index===selectedAt:stop.code===locationCode});
