@@ -1855,11 +1855,12 @@ test('a train the board of a block post has from the graphs only shows its real-
       route:[{code:'HMR',time:'12:20',minute:740},{code:'KRK',time:'12:50',minute:770},{code:'EVL',time:'12:52',minute:772}]},
     {journey_id:'graph:2026-06-15:8:10805:12:40:1',train_no:'10805',line_number:8,origin_code:'HMR',destination_code:'EVL',work_hint:true,
       route:[{code:'HMR',time:'12:40',minute:760},{code:'KRK',time:'12:55',minute:775},{code:'EVL',time:'12:58',minute:778}]}]};
-  const fare={train_id:'330:2026-06-15',train_no:330,company:'VY',line_no:'RE10',origin:'HOV',destination:'EVL',stopindex:1,stops:[
-    {city:'LHM',std:epoch('2026-06-15T11:36:00+02:00'),atd:epoch('2026-06-15T11:36:20+02:00')},
+  // Started the day before, as a night train: found by the time, not the date.
+  const fare={train_id:'330:2026-06-14',train_no:330,company:'VY',line_no:'RE10',origin:'HOV',destination:'EVL',stopindex:1,stops:[
+    {city:'TRD',std:epoch('2026-06-14T23:36:00+02:00'),atd:epoch('2026-06-14T23:36:20+02:00')},
     {city:'HMR',sta:epoch('2026-06-15T12:18:00+02:00'),std:epoch('2026-06-15T12:20:00+02:00'),ata:epoch('2026-06-15T12:19:00+02:00'),atd:epoch('2026-06-15T12:21:10+02:00')},
     {city:'EVL',sta:epoch('2026-06-15T12:52:00+02:00'),eta:epoch('2026-06-15T12:54:00+02:00')}]};
-  const et='<Siri><ServiceDelivery><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><LineRef>RE10</LineRef><DatedVehicleJourneyRef>330:2026-06-15</DatedVehicleJourneyRef><OriginName>Lillehammer</OriginName><DestinationName>Skien</DestinationName><OperatorRef>VY</OperatorRef><VehicleRef>330</VehicleRef><EstimatedCalls><EstimatedCall><StopPointRef>EVL</StopPointRef><StopPointName>Eidsvoll</StopPointName><AimedArrivalTime>2026-06-15T12:52:00+02:00</AimedArrivalTime></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney></EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>';
+  const et='<Siri><ServiceDelivery><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame><EstimatedVehicleJourney><LineRef>RE10</LineRef><DatedVehicleJourneyRef>330:2026-06-14</DatedVehicleJourneyRef><OriginName>Lillehammer</OriginName><DestinationName>Skien</DestinationName><OperatorRef>VY</OperatorRef><VehicleRef>330</VehicleRef><EstimatedCalls><EstimatedCall><StopPointRef>EVL</StopPointRef><StopPointName>Eidsvoll</StopPointName><AimedArrivalTime>2026-06-15T12:52:00+02:00</AimedArrivalTime></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney></EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>';
   const asked=[];
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>{

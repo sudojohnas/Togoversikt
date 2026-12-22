@@ -1476,12 +1476,32 @@ async function getTogkartTrains(numbers) {
   try { return await entry.promise; }
   catch(error) { if(togkartTrainsCache.get(key)===entry) togkartTrainsCache.delete(key); throw error; }
 }
-function graphPointCall(journey,item,locationCode,date,locationName) {
+// When the graph has the train at this point.
+function graphPointTime(item,locationCode,date) {
   const point=(item.graph_route || []).find(stop=>stop.code===locationCode && stop.time===item.planned_time)
     || (item.graph_route || []).find(stop=>stop.code===locationCode);
   const time=point?.time || item.planned_time || item.time;
   if(!time) return null;
-  const aimed=zonedIso(point?.date || (item.day_offset ? addDays(date,item.day_offset) : date),time), at=Date.parse(aimed);
+  const aimed=zonedIso(point?.date || (item.day_offset ? addDays(date,item.day_offset) : date),time);
+  return {time,aimed,at:Date.parse(aimed)};
+}
+// The one running journey of the graph train that passes this point at the
+// graph's time. Matched on time, not on the date the journey started, so a
+// night train from yesterday is found too.
+function graphLiveJourney(journeys,item,locationCode,date) {
+  const no=String(item?.train_no || '').trim(), when=graphPointTime(item,locationCode,date);
+  if(!no || !when) return null;
+  const found=journeys.filter(journey=>String(journey.train_no).trim()===no && journey.route?.length).filter(journey=>{
+    const here=journey.route.filter(call=>call.code===locationCode);
+    if(here.length) return here.some(call=>Math.abs(callSortTime(call)-when.at)<=90*60000);
+    return when.at>=callSortTime(journey.route[0])-30*60000 && when.at<=callSortTime(journey.route.at(-1))+30*60000;
+  });
+  return found.length===1 ? found[0] : null;
+}
+function graphPointCall(journey,item,locationCode,date,locationName) {
+  const when=graphPointTime(item,locationCode,date);
+  if(!when) return null;
+  const {time,aimed,at}=when;
   const route=journey.route;
   if(!(at>=callSortTime(route[0])-30*60000 && at<=callSortTime(route.at(-1))+30*60000)) return null;
   const delayOf=(call,kind)=>{
@@ -1511,10 +1531,8 @@ async function liveGraphItems(items,locationCode,locationName,date,eventType) {
   try { live=await getTogkartTrains(numbers); } catch { return items; }
   const result=items.map(item=>{
     if(!graphItems.includes(item)) return item;
-    const no=String(item.train_no).trim();
-    const found=live.journeys.filter(journey=>journey.train_no.trim()===no && operatingDate(journey)===date && journey.route.length);
-    if(found.length!==1) return item;
-    const journey=found[0];
+    const journey=graphLiveJourney(live.journeys,item,locationCode,date);
+    if(!journey) return item;
     let call=journey.route.some(stop=>stop.code===locationCode) ? null : graphPointCall(journey,item,locationCode,date,locationName);
     if(!call && !journey.route.some(stop=>stop.code===locationCode)) return item;
     const route=call ? [...journey.route,call].sort((a,b)=>callSortTime(a)-callSortTime(b)) : journey.route;
@@ -1532,8 +1550,7 @@ async function liveGraphItems(items,locationCode,locationName,date,eventType) {
   try { et=await getTrainsEt([...new Set(found.map(item=>String(item.train_no).trim()))]); } catch { return result; }
   return result.map(item=>{
     if(!item.graph_live) return item;
-    const meta=et.journeys.find(journey=>journey.journey_id===item.journey_id) ||
-      et.journeys.find(journey=>String(journey.train_no).trim()===String(item.train_no).trim() && operatingDate(journey)===date);
+    const meta=et.journeys.find(journey=>journey.journey_id===item.journey_id);
     if(!meta) return item;
     const names=new Map(meta.route.filter(call=>call.name && call.name!==call.code).map(call=>[call.code,call.name]));
     return {...item,origin:meta.origin || item.origin,destination:meta.destination || item.destination,
@@ -2002,12 +2019,11 @@ async function liveGraphTrain(item,date,locationCode,force) {
   if(!no) return null;
   let dataset;
   try { dataset=await getTogkart('',force,no); } catch { return null; }
-  const found=dataset.journeys.filter(journey=>String(journey.train_no).trim()===no && operatingDate(journey)===date && journey.route?.length);
-  if(found.length!==1) return null;
-  let journey=found[0], meta;
+  let journey=graphLiveJourney(dataset.journeys,item,locationCode,date), meta;
+  if(!journey) return null;
   try {
     const et=await getTrainsEt([no],force);
-    meta=et.journeys.find(x=>String(x.train_no).trim()===no && operatingDate(x)===date);
+    meta=et.journeys.find(x=>x.journey_id===journey.journey_id) || et.journeys.find(x=>String(x.train_no).trim()===no && operatingDate(x)===operatingDate(journey));
     if(meta) journey={...enrichJourneyRouteNames(journey,meta),origin:meta.origin || journey.origin,destination:meta.destination || journey.destination,
       operator:meta.operator || journey.operator,category:meta.category || journey.category};
   } catch {}
