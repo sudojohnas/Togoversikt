@@ -373,6 +373,7 @@ test('punkter uten sanntidsdata er skjult i ruta til bryteren slås på, og valg
   assert.ok(sw.x > head.x + head.width && sw.y < head.y + head.height + 30);
   await toggle.click();
   assert.equal(await stop.isVisible(), true);
+  assert.equal(await stop.locator('.rt-plan').innerText(), 'PLANLAGT');
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   assert.match(await note.innerText(), /ikke sanntidsdata/);
   assert.match(await toggle.innerText(), /Punkter uten sanntidsdata/);
@@ -1194,7 +1195,7 @@ for (const siriTrack of ['4','']) {
   });
 }
 
-test('ruta: et punkt toget har passert uten å bli registrert der, har grå planlagt tid', async t => {
+test('ruta: et punkt Togkart ikke har tider for, er uten sanntidsdata: skjult, og «Planlagt» over grå tid', async t => {
   // Togkart har bare planen for Skøyen (som Seimsgrend for 5511); Nationaltheatret er registrert etter.
   const train = BASE_TRAINS[1];
   const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
@@ -1213,8 +1214,16 @@ test('ruta: et punkt toget har passert uten å bli registrert der, har grå plan
   await page.locator('#rows .train-row', {hasText: train.no}).first().click();
   await page.waitForSelector('#detail-content .route-table');
   const times = name => page.locator('#detail-content .rt-row', {hasText: name}).locator('.rt-t .rt-now > span');
+  // Uten sanntidsdata: skjult til bryteren slås på, så «Planlagt» over grå tid.
+  const skoyen = page.locator('#detail-content .rt-row', {hasText: 'Skøyen'});
+  assert.equal(await skoyen.locator('.rt-name').isVisible(), false);
+  await page.click('#planned-switch');
+  assert.equal(await skoyen.locator('.rt-name').isVisible(), true);
+  assert.deepEqual(await skoyen.locator('.rt-plan').allInnerTexts(), ['PLANLAGT', 'PLANLAGT']);
   assert.deepEqual(await times('Skøyen').allInnerTexts(), ['11:44', '11:45']);
   for (const time of await times('Skøyen').all()) assert.equal(await time.getAttribute('class'), 'rt-unreg');
+  // Endestasjonen, uten tider fra Togkart, står alltid.
+  assert.equal(await page.locator('#detail-content .rt-row', {hasText: 'Eidsvoll'}).locator('.rt-plan').count(), 0);
   // Registrert: farget som før.
   assert.equal(await times('Lysaker').first().getAttribute('class'), 'ok');
   assert.equal(await times('Nationaltheatret').first().getAttribute('class'), 'late');

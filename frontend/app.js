@@ -922,9 +922,15 @@ function routeTableHtml(route, {isPlannedOnly, lastSeen, showPlanned}) {
     const split = stop.planned_arrival || stop.planned_departure || stop.expected_arrival || stop.expected_departure;
     let times;
     if (cancelled) times = '<div class="rt-c rt-cancelled">Innstilt</div>';
-    else if (planOnly || !split) {
+    else if (planOnly) {
+      // Only the plan: «Planlagt» above the time, where a delayed row has its
+      // planned time; greyed once the train has gone by.
+      const cell = t => t ? `<small class="rt-plan">Planlagt</small><span class="rt-now"><span class="${done(stop) ? 'rt-unreg' : 'rt-exp'}">${esc(t)}</span></span>` : '';
+      const arrival = stop.planned_arrival && stop.planned_arrival !== stop.planned_departure ? stop.planned_arrival : '';
+      times = `<div class="rt-c rt-t">${cell(arrival)}</div><div class="rt-c rt-t">${cell(stop.planned_departure || (arrival ? '' : stop.planned_arrival || stop.planned || ''))}</div>`;
+    } else if (!split) {
       const t = stop.actual || stop.expected || stop.planned || '';
-      times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-now"><span class="rt-exp">${esc(t)}</span>${planOnly ? '<small>plan</small>' : ''}</span>` : ''}</div>`;
+      times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-now"><span class="rt-exp">${esc(t)}</span></span>` : ''}</div>`;
     } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', departed(stop))}</div>`;
     const cls = ['rt-row', done(stop) ? 'done' : 'ahead', stop.state === 'current' ? 'current' : '', stop.passing ? 'passing' : 'stops',
       planOnly ? 'route-planned-only' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
@@ -1058,7 +1064,13 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     // A train cancelled on its whole route will not be registered anywhere.
     const fullyCancelled = (x.route || []).length > 1 && x.route.every(stop => stop.status === 'Innstilt');
     const blockposts = await blockpostCodes();
-    const withoutLiveData = stop => Boolean(stop.graph_passing) || blockposts.has(stop.code);
+    // Togkart has times only where it detects the train. Elsewhere on a
+    // running train (Seimsgrend, Dale for 5511) there is only the plan: such a
+    // point is without real-time data too. The ends always show.
+    const route = x.route || [];
+    const timed = stop => Boolean(stop.actual_arrival || stop.actual_departure || stop.expected_arrival || stop.expected_departure || stop.actual || stop.expected);
+    const untimed = new Set(route.some(timed) ? route.filter((stop, i) => i > 0 && i < route.length - 1 && stop.status !== 'Innstilt' && !timed(stop)) : []);
+    const withoutLiveData = stop => Boolean(stop.graph_passing) || blockposts.has(stop.code) || untimed.has(stop);
     const isPlannedOnly = stop => withoutLiveData(stop) && !stop.selected;
     const plannedCount = (x.route || []).filter(isPlannedOnly).length;
     const fromPlannedPoint = blockposts.has(locationCode) || (x.route || []).some(stop => stop.selected && withoutLiveData(stop));

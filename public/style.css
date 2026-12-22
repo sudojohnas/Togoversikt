@@ -4956,7 +4956,8 @@ body {
    track; the planned time crossed out above it gets as much room below. */
 /* A row with a planned time crossed out: both times together sit in the
    middle of the row, level with the name, as much room above as below. */
-.rt-row:has(s) > .rt-c {
+.rt-row:has(s) > .rt-c,
+.rt-row:has(.rt-plan) > .rt-c {
   padding-top: 4px;
   padding-bottom: 4px;
 }
@@ -4993,13 +4994,17 @@ body {
   font-weight: 750;
 }
 
-.rt-t small {
-  margin-left: 3px;
-  font-size: 10px;
+/* «Planlagt» over the time of a point without real-time data, where a
+   delayed row has its planned time crossed out. */
+.rt-t .rt-plan {
+  display: block;
+  height: 12px;
+  color: var(--rt-mute);
+  font-size: 9.5px;
+  line-height: 12px;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  opacity: 0.8;
 }
 .rt-track {
   color: var(--rt-mute);
