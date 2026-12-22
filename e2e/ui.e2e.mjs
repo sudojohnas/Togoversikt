@@ -541,13 +541,13 @@ test('ruta: avgangen er ikke grønn før toget har kjørt fra stoppet der det st
   assert.deepEqual(second.errors, []);
 });
 
-test('ruta regner forsinkelse som tavla: først når et helt minutt har gått', async t => {
+test('ruta regner forsinkelse som tavla: som klokkeslettene som vises er ulike', async t => {
   // Planlagt ankomst Lysaker 11:49:30. Hver runde: faktisk ankomst, og det tabellen skal vise.
   const cases = [
-    ['11:50:10', '11:50', '', 'Kom til Lysaker i rute'],          // 40 sekunder sent
-    ['11:50:31', '11:50', '+1', 'Kom til Lysaker 1 min forsinket'], // 61 sekunder sent
-    ['11:49:05', '11:49', '', 'Kom til Lysaker i rute'],          // 25 sekunder tidlig
-    ['11:48:20', '11:48', '−1', 'Kom til Lysaker 1 min før tiden'], // 70 sekunder tidlig
+    ['11:50:10', '11:50', '+1', 'Kom til Lysaker 1 min forsinket'], // 11:49 → 11:50
+    ['11:49:55', '11:49', '', 'Kom til Lysaker i rute'],           // samme minutt
+    ['11:49:05', '11:49', '', 'Kom til Lysaker i rute'],           // samme minutt
+    ['11:48:50', '11:48', '−1', 'Kom til Lysaker 1 min før tiden'], // 11:49 → 11:48
   ];
   for (const [actual, shown, sign, position] of cases) {
     const standing = '<RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName>'

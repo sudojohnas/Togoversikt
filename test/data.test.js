@@ -201,7 +201,15 @@ test('ignores a contradictory delayed flag when the expected time is early', () 
   assert.equal(smFallbackStatus(call), 'Planlagt');
 });
 
-test('requires one full minute before marking a train delayed', () => {
+test('counts the delay as the clocks shown differ, as Balise does', () => {
+  // 416 at Kotsøy: planned 17:40:50, expected 17:42:40, shown 17:40 and 17:42.
+  const call={aimed_arrival_iso:'2026-12-22T17:40:50+01:00',expected_arrival_iso:'2026-12-22T17:42:40+01:00',state:'estimated'};
+  assert.equal(smFallbackStatus(call,'arrival'),'Forsinket +2 min');
+  // 20 seconds over the minute shown is a minute late.
+  assert.equal(smFallbackStatus({aimed_arrival_iso:'2026-12-22T17:40:50+01:00',expected_arrival_iso:'2026-12-22T17:41:10+01:00'},'arrival'),'Forsinket +1 min');
+});
+
+test('is on time within the minute planned', () => {
   const secondsLate=seconds => ({
     ...baseCall,
     expected_iso:`2026-09-27T08:20:${String(seconds).padStart(2,'0')}+02:00`,

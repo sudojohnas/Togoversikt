@@ -892,21 +892,17 @@ let plannedPointsChoice = null;
 // The explanation under the route: closed until opened, and kept open through
 // the automatic refresh.
 let routeLegendOpen = false;
-// Minutes late (negative when early), across midnight. With the difference in
-// seconds, as the board counts: late only once a whole minute has passed
-// (planned 08:05:30, arrived 08:06:10 is on time), early only a whole minute
-// or more before, then as the clocks shown differ.
-function minutesLate(planned, real, seconds) {
+// Minutes late (negative when early), across midnight, as the clocks shown
+// differ, as Balise counts: planned 17:40, expected 17:42 is 2 min late.
+function minutesLate(planned, real) {
   const p = clockMinutes(planned), r = clockMinutes(real);
   if (p == null || r == null) return null;
   let d = r - p;
   if (d < -720) d += 1440;
   if (d > 720) d -= 1440;
-  if (!Number.isFinite(seconds)) return d;
-  if (seconds >= 0) return Math.floor(seconds / 60);
-  return seconds > -60 ? 0 : d;
+  return d;
 }
-const lateBy = (stop, kind, real) => minutesLate(stop[`planned_${kind}`], real, stop[`${kind}_late_seconds`]);
+const lateBy = (stop, kind, real) => minutesLate(stop[`planned_${kind}`], real);
 const lateSign = d => d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0';
 // A point the train has passed without its own actual time (Bane NOR only
 // confirmed a later one) is coloured by the time it was expected there.

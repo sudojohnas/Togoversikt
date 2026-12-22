@@ -204,9 +204,14 @@ function delayMinutes(call, eventType='auto') {
   const expected=useArrival?(call?.actual_arrival_iso || call?.expected_arrival_iso):
     (call?.actual_departure_iso || call?.expected_departure_iso || call?.expected_iso);
   if(!planned || !expected) return null;
-  const a=new Date(planned), b=new Date(expected);
-  if(Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return null;
-  return Math.floor((b-a)/60000);
+  return clockDelay(planned,expected);
+}
+// Minutes late (negative when early) as the clocks shown differ, seconds
+// dropped, as Balise counts: planned 17:40:50, expected 17:42:40 is 2 min late.
+function clockDelay(planned, real) {
+  const a=Date.parse(planned || ''), b=Date.parse(real || '');
+  if(!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return Math.floor(b/60000)-Math.floor(a/60000);
 }
 function delayStatus(call, eventType='auto') {
   const raw=String(call?.status_raw || '').toLowerCase();
@@ -512,8 +517,8 @@ function previousDayWindow(call, selectedDate, fromTime, eventType) {
 const plannedAt=call=>Date.parse(call?.aimed_arrival_iso || call?.aimed_departure_iso || call?.planned_iso || '');
 function delayBetween(call,pairs) {
   for(const [real,planned] of pairs) {
-    const a=Date.parse(call[real] || ''), b=Date.parse(call[planned] || '');
-    if(Number.isFinite(a) && Number.isFinite(b)) return a-b;
+    const minutes=clockDelay(call[planned],call[real]);
+    if(minutes!=null) return minutes*60000;
   }
   return null;
 }
@@ -610,7 +615,7 @@ export function uncertainPointStatus(journey,call,eventType='auto',now=Date.now(
   const standing=Boolean(last.actual_arrival_iso) && !last.actual_departure_iso && !last.passing && !last.departure_cancelled;
   if(standing) {
     const planned=Date.parse(plannedEventIso(call,eventType) || '');
-    const late=Number.isFinite(planned)?Math.floor((now-planned)/60000):0;
+    const late=Number.isFinite(planned)?Math.floor(now/60000)-Math.floor(planned/60000):0;
     return {status:late>=1?`Forsinket +${late} min`:'I rute',expected_iso:epochOsloIso(Math.floor(now/60000)*60),standing_at:last.name || last.code};
   }
   return {status:'Trolig passert'};
@@ -2013,18 +2018,6 @@ export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode=''
   return {...detail,route:merged,source:detail.source?.includes('rutegraf')?detail.source:`${detail.source} + rutegraf`};
 }
 
-// How late, in seconds, the shown arrival and departure (actual, else expected)
-// are against the plan. The clocks shown drop the seconds; a train is only a
-// minute late once a whole minute has passed.
-function secondsLate(call) {
-  const out={};
-  for(const [kind,iso] of [['arrival',call.aimed_arrival_iso],['departure',call.aimed_departure_iso]]) {
-    const real=call[`actual_${kind}_iso`] || call[`expected_${kind}_iso`];
-    const seconds=(Date.parse(real || '')-Date.parse(iso || ''))/1000;
-    if(Number.isFinite(seconds)) out[`${kind}_late_seconds`]=seconds;
-  }
-  return out;
-}
 export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
   if(!registeredJourney) return null;
   const journey=withNearestDelay(registeredJourney);
@@ -2033,7 +2026,7 @@ export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
   const route=journey.route.map((call,index)=>({code:call.code,name:call.name,planned:call.planned,expected:call.expected,actual:call.actual,
     planned_arrival:isoClock(call.aimed_arrival_iso),expected_arrival:isoClock(call.expected_arrival_iso),actual_arrival:isoClock(call.actual_arrival_iso),
     planned_departure:isoClock(call.aimed_departure_iso),expected_departure:isoClock(call.expected_departure_iso),actual_departure:isoClock(call.actual_departure_iso),
-    ...secondsLate(call),...(call.estimated?{estimated:true}:{}),
+    ...(call.estimated?{estimated:true}:{}),
     platform:call.platform,passing:Boolean(call.passing),status:currentIndex>=0 && index<currentIndex?'Passert':journeyCallStatus(journey,call),
     state:currentIndex>=0 && index<currentIndex?'recorded':current===call?'current':call.state,selected:call.code===locationCode}));
   const selectedIndex=selected ? journey.route.indexOf(selected) : -1;
