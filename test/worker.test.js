@@ -1040,6 +1040,65 @@ test('the train search finds a graph-only train by its number alone, as one whol
   for(const bad of ['','abc','1234567']) assert.equal((await find(bad)).status,400);
 });
 
+test('a work train drawn only as points is read from start to end, or not shown when it cannot be read safely', async () => {
+  const oslo=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'});
+  const today=oslo.format(new Date());
+  const minute=time=>Number(time.slice(0,2))*60+Number(time.slice(3));
+  let id=0;
+  const piece=(line,no,stops,work=true)=>({journey_id:`graph:${today}:${line}:${no}:${stops[0][1]}:${++id}`,train_no:no,line_number:line,
+    work_hint:work,route:stops.map(([code,time])=>({code,time,minute:minute(time)}))});
+  // Graf 11: 55219 Røros 08:34 og Tynset 09:35, 55220 tilbake. Graf 5:
+  // 53344 holder Hallingskeid–Myrdal, 54679-lignende punkt alene på Finse,
+  // og 53129 Voss–Bulken med et punkt i Arna.
+  const parts={
+    11:[piece(11,'2384',[['TYN','06:10'],['TOL','06:25'],['OS','06:40'],['ROS','06:55']],false),
+      piece(11,'55219',[['ROS','08:34']]),piece(11,'55219',[['TYN','09:35']]),
+      piece(11,'55220',[['TYN','09:35']]),piece(11,'55220',[['ROS','12:11']])],
+    5:[piece(5,'61',[['MYR','06:00'],['HAL','06:10'],['FGN','06:20'],['FIN','06:30']],false),
+      piece(5,'612',[['VOS','06:00'],['BUL','06:10'],['DL','06:40'],['ARN','07:10']],false),
+      piece(5,'53344',[['MYR','07:00']]),piece(5,'53344',[['HAL','15:13']]),
+      piece(5,'50818',[['FIN','10:00']]),
+      piece(5,'53129',[['VOS','05:15'],['BUL','05:28']]),piece(5,'53129',[['ARN','09:15']])],
+  };
+  const sections={5:[{train_no:'53344',line_number:5,section_codes:['HAL','MYR'],time:'09:02'}]};
+  const store={async get(key){
+    const match=/^daily-graph:[^:]+:(\d{4}-\d{2}-\d{2}):(\d+)$/.exec(key);
+    if(!match) return null;
+    return {date:match[1],numbers:[],possible_work_trains:match[1]===today?parts[match[2]] || []:[],
+      operational_markers:[],operational_sections:match[1]===today?sections[match[2]] || []:[],checked_at:new Date().toISOString()};
+  }};
+  const route=async(train,location,time)=>(await worker.fetch(new Request(
+    `https://togoversikt.no/api/daily-graph-train?date=${today}&train=${train}&location=${location}&time=${time}`),{ROUTE_GRAPHS:store},{})).json();
+  const text=data=>data.route.map(stop=>stop.time?`${stop.code} ${stop.arrival?`${stop.arrival}–`:''}${stop.time}`:stop.code);
+  const roros=await route('55219','ROS','08:34');
+  assert.deepEqual(text(roros),['ROS 08:34','OS','TOL','TYN 09:35']);
+  assert.deepEqual(roros.route.map(stop=>Boolean(stop.untimed)),[false,true,true,false]);
+  assert.equal(roros.pieces_read,true);
+  // Samme tog fra Tynset, og 55220 tilbake.
+  assert.deepEqual(text(await route('55219','TYN','09:35')),['ROS 08:34','OS','TOL','TYN 09:35']);
+  assert.deepEqual(text(await route('55220','ROS','12:11')),['TYN 09:35','TOL','OS','ROS 12:11']);
+  assert.deepEqual(text(await route('53129','ARN','09:15')),['VOS 05:15','BUL 05:28','DL','ARN 09:15']);
+  // Tog som ikke kan tolkes trygt: svaret sier det, uten rute.
+  for(const [train,location,time,reason] of [['53344','MYR','07:00','holds-line'],['50818','FIN','10:00','one-point']]) {
+    const data=await route(train,location,time);
+    assert.equal(data.route,null);
+    assert.equal(data.unreadable,reason);
+  }
+  const many=await (await worker.fetch(new Request(
+    `https://togoversikt.no/api/daily-graph-trains?date=${today}&location=ROS&trains=55219@08:34,55220@12:11`),{ROUTE_GRAPHS:store},{})).json();
+  assert.deepEqual(many.trains.map(train=>train.route.map(stop=>stop.code)),[['ROS','OS','TOL','TYN'],['TYN','TOL','OS','ROS']]);
+  // Søket på tognummer viser det tolkede toget én gang, og ikke tog som ikke kan tolkes.
+  const find=async train=>(await (await worker.fetch(new Request(`https://togoversikt.no/api/daily-graph-find?date=${today}&train=${train}`),{ROUTE_GRAPHS:store},{})).json()).trains;
+  assert.deepEqual((await find('55219')).map(text),[['ROS 08:34','OS','TOL','TYN 09:35']]);
+  assert.deepEqual(await find('53344'),[]);
+  assert.deepEqual(await find('50818'),[]);
+  // Mangler grafen, finnes ikke toget.
+  const partial={async get(key){ return /:11$/.test(key)?null:store.get(key); }};
+  const without=await worker.fetch(new Request(
+    `https://togoversikt.no/api/daily-graph-train?date=${today}&train=55219&location=ROS&time=08:34`),{ROUTE_GRAPHS:partial},{});
+  assert.equal(without.status,404);
+});
+
 test('ET and Togkart come from the live feeds when they answer, from Bane NOR when they do not', async () => {
   const originalFetch=globalThis.fetch;
   const upstream=[], asked=[];

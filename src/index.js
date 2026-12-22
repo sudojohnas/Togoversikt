@@ -1,5 +1,6 @@
 import { DAILY_GRAPH_COUNT, extractDailyGraphData, graphResponseVersion, graphUrl, matchCandidateTrainNumbers } from './daily-graphs.js';
 import STATION_GRAPH_LINES from './station-graph-map.json' with { type: 'json' };
+import { POINT_TRAIN_EDGE_MINUTES, ownPieces, readWorkTrainPieces } from './point-trains.js';
 import LOCATIONS from '../public/locations.json' with { type: 'json' };
 import { nearestFeatures } from './nearest-locations.js';
 import { ENTUR_ET_DATASETS, ENTUR_ET_URL, applyEnturActuals, combineArchives, enturActuals, mergeSiriSnapshot, siriArchiveKey, siriEtFares } from './siri-archive.js';
@@ -1071,37 +1072,86 @@ function graphPieceReader(date, store) {
   const loaded=new Map();
   let partsRead=0;
   const dayStart=day=>Math.round((Date.parse(`${day}T12:00:00Z`)-Date.parse(`${date}T12:00:00Z`))/86400000)*1440;
-  const piecesOn=async(day,line,trainNo)=>{
+  // Every train of one graph on one day, as parsed.
+  const lineTrains=async(day,line)=>{
     const key=`${day}:${line}`;
     if(!loaded.has(key)) {
       const parts=graphParts(line);
-      let task=Promise.resolve([]);
+      let task=Promise.resolve(Object.assign([],{complete:false}));
       if(dateWithinQueryWindow(day) && partsRead+parts<=GRAPH_TRAIN_MAX_PARTS) {
         partsRead+=parts;
+        // complete: every part of the graph is there, so a train missing
+        // from it is not in the graph at all.
         task=Promise.all(Array.from({length:parts},(_,index)=>cachedDailyGraphLine(day,line,store,index+1,parts)))
-          .then(results=>results.filter(Boolean).flatMap(result=>result.possible_work_trains || []));
+          .then(results=>Object.assign(results.filter(Boolean).flatMap(result=>result.possible_work_trains || []),
+            {complete:results.every(Boolean),sections:results.filter(Boolean).flatMap(result=>result.operational_sections || [])}));
       }
       loaded.set(key,task);
     }
+    return loaded.get(key);
+  };
+  const piecesOn=async(day,line,trainNo)=>{
     const byId=new Map();
-    for(const train of await loaded.get(key)) {
+    for(const train of await lineTrains(day,line)) {
       if(String(train.train_no)!==trainNo || !train.route?.length) continue;
       const id=train.journey_id || `${line}:${train.route[0].time}`;
       if(!byId.has(id) || train.route.length>byId.get(id).route.length) byId.set(id,train);
     }
     return [...byId.values()].map(train=>({id:`${day}:${train.journey_id}`,line:Number(train.line_number || line),date:day,
+      work_hint:Boolean(train.work_hint),
       // A train standing at a station (10 min at Trondheim S) has its
       // arrival there too; time is when it leaves.
       route:train.route.map(stop=>({code:stop.code,time:stop.time,date:day,at:dayStart(day)+Number(stop.minute),
         ...(stop.arrival_time && Number.isFinite(Number(stop.arrival_minute))?{arrival:stop.arrival_time,arrival_date:day,arrival_at:dayStart(day)+Number(stop.arrival_minute)}:{}),
         ...(stop.cancelled?{cancelled:true}:{})}))}));
   };
-  return {piecesOn,dayStart};
+  return {piecesOn,lineTrains,dayStart};
+}
+
+// A work train the graphs draw in pieces without fixed times between them
+// (55219: Røros 08:34, Tynset 09:35), read by readWorkTrainPieces. Null when
+// the train at the location is not such a train: it is then followed as
+// usual. {route} when it is read safely, from start to end with the stations
+// filled in without times, and {unreadable} when it cannot be read safely
+// and is not to be shown.
+async function workTrainPiecesAt(reader, date, trainNo, locationCode, time) {
+  const {lineTrains}=reader;
+  const [hours,minutes]=time.split(':').map(Number), wanted=hours*60+minutes;
+  const linesAt=code=>STATION_GRAPH_LINES[code] || [];
+  const isHere=train=>String(train.train_no)===trainNo && (train.route || []).some(stop=>
+    stop.code===locationCode && Math.abs(Number(stop.minute)-wanted)<=GRAPH_TRAIN_TOLERANCE);
+  let line=null, trains=null;
+  for(const candidate of linesAt(locationCode)) {
+    const all=await lineTrains(date,candidate);
+    if(all.some(isHere)) { line=candidate; trains=all; break; }
+  }
+  // With a part of a graph missing, a piece of the train may be in it.
+  if(!trains?.complete) return null;
+  const read=readWorkTrainPieces(trains,trainNo,trains.sections || []);
+  if(!read || read.edge) return null;
+  // The train may go on in another graph through one of its stations: then
+  // it is followed as usual. Its pieces in another graph through the same
+  // stations at the same times are the same pieces drawn twice.
+  const own=ownPieces(trains,trainNo).flatMap(piece=>piece.route);
+  for(const other of [...new Set(own.flatMap(stop=>linesAt(stop.code)))].filter(other=>other!==line)) {
+    const otherTrains=await lineTrains(date,other);
+    if(!otherTrains.complete) return null;
+    const drawnTwice=train=>(train.route || []).every(stop=>own.some(point=>point.code===stop.code &&
+      Math.abs(Number(point.minute)-Number(stop.minute))<=2));
+    if(otherTrains.some(train=>String(train.train_no)===trainNo && !drawnTwice(train))) return null;
+  }
+  if(!read.safe) return {unreadable:read.reason};
+  return {line,route:read.train.route.map(stop=>({code:stop.code,time:stop.time,date,
+    ...(stop.arrival_time?{arrival:stop.arrival_time,arrival_date:date}:{}),
+    ...(stop.untimed?{untimed:true}:{}),...(stop.cancelled?{cancelled:true}:{})}))};
 }
 
 // Follows one train from its piece at the location through the graphs that
 // meet it at either end. Null when the train is not at the location then.
 async function followGraphTrain(reader, date, trainNo, locationCode, time) {
+  const pieces=await workTrainPiecesAt(reader,date,trainNo,locationCode,time);
+  if(pieces?.route) return {date,train_no:trainNo,lines:[pieces.line],pieces_read:true,route:pieces.route};
+  if(pieces?.unreadable) return {date,train_no:trainNo,lines:[],unreadable:pieces.unreadable,route:null};
   const {piecesOn,dayStart}=reader;
   const [hours,minutes]=time.split(':').map(Number), wanted=hours*60+minutes;
   const linesAt=code=>STATION_GRAPH_LINES[code] || [];
@@ -1166,6 +1216,13 @@ async function followGraphTrain(reader, date, trainNo, locationCode, time) {
     route=[...route,...best.after];
     lastLine=best.piece.line;
     lines.push(best.piece.line);
+  }
+  // A work train that is still one point alone: where it comes from and goes
+  // to is not drawn, so it is not shown. Near midnight it may be the end of a
+  // train in another day's graph, and is left as it is.
+  const minuteOfDay=route[0].at-dayStart(dayOf(route[0].at));
+  if(route.length===1 && start.piece.work_hint && minuteOfDay>=POINT_TRAIN_EDGE_MINUTES && minuteOfDay<=1440-POINT_TRAIN_EDGE_MINUTES) {
+    return {date,train_no:trainNo,lines:[...new Set(lines)],unreadable:'one-point',route:null};
   }
   return {date,train_no:trainNo,lines:[...new Set(lines)],
     route:route.map(({at,arrival_at,departure_at,...stop})=>stop)};
@@ -1235,7 +1292,10 @@ export async function dailyGraphFind(request, store) {
     if(covered.has(stopKey(first))) continue;
     const result=await followGraphTrain(reader,date,trainNo,first.code,first.time) ||
       {date,train_no:trainNo,lines:[piece.line],route:piece.route.map(({at,...stop})=>stop)};
-    for(const stop of result.route) covered.add(stopKey(stop));
+    covered.add(stopKey(first));
+    // A work train the graphs do not draw clearly enough to read is not shown.
+    if(result.unreadable) continue;
+    for(const stop of result.route) if(stop.time) covered.add(stopKey(stop));
     trains.push(result);
   }
   return Response.json({date,train_no:trainNo,trains},{headers:{'Cache-Control':'public, max-age=300'}});

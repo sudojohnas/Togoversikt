@@ -1194,22 +1194,25 @@ async function graphFallbackItems(plan, locationCode, date, fromTime, toTime, ev
   });
   // The piece in the graph at this station may be only part of the train's
   // route. The whole route, as the train view shows it, names where the train
-  // starts and ends, and whether it arrives or leaves here.
+  // starts and ends, and whether it arrives or leaves here. A work train drawn
+  // as a point is asked for too: the worker puts its pieces together, or says
+  // it cannot be read.
   const wholeRoutes=await graphWholeRoutes(date,locationCode,graphCandidates
-    .filter(({train})=>new Set((train.route || []).map(stop=>stop.code)).size>1)
+    .filter(({train})=>new Set((train.route || []).map(stop=>stop.code)).size>1 || train.work_hint)
     .map(({train,stop})=>({train_no:String(train.train_no),time:stop.time})));
   const graphOnly=graphCandidates.flatMap(({train,stop})=>{
     const metadata=metadataJourneyForTrain(metadataPlan.journeys,train.train_no,date);
     const route=(train.route || []).map(item=>({code:item.code,name:names.get(item.code) || item.code,time:item.time,
       ...(item.date?{date:item.date}:{})}));
-    const singlePoint=route.length===1;
+    const resolved=wholeRoutes.get(graphRouteKey(train.train_no,stop.time));
+    if(resolved===UNREADABLE_GRAPH_TRAIN) return [];
+    const whole=longerGraphRoute(resolved,route);
+    const singlePoint=route.length===1 && !whole;
     // A work train drawn as a short line at one station only, such as a
     // shunting move, starts and ends there. Other single points stay unknown:
     // they can be trains that continue in a graph not shown here.
     const localMove=singlePoint && train.work_hint && !multiPointNumbers.has(String(train.train_no));
     const localName=localMove ? route[0].name : null;
-    const resolved=wholeRoutes.get(graphRouteKey(train.train_no,stop.time));
-    const whole=longerGraphRoute(resolved,route);
     const ends=whole || route;
     const event=resolved ? graphEventAt(ends,locationCode,stop.time) : null;
     // A train that starts here is not an arrival, and one that ends here is not a departure.
@@ -1912,6 +1915,11 @@ const GRAPH_ROUTE_CACHE_MS=5*60*1000;
 // The board and the train view share these answers, so both name a train the same.
 const wholeGraphRouteCache=new Map();
 const graphRouteKey=(trainNo,time)=>`${trainNo}@${time}`;
+// The worker's answer for a work train the graphs do not draw clearly
+// enough to read (one point alone, a train that holds a stretch of line):
+// it is not shown.
+export const UNREADABLE_GRAPH_TRAIN=Object.freeze({unreadable:true});
+const wholeRouteOf=data=>data?.unreadable?UNREADABLE_GRAPH_TRAIN:Array.isArray(data?.route)?data.route:null;
 
 // The whole route of each train ({train_no,time}) at this location: its stops
 // from the server, or null when the graphs have no more than the piece. A
@@ -1933,13 +1941,13 @@ export async function graphWholeRoutes(date, locationCode, trains, timeout=BOARD
         if(response.status===404) return new Map([[graphRouteKey(train.train_no,train.time),null]]);
         if(!response.ok) throw new Error(`Datakilden svarte ${response.status}`);
         const data=await response.json();
-        return new Map([[graphRouteKey(train.train_no,train.time),Array.isArray(data?.route)?data.route:null]]);
+        return new Map([[graphRouteKey(train.train_no,train.time),wholeRouteOf(data)]]);
       }
       const params=new URLSearchParams({date,location:locationCode,trains:batch.map(train=>graphRouteKey(train.train_no,train.time)).join(',')});
       const response=await fetchWithTimeout(`/api/daily-graph-trains?${params}`,{timeout});
       if(!response.ok) throw new Error(`Datakilden svarte ${response.status}`);
       const data=await response.json();
-      return new Map((data?.trains || []).map(train=>[graphRouteKey(train.train_no,train.time),Array.isArray(train.route)?train.route:null]));
+      return new Map((data?.trains || []).map(train=>[graphRouteKey(train.train_no,train.time),wholeRouteOf(train)]));
     })();
     for(const train of batch) {
       const key=cacheKey(train);

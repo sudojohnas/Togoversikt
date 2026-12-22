@@ -198,7 +198,9 @@ function chooseTrain(train) {
   if (train.graph) {
     // A train only the graphs know of: shown like a graph train from the board,
     // from the place in the field when it is on the route that day.
-    const here = train.graph_whole_route.find(stop => stop.code === code && (stop.date || train.date) === train.date);
+    // A station the train passes without a time (a work train without fixed
+    // times along the way) is not where it is opened from.
+    const here = train.graph_whole_route.find(stop => stop.code === code && stop.time && (stop.date || train.date) === train.date);
     item = {...item, graph_only: true, graph_fallback: true, graph_route_resolved: true, category: 'Ukjent',
       status: 'Hentet fra rutegraf, ingen sanntidsdata', search_location: here ? code : '',
       time: here?.time || train.departure, planned_time: here?.time || train.departure,
@@ -226,6 +228,7 @@ function chooseSuggestion(index) {
   loadTrains();
 }
 
+let suggestionsFor = '';
 async function updateSuggestions() {
   const q = $('station-search').value.trim();
   const request = ++suggestionRequest;
@@ -235,8 +238,12 @@ async function updateSuggestions() {
   const trains = trainNo ? findTrainsByNumber(trainNo, $('date').value, localDate(new Date())).catch(() => []) : null;
   const places = await fetchLocations(q);
   if (request !== suggestionRequest) return;
+  // The same text again (the field gets focus back): a place highlighted with
+  // the arrow keys while the list was fetched stays highlighted.
+  const highlighted = q === suggestionsFor ? suggestions[activeSuggestion] : null;
   suggestions = places;
-  activeSuggestion = -1;
+  suggestionsFor = q;
+  activeSuggestion = highlighted && highlighted.type !== 'train' ? places.findIndex(place => place.code === highlighted.code) : -1;
   if (!trains) { drawSuggestions(); return; }
   // The places show at once; the trains come when the lookup answers.
   trainSearchPending = trainNo;
@@ -972,8 +979,8 @@ function graphRouteHtml(route) {
     const tone = cancelled ? 'cancelled' : 'ahead', next = route[i + 1]?.status === 'Innstilt' ? 'cancelled' : 'ahead';
     const cls = ['rt-row', 'ahead', 'stops', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
       i === 0 ? 'first' : '', i === route.length - 1 ? 'last' : ''].filter(Boolean).join(' ');
-    const dwell = graphDwell(stop);
-    return `<div class="${cls}${dwell ? ' dwell' : ''}"><div class="rt-c rt-line in-${tone} out-${next} dot-${tone}"><i></i></div><div class="rt-c rt-name"><strong>${esc(stop.name)}</strong>${dwell && !cancelled ? `<small class="rt-dwell">Står ${dwell.minutes} min</small>` : ''}${routeDayLabel(route, i)}</div>${cancelled ? '<div class="rt-c rt-cancelled rt-gt">Innstilt</div>' : `<div class="rt-c rt-t rt-gt">${esc(graphTimeText(stop))}</div>`}</div>`;
+    const dwell = graphDwell(stop), untimed = !graphStopTime(stop);
+    return `<div class="${cls}${dwell ? ' dwell' : ''}${untimed ? ' untimed' : ''}"><div class="rt-c rt-line in-${tone} out-${next} dot-${tone}"><i></i></div><div class="rt-c rt-name"><strong>${esc(stop.name)}</strong>${dwell && !cancelled ? `<small class="rt-dwell">Står ${dwell.minutes} min</small>` : ''}${routeDayLabel(route, i)}</div>${cancelled ? '<div class="rt-c rt-cancelled rt-gt">Innstilt</div>' : `<div class="rt-c rt-t rt-gt">${esc(graphTimeText(stop))}</div>`}</div>`;
   }).join('');
   return `${note ? `<p class="rt-cancel-note">${esc(note)}</p>` : ''}<div id="route" class="route-table graph-route"><div class="rt-h"></div><div class="rt-h">Sted</div><div class="rt-h">Planlagt</div>${rows}</div>
     <p class="muted graph-route-foot">Tidene er de toget er tegnet inn med i rutegrafen. Rutegrafen viser ikke hvor toget stopper.</p>`;
@@ -1103,10 +1110,16 @@ function graphDetailHtml(x, {route, lineNo, sourceLinks}) {
   const fullyCancelled = route.length > 0 && route.every(stop => stop.status === 'Innstilt');
   const cell = (label, stop, time, sub = '', cls = '') => stop ? `<div${cls ? ` class="${cls}"` : ''}><span>${esc(label)}</span><strong>${esc(stop.name)} <span class="detail-at">${esc(time)}</span></strong>${sub ? `<small class="detail-sub">${esc(sub)}</small>` : ''}</div>` : '';
   const duration = first && last && first !== last ? durationText(graphMinutesBetween(first, last)) : '';
-  const here = selected && selected !== first && selected !== last ? selected : null;
+  const here = selected && selected !== first && selected !== last && graphStopTime(selected) ? selected : null;
+  // A work train without fixed times along the way (55219 Røros–Tynset): the
+  // graphs give a time only where it is drawn, the stations between are shown
+  // without times.
+  const untimed = route.some(stop => !graphStopTime(stop));
   return `
       <div class="detail-head"><div><div class="kicker">Rutegraftog</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${lineNo ? `<span class="detail-line">${esc(lineNo)}</span>` : ''}${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
-      <p class="graph-train-note">${fullyCancelled ? 'Toget er innstilt ifølge rutegrafen hos Bane NOR.' : 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Alle tider er planlagte og kan avvike fra når toget faktisk kjører.'}</p>
+      <p class="graph-train-note">${fullyCancelled ? 'Toget er innstilt ifølge rutegrafen hos Bane NOR.' : untimed
+        ? 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Det er et arbeidstog uten faste tider hele veien: rutegrafen viser bare tidene som står i ruta. Stasjonene uten tid ligger på veien imellom, men når toget er der, er ikke fastsatt.'
+        : 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Alle tider er planlagte og kan avvike fra når toget faktisk kjører.'}</p>
       <div class="detail-grid graph-detail-grid">
         ${cell('Avgang', first, graphStopTime(first))}
         ${first !== last ? cell('Ankomst', last, graphArrivalTime(last), duration ? `Kjøretid ${duration}` : '') : ''}

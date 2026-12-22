@@ -1485,6 +1485,51 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   assert.deepEqual(errors, []);
 });
 
+test('arbeidstog uten faste tider: start og slutt med tid, stasjonene imellom uten, og tog som ikke kan tolkes vises ikke', async t => {
+  // To arbeidstog tegnet bare som et punkt på Oslo S. 55219 tolkes av
+  // serveren til Oslo S 12:30 · Grorud · Lillestrøm 13:30, 50818 kan ikke tolkes.
+  const point = (no, time, minute) => ({journey_id: `graph:${DATE}:6:${no}:${time}:1`, train_no: no, line_number: 6,
+    origin_code: 'OSL', destination_code: 'OSL', work_hint: true, route: [{code: 'OSL', time, minute}]});
+  const bundle = {...GRAPH_BUNDLE, possible_work_trains: [point('55219', '12:30', 750), point('50818', '12:40', 760)]};
+  const route = [{code: 'OSL', time: '12:30', date: DATE}, {code: 'GRO', time: null, date: DATE, untimed: true}, {code: 'LLS', time: '13:30', date: DATE}];
+  const answer = no => no === '55219' ? {date: DATE, train_no: no, lines: [6], pieces_read: true, route}
+    : {date: DATE, train_no: no, lines: [], unreadable: 'one-point', route: null};
+  const asked = [];
+  const {page, errors} = await openBoard(t, {api: {
+    '/api/daily-graphs-bundle': () => [200, 'application/json', JSON.stringify(bundle)],
+    '/api/daily-graph-trains': req => {
+      const wanted = new URL(req.url, 'http://x').searchParams.get('trains').split(',');
+      asked.push(...wanted);
+      return [200, 'application/json', JSON.stringify({date: DATE, trains: wanted.map(item => ({time: item.split('@')[1], ...answer(item.split('@')[0])}))})];
+    },
+    '/api/daily-graph-train': req => {
+      const no = new URL(req.url, 'http://x').searchParams.get('train');
+      asked.push(no);
+      return [200, 'application/json', JSON.stringify(answer(no))];
+    },
+  }});
+  const row = page.locator('#rows .train-row', {hasText: '55219'}).first();
+  await row.waitFor();
+  assert.match((await row.innerText()).replace(/\s+/g, ' '), /Oslo S → Lillestrøm/);
+  assert.ok(asked.some(item => item.startsWith('50818')), 'tavla spør serveren om toget som bare er et punkt');
+  assert.equal(await page.locator('#rows .train-row', {hasText: '50818'}).count(), 0);
+  await row.click();
+  await page.waitForSelector('#detail-content #route.graph-route');
+  assert.match(await page.locator('.graph-train-note').innerText(), /arbeidstog uten faste tider hele veien/);
+  const rows = await page.locator('#route .rt-row').evaluateAll(rows => rows.map(row => ({
+    name: row.children[1].innerText.trim(), time: row.children[2].innerText.trim(), untimed: row.classList.contains('untimed')})));
+  assert.deepEqual(rows, [
+    {name: 'Oslo S', time: '12:30', untimed: false},
+    {name: 'Grorud', time: '', untimed: true},
+    {name: 'Lillestrøm', time: '13:30', untimed: false},
+  ]);
+  const grid = (await page.locator('.graph-detail-grid').innerText()).replace(/\s+/g, ' ');
+  assert.match(grid, /AVGANG Oslo S 12:30/i);
+  assert.match(grid, /ANKOMST Lillestrøm 13:30 Kjøretid 1 t/i);
+  if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
+  assert.deepEqual(errors, []);
+});
+
 test('innstilt rutegraftog: hver rad i ruta står på én linje, med «Innstilt» i tidskolonnen', async t => {
   const bundle = {...GRAPH_BUNDLE, possible_work_trains: [{
     journey_id: `graph:${DATE}:9:11763:12:05:1`, train_no: '11763', line_number: 9, origin_code: 'LRK', destination_code: 'TND', work_hint: false, cancelled_hint: true,
