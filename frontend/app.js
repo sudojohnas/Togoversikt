@@ -72,7 +72,22 @@ function renderOperationalNotices() {
 renderOperationalNotices();
 setInterval(renderOperationalNotices, 60000);
 
+// No real-time data at this point, and the train late before it: it may be
+// late here too. The time shown is the plan.
+function delayWarned(x) {
+  return Boolean(x?.delay_warning?.minutes) && /^(I rute|Planlagt|Forsinket)?$/.test(String(x.status || ''));
+}
+function warningShort(w) {
+  return w.kind === 'standing' ? `Står på ${w.name}` : `${w.name} +${w.minutes} min`;
+}
+function warningSentence(w) {
+  const why = w.kind === 'standing' ? `Toget står fortsatt på ${w.name}, ${w.minutes} min etter tiden.`
+    : w.kind === 'forecast' ? `Bane NOR venter toget ${w.minutes} min forsinket på ${w.name}.`
+    : `Toget var ${w.minutes} min forsinket på ${w.name}.`;
+  return `${why} Bane NOR har ingen sanntidsdata her, så tiden er den planlagte.`;
+}
 function rowClass(x) {
+  if (delayWarned(x)) return 'delayed';
   const s = String(x.status || '').toLowerCase();
   if (s.includes('innstilt')) return 'cancelled';
   if (s.includes('forsinket')) return 'delayed';
@@ -292,7 +307,7 @@ function renderGraphLiveNotice(items) {
   const stretch = noRegistrationStretch($('station-search').dataset.code);
   if (stretch) {
     notice.hidden = false;
-    notice.textContent = `Bane NOR registrerer sjelden tog mellom ${stretch.from} og ${stretch.to}. Når toget ikke er registrert her, beregner vi tid og status ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose, så det kan avvike for akkurat dette stoppet. ${stretch.resumes}`;
+    notice.textContent = `Bane NOR har som regel ikke sanntidsdata mellom ${stretch.from} og ${stretch.to}. Vi viser det Bane NOR har: planlagte tider, og prognoser og registreringer når de finnes. Går et tog fra ${stretch.from} eller ${stretch.to} etter tiden, står det at det kan være forsinket. ${stretch.resumes}`;
     return;
   }
   const blockpost = $('station-search').dataset.kind === 'Blokkpost';
@@ -301,7 +316,7 @@ function renderGraphLiveNotice(items) {
   if (notice.hidden) return;
   const place = blockpost ? 'denne blokkposten' : 'dette punktet';
   notice.textContent = `Bane NOR har ikke sanntidsdata for ${place}. ` + (live
-    ? `Status og tid for tog som kjører, er beregnet ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose, så det kan avvike for akkurat ${place}.`
+    ? `Vi viser planlagte tider, og prognoser når Bane NOR har dem. Er toget forsinket ved forrige punkt med sanntidsdata, står det at det kan være forsinket her.`
     : 'Tidene er hentet fra rutegrafen og kan avvike fra faktisk trafikk.');
 }
 
@@ -327,6 +342,7 @@ function passedWord(x) {
   return x.from_origin ? 'Avgått' : 'Passert';
 }
 function statusText(x) {
+  if (delayWarned(x)) return 'Kan være forsinket';
   return String(x.status || '') === 'Passert' ? passedWord(x) : x.status;
 }
 function mobileStatus(x) {
@@ -341,6 +357,7 @@ function mobileStatus(x) {
     return status(line ? `Rutegraf ${line}` : 'Rutegraf', x.graph_until ? 'Tid ikke fastsatt' : '', true);
   }
   if (s.includes('Innstilt')) return status('Innstilt');
+  if (delayWarned(x)) return status('Kan være forsinket', warningShort(x.delay_warning));
   if (s.includes('Forsinket')) {
     const match = s.match(/\+(\d+) min/);
     const delay = match ? Number(match[1]) : (x.delay_minutes ?? delayMinutes(x));
@@ -1241,20 +1258,33 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     if (plannedPointsChoice?.key !== itemKey) plannedPointsChoice = {key: itemKey, on: fromPlannedPoint};
     const showPlanned = graphTrain || plannedPointsChoice.on;
     // Stations on a stretch where Bane NOR seldom registers trains: never
-    // hidden, and the route says why. Ahead of the train they have a time
-    // worked out from where it was last registered; without one, «Planlagt».
+    // hidden, and the route says why. They show the plan, or Bane NOR's own
+    // forecast or registration when there is one.
     const onStretch = stop => Boolean(noRegistrationStretch(stop.code));
     const unregistered = stop => onStretch(stop) && !(stop.actual_arrival || stop.actual_departure || stop.actual);
     const shownPlanned = stop => withoutLiveData(stop) || (onStretch(stop) && !timed(stop));
     const stretches = [...new Set(route.filter(unregistered).map(stop => noRegistrationStretch(stop.code)))];
     // Only the end the train comes to after the stretch: Støren for a train
-    // to Trondheim, Røros for one to Hamar.
+    // to Trondheim, Røros for one to Hamar. A train that ends there (416 at
+    // Røros) has no more real-time data: only its arrival.
     const resumesFor = stretch => {
       const last = route.findLastIndex(stop => stretch.codes.includes(stop.code));
       const end = stretch.ends.find(item => route.slice(last + 1).some(stop => stop.code === item.code));
-      return end ? `Toget får sanntidsdata igjen fra ${end.name}.` : stretch.resumes;
+      if (!end) return stretch.resumes;
+      const endsThere = route.at(-1)?.code === end.code && (!x.destination || [end.name, end.code].includes(x.destination));
+      return endsThere ? `Vi får ankomsttiden når toget kommer fram til ${end.name}.` : `Toget får sanntidsdata igjen fra ${end.name}.`;
     };
-    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer sjelden tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Der toget ikke er registrert, er tidene beregnet ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose. ${esc(resumesFor(stretch))}</p>`).join('');
+    // Late where it left the stretch's end, or stands there: it may be late on the stretch.
+    const warningFor = stretch => {
+      const w = route.find(stop => stretch.codes.includes(stop.code) && stop.delay_warning?.minutes)?.delay_warning;
+      if (!w) return '';
+      if (w.kind === 'standing') return `Toget står fortsatt på ${w.name}, ${w.minutes} min etter tiden, så det kan være forsinket på strekningen.`;
+      if (w.kind === 'forecast') return `Bane NOR venter toget ${w.minutes} min forsinket på ${w.name}, så det kan være forsinket videre på strekningen.`;
+      const end = stretch.ends.find(item => item.name === w.name || item.code === w.name);
+      return end ? `Toget gikk fra ${end.name} ${w.minutes} min etter tiden, så det kan være forsinket på strekningen.`
+        : `Toget var ${w.minutes} min forsinket på ${w.name}, så det kan være forsinket på strekningen.`;
+    };
+    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR har som regel ikke sanntidsdata mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Vi viser det Bane NOR har: planlagte tider, og prognoser og registreringer når de finnes. ${esc(resumesFor(stretch))}${warningFor(stretch) ? ` ${esc(warningFor(stretch))}` : ''}</p>`).join('');
     // Standing at a station past its time, or Bane NOR's forecast marked
     // inaccurate.
     const haltNote = x.halted
@@ -1282,7 +1312,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       ${formationHtml(item?.formation, formationOpenFor === itemKey)}
       <div class="detail-grid">
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
-        <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(statusText(x))}</strong>${x.delay_source ? `<small class="detail-sub">${esc(delaySourceSentence(x.delay_source))}</small>` : ''}</div>
+        <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(statusText(x))}</strong>${delayWarned(x) ? `<small class="detail-sub">${esc(warningSentence(x.delay_warning))}</small>` : x.delay_source ? `<small class="detail-sub">${esc(delaySourceSentence(x.delay_source))}</small>` : ''}</div>
         ${x.passing ? '<div class="detail-stop"><span>Stopper<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> – passerer uten stopp</span></strong></div>' : ''}
         ${fullyCancelled ? '' : `<div${lastSeen ? ' class="detail-seen"' : ''}><div><span>Sist registrert</span><strong>${esc(x.current_location)}${lastSeenAt ? ` <span class="detail-at">${esc(lastSeenAt)}</span>` : ''}</strong></div>${lastSeen ? '<button type="button" class="seen-pill" id="seen-pill">Vis i ruten <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>' : ''}</div>`}
       </div>

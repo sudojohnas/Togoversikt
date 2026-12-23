@@ -71,14 +71,13 @@ export async function trainGraphsForJourney(locationCode,date,route=[]) {
 export function placeName(name) {
   return typeof name === 'string' ? name.replace(/(^|\s)Bp\.?(?=\s|$)/g, '$1BP') : name;
 }
-// Location codes that are blokkposter (no real-time data from Bane NOR).
-// Where Bane NOR does not register trains at all (no detection along the
-// line), there are no exact times: only the plan. The stations at the ends
-// register trains.
+// Where Bane NOR as a rule does not register trains (no detection along the
+// line), there are no exact times: the plan, and Bane NOR's own forecasts and
+// registrations when there are any. The stations at the ends register trains.
 export const NO_REGISTRATION_STRETCHES = [
   {from:'Røros', to:'Støren', codes:['GOS','REI','ÅLN','HDN','LLE','SIN','KOT','RGN'],
     ends:[{code:'STØ',name:'Støren'},{code:'ROS',name:'Røros'}],
-    resumes:'Sanntidsdata er tilgjengelig igjen fra Støren mot Trondheim og fra Røros mot Hamar.'},
+    resumes:'Sanntidsdata starter igjen på Støren for tog nordover og på Røros for tog sørover. Tog som slutter på Røros, får registrert ankomsttiden når de kommer fram.'},
 ];
 export function noRegistrationStretch(code) {
   const value = String(code || '').toUpperCase();
@@ -562,6 +561,9 @@ const hasOwnForecast=call=>Boolean(call.expected_arrival_iso || call.expected_de
 const differs=(expected,aimed)=>{ const a=Date.parse(expected || ''), b=Date.parse(aimed || ''); return Number.isFinite(a) && Number.isFinite(b) && a!==b; };
 const ownStretchForecast=call=>differs(call.expected_arrival_iso,call.aimed_arrival_iso) || differs(call.expected_departure_iso,call.aimed_departure_iso);
 const realForecast=call=>hasOwnForecast(call) && (!noRegistrationStretch(call.code) || ownStretchForecast(call));
+// Bane NOR has no real-time data here: a blokkpost, a station on
+// Røros–Støren, or a point only the graphs have.
+const noLiveData=call=>Boolean(call?.graph_point || blockpostSet.has(String(call?.code || '').toUpperCase()) || noRegistrationStretch(call?.code));
 export function withNearestDelay(journey,now=Date.now()) {
   const route=journey?.route;
   if(!Array.isArray(route) || !route.length) return journey;
@@ -581,14 +583,28 @@ export function withNearestDelay(journey,now=Date.now()) {
   // further on says nothing: 2388 stood at Rena from 17:13 for 16:58, while
   // Togkart kept Hamar at 17:46.
   const forecastHere=call=>realForecast(call) && (!stalled || ownStretchForecast(call));
-  // Only a point without real-time data gets a time worked out from another
-  // point: a blokkpost, or a station on Røros–Støren. Elsewhere a point with
-  // no forecast keeps its plan, as Bane NOR has it: 5782 passed Steinkjer
-  // 45 min early, and Levanger is not taken to be 45 min early too. A train
-  // standing past its time is late at every point after it, by at least as
+  // A point without real-time data (a blokkpost, a station on Røros–Støren,
+  // a point only the graphs have) keeps its plan, or Bane NOR's own forecast
+  // for it: no time is taken over from another point. When the train is late
+  // at the point before it with real-time data, it gets a warning that it
+  // may be late here too. A station with real-time data and no forecast
+  // keeps its plan as well, as Bane NOR has it: 5782 passed Steinkjer 45 min
+  // early, and Levanger is not taken to be 45 min early. Only a train
+  // standing past its time is late at the stations after it, by at least as
   // long as it has stood.
-  const workedOut=call=>stalled || call.graph_point || blockpostSet.has(String(call.code || '').toUpperCase()) || Boolean(noRegistrationStretch(call.code));
   const registered={kind:'recorded',name:last.name || last.code,at:plannedAt(last),delay:measured};
+  const standing=stalled && Boolean(last.actual_arrival_iso);
+  // The point before this one that says most: Bane NOR's own forecast,
+  // where it differs from the plan (416 expected at Rognes 2 min late), or
+  // else where the train was last registered.
+  const warningFor=index=>{
+    const call=route.slice(lastIndex+1,index).findLast(earlier=>!isRegistered(earlier) && realForecast(earlier) && ownStretchForecast(earlier) &&
+      String(earlier.status_raw || '').toLowerCase()!=='cancelled');
+    const source=call ? {kind:'forecast',name:call.name || call.code,delay:forecastDelay(call)} :
+      {kind:standing?'standing':'recorded',name:last.name || last.code,delay:measured};
+    const minutes=source.delay!=null && source.delay>=60000 ? Math.floor(source.delay/60000) : 0;
+    return minutes ? {kind:source.kind,name:source.name,minutes} : null;
+  };
   // A forecast to go by: a stop of its own, not on a stretch where the
   // forecast only repeats the timetable.
   const forecastAt=index=>{
@@ -599,7 +615,14 @@ export function withNearestDelay(journey,now=Date.now()) {
   let changed=false;
   const estimated=route.map((call,index)=>{
     if(index<=lastIndex || String(call.status_raw || '').toLowerCase()==='cancelled') return call;
-    if(forecastHere(call) || !workedOut(call)) return call;
+    if(noLiveData(call)) {
+      if(realForecast(call)) return call;
+      const warning=warningFor(index);
+      if(!warning) return call;
+      changed=true;
+      return {...call,delay_warning:warning};
+    }
+    if(forecastHere(call) || !stalled) return call;
     const source=nearestDelaySource(plannedAt(call),registered,forecastAt(index));
     if(!source) return call;
     // Whole minutes, as the board counts them: a full minute late or early.
@@ -630,11 +653,13 @@ const eventIso=(call,eventType)=>eventType==='departure' ?
 const plannedEventIso=(call,eventType)=>eventType==='departure' ?
   call.aimed_departure_iso || call.planned_iso : call.aimed_arrival_iso || call.aimed_departure_iso || call.planned_iso;
 export function uncertainPointStatus(journey,call,eventType='auto',now=Date.now()) {
-  if(!call || isRegistered(call) || !(call.estimated || call.graph_point || noRegistrationStretch(call.code))) return null;
+  if(!call || isRegistered(call) || !(call.estimated || noLiveData(call))) return null;
   if(String(call.status_raw || '').toLowerCase()==='cancelled' || journey?.cancelled) return null;
   const route=journey?.route || [], index=route.indexOf(call), lastIndex=route.findLastIndex(isRegistered);
   if(index<0 || lastIndex<0 || lastIndex>index) return null;
-  const at=Date.parse(eventIso(call,eventType) || '');
+  // A train late where it was last seen is not taken to have passed before
+  // its time and that delay have both gone.
+  const at=Date.parse(eventIso(call,eventType) || '')+(call.delay_warning?.minutes || 0)*60000;
   if(!Number.isFinite(at) || now<=at) return null;
   const last=route[lastIndex];
   const standing=Boolean(last.actual_arrival_iso) && !last.actual_departure_iso && !last.passing && !last.departure_cancelled;
@@ -680,11 +705,13 @@ export function estimateOnStretch(items=[],journeys=[],locationCode='',date='',e
     for(const journey of own) {
       const estimate=queryDataset({journeys:[journey]},locationCode,date,'00:00','23:59',true,item.event_type==='departure'?'departure':eventType)
         .find(found=>found.planned_time===item.planned_time && !found.actual_time);
-      if(!estimate?.expected_time) continue;
-      const {delay_source,...rest}=item;
+      if(!estimate || !(estimate.expected_time || estimate.delay_warning || /trolig|forsinket \+/i.test(String(estimate.status || '')))) continue;
+      const {delay_source,delay_warning,...rest}=item;
       return {...rest,time:estimate.time,expected_time:estimate.expected_time,status:estimate.status,forecast_delay_minutes:null,
         unconfirmed_remaining_minutes:estimate.unconfirmed_remaining_minutes ?? null,
-        ...(estimate.delay_source?{delay_source:estimate.delay_source}:{})};
+        ...(estimate.delay_source?{delay_source:estimate.delay_source}:{}),
+        ...(estimate.delay_warning?{delay_warning:estimate.delay_warning}:{}),
+        ...(estimate.standing_at?{standing_at:estimate.standing_at}:{})};
     }
     return item;
   });
@@ -722,6 +749,7 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
         unconfirmed_remaining_minutes:unconfirmedRemaining,
         ...(call.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(String(baseStatus))?{delay_source:call.delay_source}:{}),
         ...(uncertain?.standing_at?{standing_at:uncertain.standing_at}:{}),
+        ...(call.delay_warning && !terminal && !uncertain?.standing_at?{delay_warning:call.delay_warning}:{}),
         current_location:current?.name || null,current_location_code:current?.code || null,source:journey.source,event_type:eventType});
     });
   }
@@ -845,7 +873,7 @@ export function mergeLiveItems(plannedItems=[], smItems=[], togkartItems=[]) {
       // Hamar while it stood at Rena, SIRI ET without times).
       else if(live && !item.actual_time && /^(forsinket|trolig passert)$/.test(itemStatus) &&
         (!item.expected_time || item.expected_time===item.planned_time) && base.expected_time && base.expected_time!==base.planned_time) {
-        for(const field of ['time','expected_time','status','delay_source','standing_at']) if(base[field]!=null) next[field]=base[field];
+        for(const field of ['time','expected_time','status','delay_source','delay_warning','standing_at']) if(base[field]!=null) next[field]=base[field];
       }
       if(!item.actual_time && base.actual_time) next.actual_time=base.actual_time;
       for(const [field,value] of Object.entries({
@@ -1813,32 +1841,12 @@ function graphPointCall(journey,item,locationCode,date,locationName) {
   const {time,aimed,at}=when;
   const route=journey.route;
   if(!(at>=callSortTime(route[0])-30*60000 && at<=callSortTime(route.at(-1))+30*60000)) return null;
-  const delayOf=(call,kind)=>{
-    for(const [actual,planned] of kind==='actual' ?
-      [['actual_departure_iso','aimed_departure_iso'],['actual_arrival_iso','aimed_arrival_iso']] :
-      [['expected_departure_iso','aimed_departure_iso'],['expected_arrival_iso','aimed_arrival_iso']]) {
-      const a=Date.parse(call[actual] || ''), b=Date.parse(call[planned] || '');
-      if(Number.isFinite(a) && Number.isFinite(b)) return a-b;
-    }
-    return null;
-  };
-  const next=route.find(call=>callSortTime(call)>at && !call.actual_iso && delayOf(call,'expected')!=null);
-  const last=route.filter(call=>callSortTime(call)<=at && call.actual_iso).at(-1);
-  // The nearest point with a forecast or a registration, before or after.
-  const source=nearestDelaySource(at,
-    last && {kind:'recorded',name:last.name || last.code,at:callSortTime(last),delay:delayOf(last,'actual')},
-    next && {kind:'forecast',name:next.name || next.code,at:callSortTime(next),delay:delayOf(next,'expected')});
-  const delay=source?.delay ?? null;
-  // Late or early by a full minute: a block post is passed, so early counts.
-  const expected=delay!=null && Math.abs(delay)>=60000 ? new Date(at+delay) : null;
-  // No forecast for this point: where the time shown comes from.
-  const delaySource=source ? {kind:source.kind,name:source.name} : null;
-  const expectedIso=expected ? epochOsloIso(Math.round(expected.getTime()/1000)) : '';
-  return {code:locationCode,name:locationName || locationCode,planned_iso:aimed,expected_iso:expectedIso,actual_iso:'',
-    aimed_arrival_iso:aimed,aimed_departure_iso:aimed,expected_arrival_iso:expectedIso,expected_departure_iso:expectedIso,
-    actual_arrival_iso:'',actual_departure_iso:'',planned:time,expected:expectedIso?isoClock(expectedIso):'',actual:'',
-    platform:'',passing:true,status_raw:'',state:'estimated',activity:'P',graph_point:true,
-    ...(delaySource?{delay_source:delaySource}:{})};
+  // The plan for the point: a warning that the train may be late here comes
+  // with the journey (withNearestDelay), no time taken over from elsewhere.
+  return {code:locationCode,name:locationName || locationCode,planned_iso:aimed,expected_iso:'',actual_iso:'',
+    aimed_arrival_iso:aimed,aimed_departure_iso:aimed,expected_arrival_iso:'',expected_departure_iso:'',
+    actual_arrival_iso:'',actual_departure_iso:'',planned:time,expected:'',actual:'',
+    platform:'',passing:true,status_raw:'',state:'estimated',activity:'P',graph_point:true};
 }
 async function liveGraphItems(items,locationCode,locationName,date,eventType) {
   const graphItems=items.filter(item=>item.graph_only && item.train_no && !/innstilt/i.test(String(item.status || '')));
@@ -1858,7 +1866,6 @@ async function liveGraphItems(items,locationCode,locationName,date,eventType) {
     return {...liveItem,origin:liveItem.origin || item.origin,destination:liveItem.destination || item.destination,
       category:liveItem.category || item.category,operator:liveItem.operator || item.operator,line:liveItem.line || item.line,
       passing:true,graph_live:true,graph_route:item.graph_route,graph_url:item.graph_url,
-      ...(call?.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(String(liveItem.status || ''))?{delay_source:call.delay_source}:{}),
       ...(item.graph_whole_route?{graph_whole_route:item.graph_whole_route}:{}),event_type:item.event_type};
   });
   // Names, operator and the ends of the journey from SIRI ET, as on a station board.
@@ -2109,7 +2116,7 @@ export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
   const route=journey.route.map((call,index)=>({code:call.code,name:call.name,planned:call.planned,expected:call.expected,actual:call.actual,
     planned_arrival:isoClock(call.aimed_arrival_iso),expected_arrival:isoClock(call.expected_arrival_iso),actual_arrival:isoClock(call.actual_arrival_iso),
     planned_departure:isoClock(call.aimed_departure_iso),expected_departure:isoClock(call.expected_departure_iso),actual_departure:isoClock(call.actual_departure_iso),
-    ...(call.estimated?{estimated:true}:{}),
+    ...(call.estimated?{estimated:true}:{}),...(call.delay_warning?{delay_warning:call.delay_warning}:{}),
     platform:call.platform,passing:Boolean(call.passing),status:currentIndex>=0 && index<currentIndex?'Passert':journeyCallStatus(journey,call),
     state:currentIndex>=0 && index<currentIndex?'recorded':current===call?'current':call.state,selected:call.code===locationCode}));
   const selectedIndex=selected ? journey.route.indexOf(selected) : -1;
@@ -2118,6 +2125,7 @@ export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
     origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
     ...(selected?.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
+    ...(selected?.delay_warning && !/Passert|passert|Ankommet|Innstilt|Forsinket \+/.test(selectedStatus)?{delay_warning:selected.delay_warning}:{}),
     ...(halted?{halted}:{}),...(uncertainForecast?{uncertain_forecast:true}:{}),
     current_location:current?.name || 'Ikke registrert ennå',route,source:journey.source,source_time:sourceTime};
 }
@@ -2394,8 +2402,10 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
       // point put in at the graph's time, as on the board.
       const call=detail.status==='–' ? graphPointCall(live.journey,item,locationCode,date,locationName) : null;
       if(call) {
-        detail.status=journeyCallStatus({...live.journey,route:[...live.journey.route,call].sort((a,b)=>callSortTime(a)-callSortTime(b))},call);
-        if(call.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(String(detail.status || ""))) detail.delay_source=call.delay_source;
+        const journey=withNearestDelay({...live.journey,route:[...live.journey.route,call].sort((a,b)=>callSortTime(a)-callSortTime(b))});
+        const point=journey.route.find(stop=>stop.graph_point && stop.code===locationCode) || call;
+        detail.status=uncertainPointStatus(journey,point)?.status || journeyCallStatus(journey,point);
+        if(point.delay_warning && !/Passert|passert|Ankommet|Innstilt|Forsinket \+/.test(String(detail.status || ''))) detail.delay_warning=point.delay_warning;
       }
       return detail;
     }

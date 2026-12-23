@@ -1934,11 +1934,13 @@ test('a train the board of a block post has from the graphs only shows its real-
     assert.equal(train.graph_live,true);
     assert.ok(!train.graph_only);
     assert.equal(train.planned_time,'12:50');
-    // The forecast for Eidsvoll (+2) gives the time at the block post.
-    assert.equal(train.expected_time,'12:52');
-    // There is no forecast for the block post itself: the card says where the delay is from.
-    assert.deepEqual(train.delay_source,{kind:'forecast',name:'Eidsvoll'});
-    assert.match(train.status,/Forsinket|I rute/);
+    // No real-time data at the block post: its plan, not Eidsvoll's +2. It
+    // left Hamar 12:21:10 for 12:20: a warning that it may be 1 min late.
+    assert.equal(train.expected_time || '','');
+    assert.equal(train.delay_source,undefined);
+    assert.deepEqual(train.delay_warning,{kind:'recorded',name:train.delay_warning.name,minutes:1});
+    assert.match(train.delay_warning.name,/^(Hamar|HMR)$/);
+    assert.equal(train.status,'I rute');
     assert.equal(train.origin,'Lillehammer');
     assert.equal(train.destination,'Skien');
     // Not in Togkart: still from the graph.
@@ -2046,56 +2048,59 @@ function journey2385() {
   ]};
 }
 
-test('a stop without its own forecast gets the delay at the nearest point with a forecast or a registration', t => {
-  // Before Glåmos' time, worked out to 15:58.
+test('on Røros–Støren a stop keeps its plan, with a warning when the train left Røros late', t => {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-22T15:50:00+01:00')});
   const route=withNearestDelay(journey2385()).route;
   const byCode=Object.fromEntries(route.map(call=>[call.code,call]));
-  assert.equal(byCode.GOS.expected_arrival_iso,'2026-12-22T15:58:00+01:00','Glåmos on the stretch: Røros +5');
-  assert.equal(byCode.GOS.expected_departure_iso,'2026-12-22T15:59:00+01:00');
-  assert.deepEqual(byCode.GOS.delay_source,{kind:'recorded',name:'Røros'});
-  // Rognes, on the stretch: Trondheim S's forecast (+2, 59 min on) is nearer than Røros (+5, 1 h 27 min back).
-  assert.equal(byCode.RGN.expected_arrival_iso,'2026-12-22T17:13:00+01:00');
-  assert.deepEqual(byCode.RGN.delay_source,{kind:'forecast',name:'Trondheim S'});
+  // Left Røros 15:49 for 15:44: Glåmos and Rognes keep their plan (the
+  // forecast only repeats it), and may be 5 min late.
+  assert.equal(byCode.GOS.expected_arrival_iso,'2026-12-22T15:53:00+01:00','the timetable echo, not +5');
+  assert.equal(byCode.GOS.delay_source,undefined);
+  assert.deepEqual(byCode.GOS.delay_warning,{kind:'recorded',name:'Røros',minutes:5});
+  assert.equal(byCode.RGN.expected_arrival_iso,'');
+  assert.deepEqual(byCode.RGN.delay_warning,{kind:'recorded',name:'Røros',minutes:5});
   // Støren is a station with real-time data: without a forecast it keeps its plan, as Bane NOR has it.
   assert.equal(byCode['STØ'].expected_arrival_iso,'');
-  assert.equal(byCode['STØ'].delay_source,undefined);
+  assert.equal(byCode['STØ'].delay_warning,undefined);
   assert.equal(byCode.TND.expected_arrival_iso,'2026-12-22T18:12:00+01:00','a forecast of its own is kept');
   const [glamos]=queryDataset({journeys:[journey2385()]},'GOS','2026-12-22','00:00','23:59',true,'arrival');
-  assert.equal(glamos.status,'Forsinket +5 min');
-  assert.equal(glamos.expected_time,'15:58');
-  assert.deepEqual(glamos.delay_source,{kind:'recorded',name:'Røros'});
+  assert.equal(glamos.status,'I rute');
+  assert.equal(glamos.time,'15:53');
+  assert.deepEqual(glamos.delay_warning,{kind:'recorded',name:'Røros',minutes:5});
+  // Left Røros on time: no warning.
+  const onTime=journey2385(); onTime.route=onTime.route.map(call=>call.code==='ROS'?{...call,actual_departure_iso:'2026-12-22T15:44:00+01:00',actual_iso:'2026-12-22T15:44:00+01:00'}:call);
+  assert.equal(withNearestDelay(onTime).route.find(call=>call.code==='GOS').delay_warning,undefined);
   // Not yet registered anywhere: nothing to go by, the timetable stands.
   const planned=journey2385(); planned.route=planned.route.map(call=>({...call,actual_arrival_iso:'',actual_departure_iso:'',actual_iso:'',state:'estimated'}));
   assert.equal(withNearestDelay(planned),planned);
 });
 
-test('on Røros–Støren the board takes time and status from the train\'s journey, not the timetable echo', t => {
-  // Before Glåmos' time, worked out to 15:58.
+test('on Røros–Støren the board gets the warning from the train\'s journey, and keeps the plan', t => {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-22T15:50:00+01:00')});
   const echo={journey_id:'2385:2026-12-22',train_no:'2385',time:'15:53',planned_time:'15:53',expected_time:'15:53',actual_time:'',status:'I rute',event_type:'arrival'};
   const [glamos]=estimateOnStretch([echo],[journey2385()],'GOS','2026-12-22','arrival');
-  assert.equal(glamos.status,'Forsinket +5 min');
-  assert.equal(glamos.time,'15:58');
-  assert.deepEqual(glamos.delay_source,{kind:'recorded',name:'Røros'});
+  assert.equal(glamos.status,'I rute');
+  assert.equal(glamos.time,'15:53');
+  assert.deepEqual(glamos.delay_warning,{kind:'recorded',name:'Røros',minutes:5});
   // Outside the stretch Stop Monitoring's forecast stands.
   assert.deepEqual(estimateOnStretch([echo],[journey2385()],'HMR','2026-12-22','arrival'),[echo]);
 });
 
 test('once its time has gone, a point without registrations says what is known: trolig passert, still standing, or passed', () => {
   const now=Date.parse('2026-12-22T16:05:00+01:00');
-  // Left Røros 5 min late, nothing after: Glåmos (15:58 worked out) «Trolig passert».
+  // Left Røros 5 min late, nothing after: Glåmos (15:53, may be 5 min late) «Trolig passert» from 15:58.
   const gone=withNearestDelay(journey2385());
   const glamos=gone.route.find(call=>call.code==='GOS');
   assert.deepEqual(uncertainPointStatus(gone,glamos,'arrival',now),{status:'Trolig passert'});
-  // Before the worked-out time: nothing to say yet.
+  // Before its time and the 5 min: nothing to say yet.
   assert.equal(uncertainPointStatus(gone,glamos,'arrival',Date.parse('2026-12-22T15:57:00+01:00')),null);
   // Still standing at Røros (came, not gone): delayed, a minute more each minute.
   const standing=journey2385();
   standing.route=standing.route.map(call=>call.code==='ROS'?{...call,actual_departure_iso:'',actual_iso:call.actual_arrival_iso}:call);
-  // At 15:50, 6 min past its departure: Glåmos worked out 6 min late, 15:59.
+  // At 15:50, 6 min past its departure: Glåmos keeps its plan, with a warning that it stands at Røros.
   const early=withNearestDelay(standing,Date.parse('2026-12-22T15:50:00+01:00'));
-  assert.equal(early.route.find(call=>call.code==='GOS').expected_arrival_iso,'2026-12-22T15:59:00+01:00');
+  assert.equal(early.route.find(call=>call.code==='GOS').expected_arrival_iso,'2026-12-22T15:53:00+01:00');
+  assert.deepEqual(early.route.find(call=>call.code==='GOS').delay_warning,{kind:'standing',name:'Røros',minutes:6});
   // At 16:05 still there, past even that: a minute more each minute.
   const estimated=withNearestDelay(standing,Date.parse('2026-12-22T15:50:00+01:00'));
   const waiting=uncertainPointStatus(estimated,estimated.route.find(call=>call.code==='GOS'),'arrival',now);
@@ -2131,18 +2136,26 @@ test('a block post the train has gone by without a registration after it is «Tr
   assert.equal(uncertainPointStatus(journey,journey.route[2],'arrival',Date.parse(at('17:40'))),null);
 });
 
-test('a train early at the nearest point is early at the stop too, but does not leave a station before its time', () => {
-  // Trondheim S forecast 3 min early; Rognes, on the stretch, goes by it (the nearest).
+test('on Røros–Støren Bane NOR\'s own forecast is shown, and warns the stops after it', () => {
+  // Left Røros early (15:43 for 15:44): no warning from there. Bane NOR
+  // forecasts Glåmos 2 min late, as Togkart had 416 at Rognes: Glåmos shows
+  // it, and Rognes after it may be 2 min late.
   const journey=journey2385();
-  journey.route=journey.route.map(call=>call.code==='TND'?{...call,expected_arrival_iso:'2026-12-22T18:07:00+01:00',expected_iso:'2026-12-22T18:07:00+01:00'}:call);
-  const stop=withNearestDelay(journey).route.find(call=>call.code==='RGN');
-  assert.equal(stop.expected_arrival_iso,'2026-12-22T17:08:00+01:00','arrives 3 min early');
-  assert.equal(stop.expected_departure_iso,'2026-12-22T17:12:00+01:00','leaves on time');
-  assert.deepEqual(stop.delay_source,{kind:'forecast',name:'Trondheim S'});
-  // A point the train passes without stopping: early both ways.
-  journey.route=journey.route.map(call=>call.code==='RGN'?{...call,passing:true}:call);
-  const passed=withNearestDelay(journey).route.find(call=>call.code==='RGN');
-  assert.equal(passed.expected_departure_iso,'2026-12-22T17:09:00+01:00');
+  journey.route=journey.route.map(call=>call.code==='ROS'?{...call,actual_departure_iso:'2026-12-22T15:43:00+01:00',actual_iso:'2026-12-22T15:43:00+01:00'}:
+    call.code==='GOS'?{...call,expected_arrival_iso:'2026-12-22T15:55:00+01:00',expected_departure_iso:'2026-12-22T15:56:00+01:00',expected_iso:'2026-12-22T15:55:00+01:00'}:call);
+  const route=withNearestDelay(journey,Date.parse('2026-12-22T15:50:00+01:00')).route;
+  const byCode=Object.fromEntries(route.map(call=>[call.code,call]));
+  assert.equal(byCode.GOS.expected_arrival_iso,'2026-12-22T15:55:00+01:00');
+  assert.equal(byCode.GOS.delay_warning,undefined);
+  assert.deepEqual(byCode.RGN.delay_warning,{kind:'forecast',name:'Glåmos',minutes:2});
+  assert.equal(byCode.RGN.expected_arrival_iso,'');
+  // A train early is not taken to be early further on: no warning, no time.
+  const early=journey2385();
+  early.route=early.route.map(call=>call.code==='TND'?{...call,expected_arrival_iso:'2026-12-22T18:07:00+01:00',expected_iso:'2026-12-22T18:07:00+01:00'}:
+    call.code==='ROS'?{...call,actual_departure_iso:'2026-12-22T15:43:00+01:00',actual_iso:'2026-12-22T15:43:00+01:00'}:call);
+  const rognes=withNearestDelay(early,Date.parse('2026-12-22T15:50:00+01:00')).route.find(call=>call.code==='RGN');
+  assert.equal(rognes.expected_arrival_iso,'');
+  assert.equal(rognes.delay_warning,undefined);
 });
 
 test('a train at the platform of its first station is not early: only its departure counts', () => {
@@ -2152,8 +2165,10 @@ test('a train at the platform of its first station is not early: only its depart
     {code:'OSL',name:'Oslo S',aimed_departure_iso:at('18:02'),planned_iso:at('18:02'),actual_arrival_iso:at('17:45'),actual_iso:at('17:45')},
     {code:'KRK',name:'Kråkvål',aimed_arrival_iso:at('18:39'),aimed_departure_iso:at('18:39'),planned_iso:at('18:39'),passing:true,graph_point:true},
   ]};
-  // At 17:50 it waits for its time: Kråkvål on time, not 17 min early.
-  assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].expected_arrival_iso,at('18:39'));
+  // At 17:50 it waits for its time: Kråkvål keeps its plan, not 17 min early, and no warning.
+  const kråkvål=withNearestDelay(journey,Date.parse(at('17:50'))).route[1];
+  assert.equal(kråkvål.expected_arrival_iso,undefined);
+  assert.equal(kråkvål.delay_warning,undefined);
 });
 
 test('a train that came early to a station and waits there is not early further on', () => {
@@ -2164,12 +2179,15 @@ test('a train that came early to a station and waits there is not early further 
     {code:'RGN',name:'Rognes',aimed_arrival_iso:at('21:11'),aimed_departure_iso:at('21:12'),planned_iso:at('21:12')},
   ]};
   const rognes=withNearestDelay(journey,Date.parse(at('17:30'))).route[1];
-  assert.equal(rognes.expected_arrival_iso,at('21:11'),'on time, not 27 min early');
-  // Still at Koppang at 17:50, 8 min past its time: 8 min late further on.
-  assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].expected_arrival_iso,at('21:19'));
-  // Only its arrival at Koppang is cancelled: it still leaves from there, 8 min late.
+  assert.equal(rognes.delay_warning,undefined,'on time, not 27 min early');
+  // Still at Koppang at 17:50, 8 min past its time: Rognes, on Røros–Støren, may be 8 min late.
+  assert.deepEqual(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].delay_warning,{kind:'standing',name:'Koppang',minutes:8});
+  // Only its arrival at Koppang is cancelled: it still leaves from there.
   journey.route[0].arrival_cancelled=true;
-  assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].expected_arrival_iso,at('21:19'));
+  assert.deepEqual(withNearestDelay(journey,Date.parse(at('17:50'))).route[1].delay_warning,{kind:'standing',name:'Koppang',minutes:8});
+  // A station with real-time data and no forecast after it is late by as long as the train has stood.
+  journey.route.push({code:'TND',name:'Trondheim S',aimed_arrival_iso:at('23:05'),planned_iso:at('23:05')});
+  assert.equal(withNearestDelay(journey,Date.parse(at('17:50'))).route[2].expected_arrival_iso,at('23:13'));
 });
 
 test('Togkart: a stop with only its arrival or departure cancelled is not cancelled', async () => {
@@ -2282,9 +2300,9 @@ test('a point Togkart has no forecast for gets SIRI ET\'s', t => {
   assert.equal(withSiriForecasts(togkart,late).route[1].expected_arrival_iso,at('06:48'));
 });
 
-test('a station with real-time data and no forecast keeps its plan, a blokkpost is worked out', async () => {
-  // 5782 passed Steinkjer 03:32, 45 min early. Levanger, a station: its plan.
-  // Akersvika, a blokkpost: 45 min early too.
+test('neither a station nor a blokkpost takes over the time of another point', async () => {
+  // 5782 passed Steinkjer 03:32, 45 min early. Levanger, a station, and
+  // Akersvika, a blokkpost, keep their plan, with no warning (early).
   await withArchiveFetch('2026-12-23',{Fares:[]},async()=>{ await searchLocations('Akersvika'); });
   const at=clock=>`2026-12-23T${clock}:00+01:00`;
   const journey={journey_id:'5782:2026-12-22',train_no:'5782',route:[
@@ -2293,6 +2311,13 @@ test('a station with real-time data and no forecast keeps its plan, a blokkpost 
     {code:'LEV',name:'Levanger',aimed_arrival_iso:at('04:52'),aimed_departure_iso:at('04:52'),planned_iso:at('04:52'),passing:true},
   ]};
   const route=withNearestDelay(journey,Date.parse(at('03:40'))).route;
-  assert.equal(route[1].expected_arrival_iso,at('03:55'));
+  assert.equal(route[1].expected_arrival_iso || '','');
+  assert.equal(route[1].delay_warning,undefined);
   assert.equal(route[2].expected_arrival_iso || '','');
+  // 10 min late at Steinkjer: the blokkpost may be 10 min late, the station keeps its plan.
+  journey.route[0]={...journey.route[0],actual_arrival_iso:at('04:27'),actual_departure_iso:at('04:27'),actual_iso:at('04:27')};
+  const late=withNearestDelay(journey,Date.parse(at('04:30'))).route;
+  assert.deepEqual(late[1].delay_warning,{kind:'recorded',name:'Steinkjer',minutes:10});
+  assert.equal(late[1].expected_arrival_iso || '','');
+  assert.equal(late[2].delay_warning,undefined);
 });
