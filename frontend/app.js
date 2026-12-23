@@ -348,8 +348,12 @@ function mobileStatus(x) {
   }
   // Not registered here: gone by the time worked out for this point.
   if (s === 'Trolig passert') return status('Trolig passert', x.time ? `Ikke registrert her · beregnet ${x.time}` : 'Ikke registrert her', true);
-  if (s.includes('Passert')) return status(passedWord(x));
-  if (s.includes('Ankommet')) return status('Ankommet');
+  // Before its time: as many minutes as the clocks shown differ, with a
+  // minus (5782 past Steinkjer 03:32, planned 04:17: −45 min).
+  const early = x.early_minutes !== undefined ? x.early_minutes : earlyMinutes(x);
+  if (s.includes('Passert')) return status(passedWord(x), early ? `−${early} min` : '');
+  if (s.includes('Ankommet')) return status('Ankommet', early ? `−${early} min` : '');
+  if ((!s || s === 'I rute') && early) return status(`−${early} min`, x.planned_time ? `Planlagt ${x.planned_time}` : '');
   const label = s || 'I rute';
   return status(label, forecastNote(x) || (x.graph_fallback ? 'Fra rutegraf' : ''), label !== 'I rute');
 }
@@ -417,7 +421,7 @@ function tableTime(x) {
   const delayed = String(x.status || '').includes('Forsinket');
   const time = cancelled ? (x.planned_time || x.time) : x.time;
   // On a phone on its side the word is hidden and the planned time struck through.
-  const planned = delayed && x.planned_time && x.planned_time !== x.time
+  const planned = (delayed || earlyMinutes(x)) && x.planned_time && x.planned_time !== x.time
     ? `<small><span class="planned-word">Planlagt </span><span class="planned-clock">${esc(x.planned_time)}</span></small>` : '';
   // A possible work train that passes without a time here: the time between.
   const until = x.graph_until ? `<small class="graph-until">til ${esc(x.graph_until)}</small>` : '';
@@ -434,7 +438,7 @@ function tableTrain(x) {
 // I en parrad gjelder statusen avgangen. Har bare ankomsten en prognose (toget
 // ventes sent inn, men skal likevel gå i rute), står den i statusen med «ankomst».
 function pairStatusItem(primary, other) {
-  const item = {...primary, planned_time: '', delay_minutes: delayMinutes(primary)};
+  const item = {...primary, planned_time: '', delay_minutes: delayMinutes(primary), early_minutes: earlyMinutes(primary)};
   if (forecastNote(primary) || !other || other.event_type !== 'arrival' || !forecastNote(other)) return item;
   if (String(primary.status || '') !== 'Planlagt') return item;
   return {...item, forecast_delay_minutes: other.forecast_delay_minutes, forecast_event: 'ankomst'};
@@ -540,6 +544,14 @@ const clockMinutes = value => {
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 };
 
+// Minutter før tiden mellom planlagt og vist tid, også over midnatt.
+function earlyMinutes(x) {
+  if (!x || x.graph_only || String(x.status || '').includes('Innstilt')) return null;
+  const planned = clockMinutes(x.planned_time), shown = clockMinutes(x.time);
+  if (planned == null || shown == null) return null;
+  const diff = ((shown - planned) % 1440 + 2160) % 1440 - 720;
+  return diff < 0 ? -diff : null;
+}
 // Minutter forsinket mellom planlagt og vist tid, også over midnatt.
 function delayMinutes(x) {
   const planned = clockMinutes(x.planned_time), shown = clockMinutes(x.time);

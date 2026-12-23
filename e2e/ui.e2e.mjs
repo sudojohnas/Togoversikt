@@ -1664,3 +1664,18 @@ test('ruta: et tog som står etter avgangstida har stoppet', async t => {
   await page.screenshot({path: process.env.SHOT || '/dev/null'}).catch(() => {});
   assert.deepEqual(errors, []);
 });
+
+test('et tog før tiden står med minus og planlagt tid, på mobil og i tabellen', async t => {
+  const trains = [BASE_TRAINS[0], {no: '4444', origin: 'Asker', destination: 'Lillestrøm', aimed: '12:30', expected: '12:27', started: true}];
+  const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
+  const {page, errors} = await openBoard(t, {api});
+  const card = page.locator('#rows .train-row', {hasText: '4444'}).first();
+  await card.waitFor();
+  assert.equal((await card.locator('.mc-status').innerText()).replace(/\s+/g, ' ').trim(), '−3 min Planlagt 12:30');
+  // Landskap og PC: planlagt tid under tiden, og minus i statusen.
+  await page.setViewportSize({width: 1280, height: 800});
+  await page.waitForFunction(() => document.querySelectorAll('#table-panel thead th').length === 6);
+  assert.match(await card.locator('.time-cell').last().innerText(), /12:27\s+(Planlagt )?12:30/);
+  assert.equal((await card.locator('.status-cell').innerText()).replace(/\s+/g, ' ').trim(), '−3 min');
+  assert.deepEqual(errors, []);
+});

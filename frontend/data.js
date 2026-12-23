@@ -92,6 +92,8 @@ export async function blockpostCodes() {
 // Our name for each location code, once the list has loaded. Bane NOR's live data
 // sometimes names a stop differently (MSK is «Melhus» there, next to MEL Melhus).
 let locationNameByCode = new Map();
+// The blokkposter, once the list has loaded.
+let blockpostSet = new Set();
 function searchKey(value='') {
   return String(value).replaceAll('.','').toLocaleLowerCase('no').replaceAll('ø','o').replaceAll('æ','ae').replaceAll('å','a')
     .normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
@@ -125,7 +127,8 @@ async function locations() {
       .then(items => items.map(item => ({...item, name: placeName(item.name)})));
     locationsPromise = promise;
     // A failed load is tried again next time instead of being remembered.
-    promise.then(items => { locationNameByCode = new Map(items.map(item => [item.code, item.name])); },
+    promise.then(items => { locationNameByCode = new Map(items.map(item => [item.code, item.name]));
+      blockpostSet = new Set(items.filter(item => item.kind === 'Blokkpost').map(item => item.code)); },
       () => { if (locationsPromise === promise) locationsPromise = null; });
   }
   return locationsPromise;
@@ -578,6 +581,13 @@ export function withNearestDelay(journey,now=Date.now()) {
   // further on says nothing: 2388 stood at Rena from 17:13 for 16:58, while
   // Togkart kept Hamar at 17:46.
   const forecastHere=call=>realForecast(call) && (!stalled || ownStretchForecast(call));
+  // Only a point without real-time data gets a time worked out from another
+  // point: a blokkpost, or a station on Røros–Støren. Elsewhere a point with
+  // no forecast keeps its plan, as Bane NOR has it: 5782 passed Steinkjer
+  // 45 min early, and Levanger is not taken to be 45 min early too. A train
+  // standing past its time is late at every point after it, by at least as
+  // long as it has stood.
+  const workedOut=call=>stalled || call.graph_point || blockpostSet.has(String(call.code || '').toUpperCase()) || Boolean(noRegistrationStretch(call.code));
   const registered={kind:'recorded',name:last.name || last.code,at:plannedAt(last),delay:measured};
   // A forecast to go by: a stop of its own, not on a stretch where the
   // forecast only repeats the timetable.
@@ -589,7 +599,7 @@ export function withNearestDelay(journey,now=Date.now()) {
   let changed=false;
   const estimated=route.map((call,index)=>{
     if(index<=lastIndex || String(call.status_raw || '').toLowerCase()==='cancelled') return call;
-    if(forecastHere(call)) return call;
+    if(forecastHere(call) || !workedOut(call)) return call;
     const source=nearestDelaySource(plannedAt(call),registered,forecastAt(index));
     if(!source) return call;
     // Whole minutes, as the board counts them: a full minute late or early.
@@ -830,6 +840,13 @@ export function mergeLiveItems(plannedItems=[], smItems=[], togkartItems=[]) {
         next.forecast_delay_minutes=null;
         if(!item.current_location && base.current_location) next.current_location=base.current_location;
       }
+      // SIRI past the time without knowing how late («Forsinket», «Trolig
+      // passert») while Togkart has a time: Togkart's time stands (2388 to
+      // Hamar while it stood at Rena, SIRI ET without times).
+      else if(live && !item.actual_time && /^(forsinket|trolig passert)$/.test(itemStatus) &&
+        (!item.expected_time || item.expected_time===item.planned_time) && base.expected_time && base.expected_time!==base.planned_time) {
+        for(const field of ['time','expected_time','status','delay_source','standing_at']) if(base[field]!=null) next[field]=base[field];
+      }
       if(!item.actual_time && base.actual_time) next.actual_time=base.actual_time;
       for(const [field,value] of Object.entries({
         origin:item.origin || base.origin,destination:item.destination || base.destination,
@@ -956,7 +973,7 @@ const latestActual=journey=>(journey?.route || []).map(call=>call.actual_arrival
 // before they came in: 2388 stood at Rena from 17:13 to 19:36, gone from
 // Togkart, while SIRI ET had it last at Koppang and took it to have passed
 // Hamar. The archive's journeys go along, to work out times from.
-async function droppedTogkartItems(items,live,locationCode,date,fromTime,toTime,includeRecent,eventType) {
+async function droppedTogkartItems(items,live,locationCode,date,fromTime,toTime,includeRecent,eventType,etJourneys=[]) {
   if(!live) return {items:[],journeys:[]};
   const liveNumbers=new Set((live.journeys || []).map(journey=>String(journey.train_no)));
   const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
@@ -964,6 +981,13 @@ async function droppedTogkartItems(items,live,locationCode,date,fromTime,toTime,
   const numbers=items.filter(item=>!item.graph_only && !item.actual_time && item.time && !liveNumbers.has(String(item.train_no)) &&
     (Number(item.day_offset)<0 || item.time<=now || Boolean(item.current_location)) &&
     (status(item).includes('trolig') || !['passert','ankommet','innstilt'].some(value=>status(item).includes(value)))).map(item=>String(item.train_no));
+  // And trains SIRI ET has on their way here, not yet in, that live Togkart
+  // has lost: their row may be gone from the board's window.
+  for(const journey of etJourneys) {
+    const number=String(journey.train_no || '');
+    if(!number || liveNumbers.has(number) || !journey.route?.some(isRegistered) || callHasPassed(journey.route.at(-1))) continue;
+    if(locationOccurrences(journey,locationCode).some(call=>!callHasPassed(call))) numbers.push(number);
+  }
   if(!numbers.length) return {items:[],journeys:[]};
   try {
     const archive=await getArchivedTogkartTrains(date,numbers);
@@ -1905,7 +1929,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
       // Trains that have finished are no longer in ET or Togkart: the times
       // Togkart registered come from today's archive, for the timetable's
       // trains too (2382 at Røros this morning).
-      const dropped=await droppedTogkartItems([...etItems,...graphResult.items],liveResult?.live,locationCode,date,fromTime,toTime,false,eventType);
+      const dropped=await droppedTogkartItems([...etItems,...graphResult.items],liveResult?.live,locationCode,date,fromTime,toTime,false,eventType,et?.journeys || []);
       const knownJourneys=[...(et?.journeys || []),...(liveResult?.live?.journeys || []),...dropped.journeys];
       const merged=await liveGraphItems(mergeLiveItems(graphResult.items,etItems,[...(liveResult?.items || []),...dropped.items]),locationCode,location,date,eventType);
       const items=filterLiveItems(
@@ -1948,7 +1972,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
       if(et) { smItems=queryDataset(et,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType); smTime=et.source_time || null; }
     }
     const realtimeUnavailable=smResult.failed && liveResult.failed && !locationEt;
-    const dropped=await droppedTogkartItems([...smItems,...graphResult.items],liveResult.live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType);
+    const dropped=await droppedTogkartItems([...smItems,...graphResult.items],liveResult.live,locationCode,date,strictStart?fromTime:'00:00',toTime,!strictStart,eventType,locationEt?.journeys || []);
     const liveItems=[...liveResult.items,...dropped.items];
     if(graphResult.items.length || smItems.length || liveItems.length) {
       const merged=await liveGraphItems(applyGraphCancellations(mergeLiveItems(graphResult.items,smItems,liveItems),graphResult,date,locationCode),locationCode,location,date,eventType);
