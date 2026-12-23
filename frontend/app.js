@@ -1243,10 +1243,10 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       return end ? `Toget får sanntidsdata igjen fra ${end.name}.` : stretch.resumes;
     };
     const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR registrerer sjelden tog mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Der toget ikke er registrert, er tidene beregnet ut fra hvor forsinket eller tidlig toget er ved nærmeste punkt med sanntidsdata eller prognose. ${esc(resumesFor(stretch))}</p>`).join('');
-    // Standing at a station past its time (Balise: «Toget har fått en stans»),
-    // or Bane NOR's forecast marked inaccurate.
+    // Standing at a station past its time, or Bane NOR's forecast marked
+    // inaccurate.
     const haltNote = x.halted
-      ? `<p class="rt-cancel-note halt-note">⛔ Toget har fått en stans på ${esc(x.halted.name)}. Det kom ${esc(x.halted.arrived)} og skulle gått ${esc(x.halted.departure)}, og står der fortsatt. Tidene videre er beregnet ut fra hvor lenge det har stått, og blir senere jo lenger det står.</p>`
+      ? `<p class="rt-cancel-note halt-note">Toget har stoppet på ${esc(x.halted.name)}. Det kom ${esc(x.halted.arrived)} og skulle gått ${esc(x.halted.departure)}, og står der fortsatt. Tidene videre er beregnet ut fra hvor lenge det har stått, og blir senere jo lenger det står.</p>`
       : x.uncertain_forecast ? '<p class="planned-note halt-note">Bane NOR melder at prognosen for toget er usikker.</p>' : '';
     const routeView = (x.route || []).length ? haltNote + stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];

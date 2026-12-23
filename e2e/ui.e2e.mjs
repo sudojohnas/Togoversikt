@@ -1642,7 +1642,7 @@ test('innstilt rutegraftog: hver rad i ruta står på én linje, med «Innstilt�
   assert.deepEqual(errors, []);
 });
 
-test('ruta: et tog som står etter avgangstida har fått en stans', async t => {
+test('ruta: et tog som står etter avgangstida har stoppet', async t => {
   // Toget kom til Nationaltheatret 11:41, skulle gått 11:43, og står der fortsatt klokka 12:00.
   const train = BASE_TRAINS[1];
   const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
@@ -1660,7 +1660,7 @@ test('ruta: et tog som står etter avgangstida har fått en stans', async t => {
   await page.locator('#rows .train-row', {hasText: train.no}).first().click();
   await page.waitForSelector('#detail-content .route-table');
   assert.equal(await page.locator('#detail-content .halt-note').innerText(),
-    '⛔ Toget har fått en stans på Nationaltheatret. Det kom 11:41 og skulle gått 11:43, og står der fortsatt. Tidene videre er beregnet ut fra hvor lenge det har stått, og blir senere jo lenger det står.');
+    'Toget har stoppet på Nationaltheatret. Det kom 11:41 og skulle gått 11:43, og står der fortsatt. Tidene videre er beregnet ut fra hvor lenge det har stått, og blir senere jo lenger det står.');
   await page.screenshot({path: process.env.SHOT || '/dev/null'}).catch(() => {});
   assert.deepEqual(errors, []);
 });

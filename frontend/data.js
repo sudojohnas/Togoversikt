@@ -2040,7 +2040,7 @@ export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode=''
 
 // A train standing at a station a few minutes past its departure, with no
 // departure registered: it has been stopped (2389 at Koppang from 17:14, to
-// leave 17:42, gone 19:54). Balise says «Toget har fått en stans».
+// leave 17:42, gone 19:54).
 export function haltedAt(journey, now=Date.now()) {
   const route=journey?.route || [];
   const index=route.findLastIndex(isRegistered), last=route[index];
