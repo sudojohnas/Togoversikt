@@ -307,7 +307,7 @@ function renderGraphLiveNotice(items) {
   const stretch = noRegistrationStretch($('station-search').dataset.code);
   if (stretch) {
     notice.hidden = false;
-    notice.textContent = `Bane NOR har som regel ikke sanntidsdata mellom ${stretch.from} og ${stretch.to}. Vi viser det Bane NOR har: planlagte tider, og prognoser og registreringer når de finnes. Går et tog fra ${stretch.from} eller ${stretch.to} etter tiden, står det at det kan være forsinket. ${stretch.resumes}`;
+    notice.textContent = `Bane NOR har som regel ikke sanntidsdata mellom ${stretch.from} og ${stretch.to}. Vi viser det Bane NOR har: planlagte tider, prognoser og registreringer når de finnes. Går et tog fra ${stretch.from} eller ${stretch.to} etter tiden, står det «Mulig forsinkelse». ${stretch.resumes}`;
     return;
   }
   const blockpost = $('station-search').dataset.kind === 'Blokkpost';
@@ -316,7 +316,7 @@ function renderGraphLiveNotice(items) {
   if (notice.hidden) return;
   const place = blockpost ? 'denne blokkposten' : 'dette punktet';
   notice.textContent = `Bane NOR har ikke sanntidsdata for ${place}. ` + (live
-    ? `Vi viser planlagte tider, og prognoser når Bane NOR har dem. Er toget forsinket ved forrige punkt med sanntidsdata, står det at det kan være forsinket her.`
+    ? `Vi viser planlagte tider, og prognoser når Bane NOR har dem. Er toget forsinket ved forrige punkt med sanntidsdata, står det «Mulig forsinkelse» her.`
     : 'Tidene er hentet fra rutegrafen og kan avvike fra faktisk trafikk.');
 }
 
@@ -342,7 +342,7 @@ function passedWord(x) {
   return x.from_origin ? 'Avgått' : 'Passert';
 }
 function statusText(x) {
-  if (delayWarned(x)) return 'Kan være forsinket';
+  if (delayWarned(x)) return 'Mulig forsinkelse';
   return String(x.status || '') === 'Passert' ? passedWord(x) : x.status;
 }
 function mobileStatus(x) {
@@ -357,7 +357,7 @@ function mobileStatus(x) {
     return status(line ? `Rutegraf ${line}` : 'Rutegraf', x.graph_until ? 'Tid ikke fastsatt' : '', true);
   }
   if (s.includes('Innstilt')) return status('Innstilt');
-  if (delayWarned(x)) return status('Kan være forsinket', warningShort(x.delay_warning));
+  if (delayWarned(x)) return status('Mulig forsinkelse', warningShort(x.delay_warning));
   if (s.includes('Forsinket')) {
     const match = s.match(/\+(\d+) min/);
     const delay = match ? Number(match[1]) : (x.delay_minutes ?? delayMinutes(x));
@@ -1278,13 +1278,13 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const warningFor = stretch => {
       const w = route.find(stop => stretch.codes.includes(stop.code) && stop.delay_warning?.minutes)?.delay_warning;
       if (!w) return '';
-      if (w.kind === 'standing') return `Toget står fortsatt på ${w.name}, ${w.minutes} min etter tiden, så det kan være forsinket på strekningen.`;
-      if (w.kind === 'forecast') return `Bane NOR venter toget ${w.minutes} min forsinket på ${w.name}, så det kan være forsinket videre på strekningen.`;
+      if (w.kind === 'standing') return `Toget står fortsatt på ${w.name}, ${w.minutes} min etter tiden: mulig forsinkelse på strekningen.`;
+      if (w.kind === 'forecast') return `Bane NOR venter toget ${w.minutes} min forsinket på ${w.name}: mulig forsinkelse videre på strekningen.`;
       const end = stretch.ends.find(item => item.name === w.name || item.code === w.name);
-      return end ? `Toget gikk fra ${end.name} ${w.minutes} min etter tiden, så det kan være forsinket på strekningen.`
-        : `Toget var ${w.minutes} min forsinket på ${w.name}, så det kan være forsinket på strekningen.`;
+      return end ? `Toget gikk fra ${end.name} ${w.minutes} min etter tiden: mulig forsinkelse på strekningen.`
+        : `Toget var ${w.minutes} min forsinket på ${w.name}: mulig forsinkelse på strekningen.`;
     };
-    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR har som regel ikke sanntidsdata mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Vi viser det Bane NOR har: planlagte tider, og prognoser og registreringer når de finnes. ${esc(resumesFor(stretch))}${warningFor(stretch) ? ` ${esc(warningFor(stretch))}` : ''}</p>`).join('');
+    const stretchNote = stretches.map(stretch => `<p class="planned-note stretch-note">Bane NOR har som regel ikke sanntidsdata mellom ${esc(stretch.from)} og ${esc(stretch.to)}. Vi viser det Bane NOR har: planlagte tider, prognoser og registreringer når de finnes. ${esc(resumesFor(stretch))}${warningFor(stretch) ? ` ${esc(warningFor(stretch))}` : ''}</p>`).join('');
     // Standing at a station past its time, or Bane NOR's forecast marked
     // inaccurate.
     const haltNote = x.halted

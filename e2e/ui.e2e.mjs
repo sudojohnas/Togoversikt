@@ -1436,14 +1436,14 @@ test('rutegraftog som kjører i Togkart: planlagt tid, og varsel om at det kan v
   // Planlagt tid her, ikke 4 min lagt til: toget var 4 min forsinket på Lillestrøm.
   assert.match(text, /12:10/);
   assert.doesNotMatch(text, /12:14/);
-  assert.match(text, /Kan være forsinket Lillestrøm \+4 min/);
+  assert.match(text, /Mulig forsinkelse Lillestrøm \+4 min/);
   assert.doesNotMatch(text, /Rutegraf|Ingen prognose/);
   // Én gul boks over tavla forklarer det.
-  assert.match(await page.locator('#graph-live-notice').innerText(), /Bane NOR har ikke sanntidsdata for dette punktet\. Vi viser planlagte tider, og prognoser når Bane NOR har dem\. Er toget forsinket ved forrige punkt med sanntidsdata, står det at det kan være forsinket her\./);
+  assert.match(await page.locator('#graph-live-notice').innerText(), /Bane NOR har ikke sanntidsdata for dette punktet\. Vi viser planlagte tider, og prognoser når Bane NOR har dem\. Er toget forsinket ved forrige punkt med sanntidsdata, står det «Mulig forsinkelse» her\./);
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
   const status = (await page.locator('.detail-grid > div', {hasText: 'Status'}).innerText()).replace(/\s+/g, ' ');
-  assert.match(status, /Kan være forsinket/);
+  assert.match(status, /Mulig forsinkelse/);
   assert.match(status, /Toget var 4 min forsinket på Lillestrøm\. Bane NOR har ingen sanntidsdata her, så tiden er den planlagte\./);
   // Punktet toget er åpnet fra, har bare planen: «Planlagt» og grå tid, som de andre uten sanntidsdata.
   const selected = page.locator('#detail-content .rt-row.selected');
@@ -1481,7 +1481,7 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   }});
   const notice = page.locator('#graph-live-notice');
   await notice.waitFor();
-  assert.equal(await notice.innerText(), 'Bane NOR har som regel ikke sanntidsdata mellom Røros og Støren. Vi viser det Bane NOR har: planlagte tider, og prognoser og registreringer når de finnes. Går et tog fra Røros eller Støren etter tiden, står det at det kan være forsinket. Sanntidsdata starter igjen på Støren for tog nordover og på Røros for tog sørover. Tog som slutter på Røros, får registrert ankomsttiden når de kommer fram.');
+  assert.equal(await notice.innerText(), 'Bane NOR har som regel ikke sanntidsdata mellom Røros og Støren. Vi viser det Bane NOR har: planlagte tider, prognoser og registreringer når de finnes. Går et tog fra Røros eller Støren etter tiden, står det «Mulig forsinkelse». Sanntidsdata starter igjen på Støren for tog nordover og på Røros for tog sørover. Tog som slutter på Røros, får registrert ankomsttiden når de kommer fram.');
   await page.fill('#from', '11:00');
   await page.locator('#from').dispatchEvent('change');
   const row = page.locator('#rows .train-row', {hasText: '411'}).first();
@@ -1493,7 +1493,7 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
   // Toget går mot Trondheim: bare Støren, der sanntiden kommer tilbake.
-  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR har som regel ikke sanntidsdata mellom Røros og Støren. Vi viser det Bane NOR har: planlagte tider, og prognoser og registreringer når de finnes. Toget får sanntidsdata igjen fra Støren.');
+  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR har som regel ikke sanntidsdata mellom Røros og Støren. Vi viser det Bane NOR har: planlagte tider, prognoser og registreringer når de finnes. Toget får sanntidsdata igjen fra Støren.');
   // Glåmos: no registration of its own, left Røros on time: its plan.
   const glamos = page.locator('#detail-content .rt-row', {hasText: 'Glåmos'});
   assert.match((await glamos.innerText()).replace(/\s+/g, ' '), /11:39/);
@@ -1698,10 +1698,10 @@ test('Røros–Støren: et tog som gikk fra Støren etter tiden og slutter på R
   await row.waitFor();
   const text = (await row.innerText()).replace(/\s+/g, ' ');
   assert.match(text, /12:24/);
-  assert.match(text, /Kan være forsinket Støren \+5 min/);
+  assert.match(text, /Mulig forsinkelse Støren \+5 min/);
   await row.click();
   await page.waitForSelector('#detail-content .route-table');
-  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR har som regel ikke sanntidsdata mellom Røros og Støren. Vi viser det Bane NOR har: planlagte tider, og prognoser og registreringer når de finnes. Vi får ankomsttiden når toget kommer fram til Røros. Toget gikk fra Støren 5 min etter tiden, så det kan være forsinket på strekningen.');
+  assert.equal(await page.locator('.stretch-note').innerText(), 'Bane NOR har som regel ikke sanntidsdata mellom Røros og Støren. Vi viser det Bane NOR har: planlagte tider, prognoser og registreringer når de finnes. Vi får ankomsttiden når toget kommer fram til Røros. Toget gikk fra Støren 5 min etter tiden: mulig forsinkelse på strekningen.');
   // Reitan har planlagt tid, ikke 5 min lagt til.
   const reitan = page.locator('#detail-content .rt-row', {hasText: 'Reitan'});
   assert.match((await reitan.innerText()).replace(/\s+/g, ' '), /12:24/);
