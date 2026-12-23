@@ -1648,6 +1648,28 @@ export function enrichJourneyRouteNames(journey, metadataJourney) {
   return {...journey,route:journey.route.map(call=>({...call,name:names.get(call.code) || call.name}))};
 }
 
+// Togkart forecasts only the next few points; SIRI ET has a forecast for the
+// rest of the route. A point Togkart has neither a time nor a forecast for
+// gets ET's (405 from Dombås: Trondheim S 06:41, on time).
+export function withSiriForecasts(journey, siriJourney) {
+  if(!journey?.route || !siriJourney?.route) return journey;
+  const same=(a,b)=>a && b && Date.parse(a)===Date.parse(b);
+  // A forecast that only repeats the plan is believed only of a train on time
+  // where it was last registered; a late one goes on being worked out.
+  const last=journey.route.findLast(isRegistered);
+  const onTime=last ? Math.abs(registeredDelay(last) ?? Infinity)<60000 : false;
+  let changed=false;
+  const route=journey.route.map(call=>{
+    if(isRegistered(call) || hasOwnForecast(call) || String(call.status_raw || '').toLowerCase()==='cancelled') return call;
+    const match=siriJourney.route.find(other=>other.code===call.code &&
+      (same(other.aimed_arrival_iso,call.aimed_arrival_iso) || same(other.aimed_departure_iso,call.aimed_departure_iso)));
+    if(!match || !hasOwnForecast(match) || (!onTime && !ownStretchForecast(match))) return call;
+    changed=true;
+    return {...call,expected_arrival_iso:match.expected_arrival_iso || '',expected_departure_iso:match.expected_departure_iso || '',
+      expected_iso:match.expected_iso || '',expected:match.expected ?? null,...(match.prediction_inaccurate?{prediction_inaccurate:true}:{})};
+  });
+  return changed?{...journey,route}:journey;
+}
 export function preferSiriRoutePlatforms(journey, siriJourney, locationCode, item) {
   const boardPlatform=platformFromSiri(item);
   const visits=locationOccurrences(journey,locationCode);
@@ -2377,7 +2399,7 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
           try {
             const et=await getFilteredEt(item,force);
             meta=et.journeys.find(x=>x.journey_id===journeyId);
-            if(meta) j={...enrichJourneyRouteNames(j,meta),origin:meta.origin || j.origin,destination:meta.destination || j.destination,operator:meta.operator || j.operator,category:meta.category || j.category};
+            if(meta) j={...withSiriForecasts(enrichJourneyRouteNames(j,meta),meta),origin:meta.origin || j.origin,destination:meta.destination || j.destination,operator:meta.operator || j.operator,category:meta.category || j.category};
           } catch {}
         }
         const route=preferSiriRoutePlatforms(j,meta,locationCode,item);
@@ -2392,7 +2414,7 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
       try { archived=(await getArchivedTogkartTrains(today,[item.train_no])).journeys.find(x=>x.journey_id===journeyId); } catch {}
       if(archived && (!live || latestActual(archived)>=latestActual(live.journey))) {
         const meta=live?.journey;
-        const j=meta?{...enrichJourneyRouteNames(archived,meta),origin:meta.origin || archived.origin,destination:meta.destination || archived.destination,
+        const j=meta?{...withSiriForecasts(enrichJourneyRouteNames(archived,meta),meta),origin:meta.origin || archived.origin,destination:meta.destination || archived.destination,
           operator:meta.operator || archived.operator,category:meta.category || archived.category}:archived;
         return withGraph(detailFromJourney(preferSiriRoutePlatforms(j,meta,locationCode,item),locationCode,archived.source_time));
       }

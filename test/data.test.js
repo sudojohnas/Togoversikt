@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { haltedAt, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { withSiriForecasts, haltedAt, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -2256,4 +2256,24 @@ test('a stop with only its departure or arrival cancelled is cancelled on that b
   assert.notEqual(at('KOP','arrival'),'Innstilt');
   assert.equal(at('REN','arrival'),'Innstilt');
   assert.notEqual(at('REN','departure'),'Innstilt');
+});
+
+test('a point Togkart has no forecast for gets SIRI ET\'s', t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-23T03:33:00+01:00')});
+  const at=clock=>`2026-12-23T${clock}:00+01:00`;
+  // 405 at Dombås 03:30 on time; Togkart forecasts no further than the next points.
+  const togkart={journey_id:'405:2026-12-23',train_no:'405',route:[
+    {code:'DOM',name:'Dombås',aimed_arrival_iso:at('03:30'),aimed_departure_iso:at('03:36'),actual_arrival_iso:at('03:30'),actual_iso:at('03:30')},
+    {code:'TND',name:'Trondheim S',aimed_arrival_iso:at('06:41'),planned_iso:at('06:41')},
+  ]};
+  const et={route:[{code:'TND',aimed_arrival_iso:at('06:41'),expected_arrival_iso:at('06:41'),expected_iso:at('06:41'),expected:'06:41'}]};
+  const filled=withSiriForecasts(togkart,et);
+  assert.equal(filled.route[1].expected_arrival_iso,at('06:41'));
+  assert.equal(detailFromJourney(filled,'TND').delay_source,undefined,'its own forecast, not worked out');
+  // 10 min late at Dombås: ET repeating the plan does not make it on time.
+  togkart.route[0].actual_arrival_iso=togkart.route[0].actual_iso=at('03:40');
+  assert.equal(withSiriForecasts(togkart,et),togkart);
+  // But a forecast of its own from ET is taken.
+  const late={route:[{...et.route[0],expected_arrival_iso:at('06:48'),expected_iso:at('06:48')}]};
+  assert.equal(withSiriForecasts(togkart,late).route[1].expected_arrival_iso,at('06:48'));
 });

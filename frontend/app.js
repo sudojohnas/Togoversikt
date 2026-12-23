@@ -1403,9 +1403,12 @@ const dayLabel = value => { const [y,m,d] = value.split('-').map(Number); return
 function updateNextDayButton() {
   const date = $('date').value;
   if (!date || !$('station-search').dataset.code) { $('next-day').hidden = true; return; }
-  const previous = nextDateString(date, -1);
-  $('prev-day-btn').hidden = previous < oldestArchiveDate(localDate(new Date()));
-  $('prev-day-label').textContent = dayLabel(previous);
+  // A page cached from before «Forrige døgn» lacks the button.
+  const previous = nextDateString(date, -1), prevButton = $('prev-day-btn');
+  if (prevButton) {
+    prevButton.hidden = previous < oldestArchiveDate(localDate(new Date()));
+    $('prev-day-label').textContent = dayLabel(previous);
+  }
   $('next-day-label').textContent = dayLabel(nextDateString(date));
   $('next-day').hidden = false;
 }
@@ -1423,7 +1426,7 @@ function showDay(days) {
   loadTrains();
 }
 $('next-day-btn').addEventListener('click', () => showDay(1));
-$('prev-day-btn').addEventListener('click', () => showDay(-1));
+$('prev-day-btn')?.addEventListener('click', () => showDay(-1));
 
 function syncPickerButtons() {
   // Kort variant brukes når telefonen ligger og det er trangt om plassen.
