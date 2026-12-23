@@ -4010,7 +4010,7 @@ body {
   font-size: 14px;
 }
 .tips-status > div {
-  grid-template-columns: 118px minmax(0, 1fr);
+  grid-template-columns: 136px minmax(0, 1fr);
 }
 .tips-status dt {
   font-size: 13px;
@@ -5699,4 +5699,39 @@ body {
   display: inline-block;
   width: 1.1em;
   text-align: center;
+}
+
+/* Bunnteksten: ansvarsfraskrivelse, kilder, opphavsrett og kontakt. */
+.site-footer {
+  margin: 28px 0 8px;
+  padding: 16px 2px 0;
+  border-top: 1px solid var(--line, #dde3e8);
+  color: var(--mute, #53616d);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.site-footer p {
+  margin: 0 0 8px;
+}
+.site-footer strong {
+  color: var(--ink, #17212b);
+}
+.site-footer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: center;
+}
+.site-footer-meta a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+:root[data-theme="dark"] .site-footer {
+  border-top-color: #294157;
+  color: #9fb2c3;
+}
+:root[data-theme="dark"] .site-footer strong {
+  color: #e6eef5;
 }

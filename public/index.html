@@ -93,7 +93,7 @@
       </ul>
       <button id="tips-open" class="tips-entry" type="button" aria-haspopup="dialog">
         <span class="tips-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/></svg></span>
-        <span class="tips-entry-text"><strong>Tips til bruk av siden</strong><small>Legg til Togoversikt som app på telefonen, og mer</small></span>
+        <span class="tips-entry-text"><strong>Slik bruker du Togoversikt</strong><small>Slik fungerer siden, statusene og app på telefonen</small></span>
         <span class="tips-entry-chevron" aria-hidden="true">›</span>
       </button>
       <div class="welcome-actions">
@@ -163,7 +163,7 @@
       </section>
       <div id="show-more" class="show-more" hidden><button id="show-more-btn" type="button" class="show-more-btn"></button></div>
       <div id="next-day" class="next-day" hidden><button id="prev-day-btn" type="button" class="next-day-btn prev-day-btn"><span>Forrige døgn</span><small id="prev-day-label"></small></button><button id="next-day-btn" type="button" class="next-day-btn"><span>Neste døgn</span><small id="next-day-label"></small></button></div>
-      <p class="note">Kilde: Bane NOR SIRI og daglige rutegrafer. Sanntidsdata kan være ufullstendige og skal ikke brukes som sikkerhetskritisk informasjon.</p>
+      <p class="note">Kilder: Bane NOR SIRI (sanntid, rutetabell og togsammensetning), Bane NOR Togkart (togenes posisjon og tider) og Bane NORs daglige rutegrafer. Arkivet bruker også faktiske tider fra Entur. Sanntidsdata kan være ufullstendige og skal ikke brukes som sikkerhetskritisk informasjon.</p>
     </div>
     </div>
 
@@ -185,6 +185,12 @@
       </div>
       <p class="note">Kart og sanntidsinformasjon leveres av Bane NOR. Kartet må ikke brukes som sikkerhetskritisk grunnlag.</p>
     </section>
+
+    <footer class="site-footer">
+      <p class="site-footer-disclaimer"><strong>Ansvarsfraskrivelse:</strong> Togoversikt er en uavhengig tjeneste og er ikke tilknyttet Bane NOR, Entur eller togselskapene. Opplysningene hentes og tolkes automatisk fra åpne data, og kan være forsinket, ufullstendige eller feil. Vi gir ingen garanti for at de stemmer, og tar ikke ansvar for følger av at de brukes. Sjekk med togselskapet før du reiser, og bruk aldri siden som sikkerhetskritisk informasjon.</p>
+      <p class="site-footer-sources">Data fra Bane NOR (SIRI, Togkart og daglige rutegrafer) og Entur. Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Entur.</p>
+      <p class="site-footer-meta"><span>© 2026 Togoversikt</span><a href="mailto:johnasthorn@gmail.com?subject=Togoversikt">Kontakt</a></p>
+    </footer>
   </main>
 
   <dialog id="filter-dialog" class="filter-dialog">
@@ -210,7 +216,47 @@
     <div class="close-pill-dock"><button id="close-detail-pill" class="close-pill" type="button" tabindex="-1" aria-hidden="true">Lukk</button></div>
   </dialog>
   <dialog id="tips-dialog" class="detail tips-dialog" aria-labelledby="tips-title">
-    <div class="tips-head"><div><h2 id="tips-title">Tips til bruk av siden</h2></div><button id="tips-close" class="close-btn" type="button">Lukk</button></div>
+    <div class="tips-head"><div><h2 id="tips-title">Slik bruker du Togoversikt</h2></div><button id="tips-close" class="close-btn" type="button">Lukk</button></div>
+
+    <section class="tips-section">
+      <h3>Slik fungerer siden</h3>
+      <p>Togoversikt henter togdata fra flere kilder hos Bane NOR og slår dem sammen til én tavle for stedet du velger: sanntid og rutetabell fra SIRI, togenes posisjon og tider fra Togkart, og tog fra de daglige rutegrafene. Siden oppdaterer seg selv mens du ser på den.</p>
+      <ul class="tips-list">
+        <li><b>Sanntid</b> viser forventede og faktiske tider der Bane NOR registrerer togene.</li>
+        <li><b>Rutegraftog</b> er tog som bare finnes i rutegrafen, som arbeidstog, tomtog og ekstratog. De har planlagte tider og ingen sanntid.</li>
+        <li><b>Blokkposter</b> og strekningen <b>Røros–Støren</b> har som regel ikke sanntidsdata. Der viser vi planlagte tider, og prognoser og registreringer når Bane NOR har dem. Var toget forsinket ved forrige punkt med sanntidsdata, står det <b>Mulig forsinkelse</b>.</li>
+      </ul>
+    </section>
+
+    <section class="tips-section">
+      <h3>Hva statusene betyr</h3>
+      <dl class="tips-status">
+        <div><dt class="ok">I rute</dt><dd>Toget går etter planen.</dd></div>
+        <div><dt class="warn">Forsinket +5 min</dt><dd>Forventet forsinkelse ved valgt sted.</dd></div>
+        <div><dt class="ok">−5 min</dt><dd>Toget er før tiden. Planlagt tid står under.</dd></div>
+        <div><dt class="warn">Mulig forsinkelse</dt><dd>Ingen sanntidsdata her, men toget var forsinket ved forrige punkt med sanntidsdata. Tiden er den planlagte.</dd></div>
+        <div><dt class="bad">Innstilt</dt><dd>Toget går ikke, helt eller på deler av strekningen.</dd></div>
+        <div><dt>Planlagt</dt><dd>Toget har ikke startet ennå, eller har ingen sanntid.</dd></div>
+        <div><dt>Passert / Avgått</dt><dd>Toget er registrert forbi valgt sted. «Avgått» brukes der toget startet.</dd></div>
+        <div><dt>Ankommet</dt><dd>Toget er registrert framme.</dd></div>
+        <div><dt>Trolig passert</dt><dd>Tiden er gått, men toget er ikke registrert her.</dd></div>
+        <div><dt>Rutegraf</dt><dd>Toget er hentet fra Bane NORs rutegraf og har ingen sanntidsdata.</dd></div>
+        <div><dt>Passerer</dt><dd>Toget kjører gjennom uten å stoppe.</dd></div>
+      </dl>
+    </section>
+
+    <section class="tips-section">
+      <h3>Nyttig å vite</h3>
+      <ul class="tips-list">
+        <li><b>Min posisjon</b> velger nærmeste stasjon, blokkpost eller stoppested.</li>
+        <li>Du kan søke på <b>stasjonskoden</b> også, for eksempel <b>OSL</b> for Oslo S eller <b>TND</b> for Trondheim S.</li>
+        <li>Søk på et <b>tognummer</b>, for eksempel <b>601</b>, for å åpne toget direkte. Det gjelder datoen du har valgt.</li>
+        <li><b>Trykk på et tog</b> for å se hele ruten, hvor toget sist ble registrert, og lenker til rutegrafen.</li>
+        <li><b>Filter</b> skjuler togtyper eller spor du ikke trenger.</li>
+        <li>Velg en <b>dato fram i tid</b> for planlagte tog, eller <b>tilbake i tid</b> for arkivet (31 dager).</li>
+        <li><b>Oppdater</b> henter ferske sanntidsdata uten å laste siden på nytt.</li>
+      </ul>
+    </section>
 
     <section class="tips-section">
       <h3>Legg Togoversikt på hjemskjermen</h3>
@@ -240,31 +286,6 @@
         <figure><img src="/tips/mobil-staende.png" alt="Tavla på mobil i stående visning, med ett kort per tog" loading="lazy"><figcaption>Stående</figcaption></figure>
         <figure class="wide"><img src="/tips/mobil-liggende.png" alt="Tavla på mobil i liggende visning, som en tabell med kolonner" loading="lazy"><figcaption>Liggende</figcaption></figure>
       </div>
-    </section>
-
-    <section class="tips-section">
-      <h3>Nyttig å vite</h3>
-      <ul class="tips-list">
-        <li><b>Min posisjon</b> velger nærmeste stasjon, blokkpost eller stoppested.</li>
-        <li>Du kan søke på <b>stasjonskoden</b> også, for eksempel <b>OSL</b> for Oslo S eller <b>TND</b> for Trondheim S.</li>
-        <li>Søk på et <b>tognummer</b>, for eksempel <b>601</b>, for å åpne toget direkte. Det gjelder datoen du har valgt.</li>
-        <li><b>Trykk på et tog</b> for å se hele ruten, hvor toget sist ble registrert, og lenker til rutegrafen.</li>
-        <li><b>Filter</b> skjuler togtyper eller spor du ikke trenger.</li>
-        <li>Velg en <b>dato fram i tid</b> for planlagte tog, eller <b>tilbake i tid</b> for arkivet (31 dager).</li>
-        <li><b>Oppdater</b> henter ferske sanntidsdata uten å laste siden på nytt.</li>
-      </ul>
-    </section>
-
-    <section class="tips-section">
-      <h3>Hva statusene betyr</h3>
-      <dl class="tips-status">
-        <div><dt class="ok">I rute</dt><dd>Toget går etter planen.</dd></div>
-        <div><dt class="warn">Forsinket +5 min</dt><dd>Forventet forsinkelse ved valgt sted.</dd></div>
-        <div><dt class="bad">Innstilt</dt><dd>Toget går ikke, helt eller på deler av strekningen.</dd></div>
-        <div><dt>Planlagt</dt><dd>Toget har ikke startet ennå, eller har ingen sanntid.</dd></div>
-        <div><dt>Rutegraf</dt><dd>Toget er hentet fra Bane NORs rutegraf og har ingen sanntidsdata.</dd></div>
-        <div><dt>Passerende</dt><dd>Toget kjører gjennom uten å stoppe.</dd></div>
-      </dl>
     </section>
   </dialog>
   <dialog id="support-dialog" class="detail tips-dialog support-dialog" aria-labelledby="support-title">
