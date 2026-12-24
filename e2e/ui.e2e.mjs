@@ -1743,7 +1743,8 @@ test('bunnteksten har ansvarsfraskrivelse, kilder, opphavsrett og kontakt, og ti
   const footer = page.locator('.site-footer');
   assert.equal(await footer.isVisible(), true);
   const text = (await footer.innerText()).replace(/\s+/g, ' ');
-  assert.match(text, /Ansvarsfraskrivelse: Togoversikt er en uavhengig tjeneste og er ikke tilknyttet Bane NOR, Entur eller togselskapene\./);
+  assert.match(text, /^Togoversikt er en uavhengig tjeneste og er ikke tilknyttet Bane NOR, Entur eller togselskapene\./);
+  assert.doesNotMatch(text, /Ansvarsfraskrivelse/);
   assert.match(text, /Norsk lisens for offentlige data \(NLOD\) tilgjengeliggjort av Entur/);
   assert.match(text, /© 2026 Togoversikt/);
   assert.match(await footer.locator('a', {hasText: 'Kontakt'}).getAttribute('href'), /^mailto:/);
@@ -1752,12 +1753,18 @@ test('bunnteksten har ansvarsfraskrivelse, kilder, opphavsrett og kontakt, og ti
   const tips = page.locator('#tips-dialog');
   await tips.waitFor();
   assert.deepEqual(await tips.locator('h3').allInnerTexts(),
-    ['Slik fungerer siden', 'Hva statusene betyr', 'Nyttig å vite', 'Legg Togoversikt på hjemskjermen', 'Snu telefonen for en ryddigere tavle']);
+    ['Slik fungerer siden', 'Hva statusene betyr', 'Mulige arbeidstog og OBS-boksen', 'Nyttig å vite', 'Legg Togoversikt på hjemskjermen', 'Snu telefonen for en ryddigere tavle']);
+  // Hurtigvalg: én knapp per del, og et trykk tar deg dit.
+  assert.equal(await tips.locator('.tips-quick-label').innerText(), 'HURTIGVALG');
+  assert.deepEqual(await tips.locator('.tips-quick button').allInnerTexts(),
+    ['Slik fungerer siden', 'Statusene', 'Arbeidstog og OBS', 'Nyttig å vite', 'Legg til som app', 'Snu telefonen']);
+  if (process.env.SHOTS) await tips.screenshot({path: `${process.env.SHOTS}/tips-mobil.png`});
+  await tips.locator('.tips-quick button', {hasText: 'Legg til som app'}).click();
+  await page.waitForFunction(() => Math.abs(document.getElementById('tips-app').getBoundingClientRect().top - document.getElementById('tips-dialog').getBoundingClientRect().top) < 60);
   const statuses = await tips.locator('.tips-status dt').allInnerTexts();
   for (const status of ['I rute', 'Forsinket +5 min', '−5 min', 'Mulig forsinkelse', 'Innstilt', 'Trolig passert', 'Passerer']) assert.ok(statuses.includes(status), status);
   // Statusene står på én linje.
   const tall = await tips.locator('.tips-status dt').evaluateAll(items => items.filter(item => item.getBoundingClientRect().height > 24).map(item => item.textContent));
   assert.deepEqual(tall, []);
-  if (process.env.SHOTS) { await tips.screenshot({path: `${process.env.SHOTS}/tips-mobil.png`}); }
   assert.deepEqual(errors, []);
 });

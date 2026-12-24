@@ -5735,3 +5735,50 @@ body {
 :root[data-theme="dark"] .site-footer strong {
   color: #e6eef5;
 }
+
+/* Hurtigvalg øverst på tipssiden. */
+.tips-quick {
+  margin: 10px 0 4px;
+}
+.tips-quick-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--mute, #53616d);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.tips-quick-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tips-quick-buttons button {
+  height: auto;
+  min-height: 0;
+  line-height: 1.25;
+  padding: 6px 11px;
+  border: 1px solid var(--line, #dfe5ea);
+  border-radius: 999px;
+  background: #eef2f6;
+  color: #17202a;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tips-quick-buttons button:hover {
+  background: #e2e9ef;
+}
+:root[data-theme="dark"] .tips-quick-buttons button {
+  background: #10273a;
+  border-color: #294157;
+  color: #e6eef5;
+}
+:root[data-theme="dark"] .tips-quick-buttons button:hover {
+  background: #163450;
+}
+.tips-section {
+  scroll-margin-top: 12px;
+}

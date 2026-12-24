@@ -187,7 +187,7 @@
     </section>
 
     <footer class="site-footer">
-      <p class="site-footer-disclaimer"><strong>Ansvarsfraskrivelse:</strong> Togoversikt er en uavhengig tjeneste og er ikke tilknyttet Bane NOR, Entur eller togselskapene. Opplysningene hentes og tolkes automatisk fra åpne data, og kan være forsinket, ufullstendige eller feil. Vi gir ingen garanti for at de stemmer, og tar ikke ansvar for følger av at de brukes. Sjekk med togselskapet før du reiser, og bruk aldri siden som sikkerhetskritisk informasjon.</p>
+      <p class="site-footer-disclaimer">Togoversikt er en uavhengig tjeneste og er ikke tilknyttet Bane NOR, Entur eller togselskapene. Opplysningene hentes og tolkes automatisk fra åpne data, og kan være forsinket, ufullstendige eller feil. Vi gir ingen garanti for at de stemmer, og tar ikke ansvar for følger av at de brukes. Sjekk med togselskapet før du reiser, og bruk aldri siden som sikkerhetskritisk informasjon.</p>
       <p class="site-footer-sources">Data fra Bane NOR (SIRI, Togkart og daglige rutegrafer) og Entur. Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Entur.</p>
       <p class="site-footer-meta"><span>© 2026 Togoversikt</span><a href="mailto:johnasthorn@gmail.com?subject=Togoversikt">Kontakt</a></p>
     </footer>
@@ -217,8 +217,19 @@
   </dialog>
   <dialog id="tips-dialog" class="detail tips-dialog" aria-labelledby="tips-title">
     <div class="tips-head"><div><h2 id="tips-title">Slik bruker du Togoversikt</h2></div><button id="tips-close" class="close-btn" type="button">Lukk</button></div>
+    <nav class="tips-quick" aria-label="Hurtigvalg">
+      <span class="tips-quick-label">Hurtigvalg</span>
+      <div class="tips-quick-buttons">
+        <button type="button" data-target="tips-how">Slik fungerer siden</button>
+        <button type="button" data-target="tips-statuses">Statusene</button>
+        <button type="button" data-target="tips-graph">Arbeidstog og OBS</button>
+        <button type="button" data-target="tips-useful">Nyttig å vite</button>
+        <button type="button" data-target="tips-app">Legg til som app</button>
+        <button type="button" data-target="tips-turn">Snu telefonen</button>
+      </div>
+    </nav>
 
-    <section class="tips-section">
+    <section class="tips-section" id="tips-how">
       <h3>Slik fungerer siden</h3>
       <p>Togoversikt henter togdata fra flere kilder hos Bane NOR og slår dem sammen til én tavle for stedet du velger: sanntid og rutetabell fra SIRI, togenes posisjon og tider fra Togkart, og tog fra de daglige rutegrafene. Siden oppdaterer seg selv mens du ser på den.</p>
       <ul class="tips-list">
@@ -228,7 +239,7 @@
       </ul>
     </section>
 
-    <section class="tips-section">
+    <section class="tips-section" id="tips-statuses">
       <h3>Hva statusene betyr</h3>
       <dl class="tips-status">
         <div><dt class="ok">I rute</dt><dd>Toget går etter planen.</dd></div>
@@ -245,7 +256,15 @@
       </dl>
     </section>
 
-    <section class="tips-section">
+    <section class="tips-section" id="tips-graph">
+      <h3>Mulige arbeidstog og OBS-boksen</h3>
+      <ul class="tips-list">
+        <li><b>Mulige arbeidstog</b> er tog i rutegrafen som bare har faste tider der de starter og slutter. Stasjonene imellom vises uten tid, fordi rutegrafen ikke sier når toget er der. På tavla står det <b>Tid ikke fastsatt</b>, og «til» med tiden der toget slutter.</li>
+        <li><b>OBS-boksen</b> øverst på tavla betyr at rutegrafen viser et tog som er ute på strekningen der stedet ligger, ofte et arbeidstog som står eller jobber mellom to stasjoner. Boksen viser tognummer, strekning og tidsrom, og kommer opp tre timer før. Sjekk rutegrafen for detaljer.</li>
+      </ul>
+    </section>
+
+    <section class="tips-section" id="tips-useful">
       <h3>Nyttig å vite</h3>
       <ul class="tips-list">
         <li><b>Min posisjon</b> velger nærmeste stasjon, blokkpost eller stoppested.</li>
@@ -258,7 +277,7 @@
       </ul>
     </section>
 
-    <section class="tips-section">
+    <section class="tips-section" id="tips-app">
       <h3>Legg Togoversikt på hjemskjermen</h3>
       <p>Da åpnes siden som en egen app, uten adressefelt, og er alltid ett trykk unna.</p>
       <div class="tips-platform">iPhone (Safari)</div>
@@ -279,7 +298,7 @@
       </ol>
     </section>
 
-    <section class="tips-section">
+    <section class="tips-section" id="tips-turn">
       <h3>Snu telefonen for en ryddigere tavle</h3>
       <p><span class="tips-inline"><svg viewBox="0 0 24 24" focusable="false"><rect x="7" y="2.5" width="10" height="17" rx="2"/><path d="M3 15a9 9 0 0 0 6 6M21 9a9 9 0 0 0-6-6"/><path d="M3 15v3h3M21 9V6h-3"/></svg></span> Legger du telefonen på siden, vises tavla som en tabell med egne kolonner for ankomst, avgang, tog, status og spor, og søket ligger på én linje. Tog som både kommer og går står på én rad, og for tog som bare ankommer eller bare går, er den andre kolonnen tom. Da får du plass til flere tog. Under <b>Visningsvalg</b> velger du om ankomst og avgang for samme tog skal stå på én rad, og om hele raden skal farges etter status.</p>
       <div class="tips-shots">

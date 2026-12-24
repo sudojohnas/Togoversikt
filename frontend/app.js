@@ -1760,6 +1760,10 @@ $('filter-open').addEventListener('click', () => { renderFilterOptions(); $('fil
 $('filter-close').addEventListener('click', () => $('filter-dialog').close());
 $('tips-open').addEventListener('click', () => $('tips-dialog').showModal());
 $('tips-close').addEventListener('click', () => $('tips-dialog').close());
+// Hurtigvalg: ned til delen du vil lese.
+document.querySelectorAll('.tips-quick button[data-target]').forEach(button => button.addEventListener('click', () => {
+  $(button.dataset.target)?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
+}));
 $('tips-dialog').addEventListener('click', e => { if (e.target === $('tips-dialog')) $('tips-dialog').close(); });
 $('support-open').addEventListener('click', () => $('support-dialog').showModal());
 $('support-close').addEventListener('click', () => $('support-dialog').close());
