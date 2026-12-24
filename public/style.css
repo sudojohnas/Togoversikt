@@ -5856,7 +5856,7 @@ body {
 /* Bare på telefon og nettbrett, der siden kan være lagt på hjemskjermen. */
 .graphs-back-tip {
   display: none;
-  margin: 10px 0 0;
+  margin: -4px 0 12px;
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--ink-3);

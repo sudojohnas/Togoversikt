@@ -1094,7 +1094,8 @@ test('Last ned: PDF-fil på PC, delingsmenyen med PDF-en på iPhone, og tips om 
   await mobile.clock.setFixedTime(NOW);
   await mobile.goto(url);
   await mobile.click('#graphs-open');
-  assert.match(await mobile.locator('.graphs-back-tip').innerText(), /Dra fingeren fra venstre kant av skjermen mot høyre/);
+  assert.equal(await mobile.locator('.graphs-back-tip').innerText(), 'Mangler tilbakeknappen i appen? Dra fra venstre kant mot høyre.');
+  assert.ok(await mobile.evaluate(() => document.querySelector('.graphs-source').nextElementSibling.classList.contains('graphs-back-tip')), 'tipset står rett under den grønne boksen');
   await mobile.locator('.graphs-download-link').first().click();
   await mobile.waitForFunction(() => window.__shared.length === 1);
   assert.deepEqual(await mobile.evaluate(() => window.__shared[0]), {name: `rutegraf-1-${DATE}.pdf`, type: 'application/pdf', text: pdf});
