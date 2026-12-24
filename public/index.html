@@ -26,6 +26,9 @@
       <a class="brand-link" href="/" aria-label="Gå til startsiden"><h1><svg class="brand-logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><mask id="brand-logo-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><rect x="22.4" y="19.4" width="12" height="6.5" rx="1.6" fill="#000"/><circle cx="24" cy="31" r="1.7" fill="#000"/><circle cx="32.8" cy="31" r="1.7" fill="#000"/></mask></defs><g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="28.4" cy="28.4" r="19" stroke-width="5.5"/><path d="M42.9 42.9 53.4 53.4" stroke-width="8"/><path d="M24.4 14.9h8a5 5 0 0 1 5 5v11.5a4 4 0 0 1-4 4h-10a4 4 0 0 1-4-4V19.9a5 5 0 0 1 5-5Z" fill="currentColor" stroke="none" mask="url(#brand-logo-cut)"/><path d="m22.9 35.4-3 5.5M33.9 35.4l3 5.5" stroke-width="3"/></g></svg>Togoversikt</h1></a>
       <div class="header-actions">
         <button id="theme-toggle" class="theme-btn" type="button" aria-label="Bytt til mørk modus" aria-pressed="false"><span class="theme-icon" aria-hidden="true"><svg class="moon-icon" viewBox="0 0 24 24" focusable="false"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"/></svg><svg class="sun-icon" viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span><span id="theme-label">Mørk modus</span></button>
+        <div id="header-toolbox" class="site-menu header-toolbox" hidden>
+          <button id="toolbox-top" class="menu-btn" type="button" aria-label="Verktøykassa" aria-haspopup="menu" aria-expanded="false" aria-controls="site-menu-panel"><span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3 9.5h18V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/><path d="M8.5 9.5V6.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v3"/><path d="M3 14h7M14 14h7"/><path d="M10 12.5h4v3h-4Z"/></svg></span><span>Verktøykassa</span></button>
+        </div>
       </div>
     </header>
 
@@ -371,6 +374,7 @@
     </section>
   </dialog>
   <div id="graph-picker-backdrop" class="graph-picker-backdrop" hidden></div>
+  <div id="site-menu-backdrop" class="graph-picker-backdrop site-menu-backdrop" hidden></div>
   <script src="/app.js"></script>
   <!-- Cloudflare Web Analytics: counts visits and load times, without cookies and without storing anything about the visitor. -->
   <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "d7b30bd8328040cd8477eb350d4ee361"}'></script>

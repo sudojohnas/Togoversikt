@@ -883,6 +883,43 @@ test('Verktøykassa folder ut lenkene på startsiden og lukkes igjen', async t =
   assert.deepEqual(errors, []);
 });
 
+test('Verktøykassa står i toppen når en tavle er åpen, med uskarp bakgrunn', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 600}});
+  assert.ok(await page.locator('#toolbox-top').isVisible());
+  assert.equal(await page.locator('#toolbox-top').innerText(), 'Verktøykassa');
+  await page.evaluate(() => scrollTo(0, 120));
+  const before = await page.evaluate(() => scrollY);
+  await page.evaluate(() => document.getElementById('toolbox-top').click());
+  assert.ok(await page.locator('#site-menu-panel').isVisible());
+  assert.ok(await page.locator('#site-menu-backdrop').isVisible());
+  assert.equal(await page.locator('#toolbox-top').getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.evaluate(() => document.body.classList.contains('scroll-locked')), true, 'siden bak står stille');
+  assert.equal(await page.locator('#site-menu-panel [role=menuitem]').count(), 10);
+  // Trykk nederst på siden, utenfor lista.
+  await page.mouse.click(195, 590);
+  assert.ok(await page.locator('#site-menu-panel').isHidden());
+  assert.ok(await page.locator('#site-menu-backdrop').isHidden());
+  assert.equal(await page.evaluate(() => scrollY), before);
+  // Finn rutegrafer åpnes rett fra tavla.
+  await page.evaluate(() => document.getElementById('toolbox-top').click());
+  await page.click('#graphs-open');
+  await page.waitForSelector('#graphs-dialog[open]');
+  assert.ok(await page.locator('#site-menu-panel').isHidden());
+  await page.click('#graphs-close');
+  // Smal telefon: bare symbolet, med navnet for skjermlesere.
+  await page.setViewportSize({width: 320, height: 600});
+  const box = await page.locator('#toolbox-top').boundingBox();
+  assert.ok(box.x + box.width <= 320, 'knappen får plass i toppen');
+  assert.equal(await page.locator('#toolbox-top').getAttribute('aria-label'), 'Verktøykassa');
+  // Tilbake til startsiden: knappen i toppen forsvinner, og lista ligger under knappen der.
+  await page.click('.brand-link');
+  await page.waitForSelector('#welcome:not([hidden])');
+  assert.ok(await page.locator('#header-toolbox').isHidden());
+  await page.click('#menu-toggle');
+  assert.ok(await page.evaluate(() => Boolean(document.getElementById('site-menu-panel').closest('.toolbox'))));
+  assert.deepEqual(errors, []);
+});
+
 test('på mobil i stående visning lukkes togvisningen fra pillen nederst i midten', async t => {
   const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 600}});
   await page.locator('#rows .train-row', {hasText: '823'}).click();
@@ -989,8 +1026,8 @@ test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra
   assert.equal(toolbox.width, tips.width);
   assert.equal(await page.locator('#menu-toggle strong').innerText(), 'Verktøykassa');
   assert.equal(await page.locator('#menu-toggle small').innerText(), 'Rutegrafer, togkart, regelverk og jobbverktøy');
-  // Ingen Meny-knapp i toppen lenger, og ingen lenke til Bane NORs rutegrafside.
-  assert.equal(await page.locator('.topbar .menu-btn, .topbar #menu-toggle').count(), 0);
+  // På startsiden står verktøykassa bare her, ikke i toppen. Ingen lenke til Bane NORs rutegrafside.
+  assert.ok(await page.locator('#toolbox-top').isHidden());
   assert.equal(await page.locator('a[href*="daglige-rutegrafer"]').count(), 0);
   // Ingen farget strek øverst i de fire kortene.
   const stripes = await page.$$eval('.welcome-feature', cards => cards.map(card => getComputedStyle(card, '::before').content));

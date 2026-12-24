@@ -1528,7 +1528,7 @@ syncPickerButtons();
 // any dialog is open and put it back where it was when the last one closes.
 let lockedScrollY = null;
 function syncPageScrollLock() {
-  const open = Boolean(document.querySelector('dialog[open]'));
+  const open = Boolean(document.querySelector('dialog[open]')) || (!$('site-menu-panel').hidden && Boolean($('site-menu-panel').closest('.header-toolbox')));
   if (open && lockedScrollY === null) {
     lockedScrollY = window.scrollY;
     document.body.style.top = `-${lockedScrollY}px`;
@@ -1627,12 +1627,39 @@ const siteMenuPanel = $('site-menu-panel');
 const trainMapFrame = $('train-map-frame');
 
 // «Verktøykassa» på startsiden folder seg ut nedover på siden, så hele
-// lista får plass også på en liten telefon.
-function setMenuOpen(open) {
+// lista får plass også på en liten telefon. Når en tavle er åpen, står
+// knappen i toppen i stedet, og den samme lista svever under den med
+// uskarp bakgrunn, slik menyen gjorde før.
+const toolboxTop = $('toolbox-top');
+const headerToolbox = $('header-toolbox');
+const startToolbox = menuToggle.closest('.toolbox');
+let menuFromHeader = false;
+
+function setMenuOpen(open, fromHeader = menuFromHeader) {
+  if (open) {
+    menuFromHeader = fromHeader;
+    const home = fromHeader ? headerToolbox : startToolbox;
+    if (siteMenuPanel.parentElement !== home) home.append(siteMenuPanel);
+  }
   siteMenuPanel.hidden = !open;
-  menuToggle.setAttribute('aria-expanded', String(open));
-  menuToggle.closest('.toolbox')?.classList.toggle('open', open);
+  // Tapping the backdrop closes the menu, also on iPhone, where taps on
+  // plain page content never reach a document listener.
+  $('site-menu-backdrop').hidden = !(open && menuFromHeader);
+  syncPageScrollLock();
+  menuToggle.setAttribute('aria-expanded', String(open && !menuFromHeader));
+  toolboxTop.setAttribute('aria-expanded', String(open && menuFromHeader));
+  startToolbox.classList.toggle('open', open && !menuFromHeader);
+  if (open && menuFromHeader) $('graphs-open').focus({preventScroll: true});
 }
+
+// Knappen i toppen vises bare når startsiden ikke gjør det.
+function syncHeaderToolbox() {
+  const onStart = !$('welcome').hidden;
+  if (!siteMenuPanel.hidden && menuFromHeader === onStart) setMenuOpen(false);
+  headerToolbox.hidden = onStart;
+}
+new MutationObserver(syncHeaderToolbox).observe($('welcome'), {attributes: true, attributeFilter: ['hidden']});
+syncHeaderToolbox();
 
 function showTrainMap() {
   setMenuOpen(false);
@@ -1647,10 +1674,12 @@ function hideTrainMap() {
   $('train-map-view').hidden = true;
   $('overview-view').hidden = false;
   history.replaceState(null, '', `${location.pathname}${location.search}`);
-  if (!$('welcome').hidden) menuToggle.focus({preventScroll: true});
+  ($('welcome').hidden ? toolboxTop : menuToggle).focus({preventScroll: true});
 }
 
-menuToggle.addEventListener('click', () => setMenuOpen(siteMenuPanel.hidden));
+menuToggle.addEventListener('click', () => setMenuOpen(siteMenuPanel.hidden || menuFromHeader, false));
+toolboxTop.addEventListener('click', () => setMenuOpen(siteMenuPanel.hidden || !menuFromHeader, true));
+$('site-menu-backdrop').addEventListener('click', () => setMenuOpen(false));
 $('open-train-map').addEventListener('click', showTrainMap);
 $('close-train-map').addEventListener('click', hideTrainMap);
 trainMapFrame.addEventListener('load', () => $('train-map-loading').classList.add('loaded'));
@@ -1690,8 +1719,9 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !siteMenuPanel.hidden) {
+    const button = menuFromHeader ? toolboxTop : menuToggle;
     setMenuOpen(false);
-    menuToggle.focus({preventScroll: true});
+    button.focus({preventScroll: true});
   }
 });
 if (location.hash === '#togkart') showTrainMap();

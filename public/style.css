@@ -6137,3 +6137,19 @@ body {
     animation: none;
   }
 }
+
+/* «Verktøykassa» i toppen når en tavle er åpen. På smale telefoner er det
+   bare plass til symbolet ved siden av logoen. */
+.header-toolbox .site-menu-panel {
+  max-height: calc(100dvh - 92px);
+}
+@media (max-width: 379px) {
+  #toolbox-top {
+    width: 40px;
+    min-width: 40px;
+    padding: 0;
+  }
+  #toolbox-top > span:last-child {
+    display: none;
+  }
+}
