@@ -1759,8 +1759,21 @@ test('bunnteksten har ansvarsfraskrivelse, kilder, opphavsrett og kontakt, og ti
   assert.deepEqual(await tips.locator('.tips-quick button').allInnerTexts(),
     ['Slik fungerer siden', 'Statusene', 'Arbeidstog og OBS', 'Nyttig å vite', 'Legg til som app', 'Snu telefonen']);
   if (process.env.SHOTS) await tips.screenshot({path: `${process.env.SHOTS}/tips-mobil.png`});
+  const active = () => tips.locator('.tips-quick button.active').allInnerTexts();
+  // Åpnet: «Slik fungerer siden» er valgt.
+  assert.deepEqual(await active(), ['Slik fungerer siden']);
+  assert.equal(await tips.locator('.tips-quick button[aria-current="true"]').count(), 1);
   await tips.locator('.tips-quick button', {hasText: 'Legg til som app'}).click();
   await page.waitForFunction(() => Math.abs(document.getElementById('tips-app').getBoundingClientRect().top - document.getElementById('tips-dialog').getBoundingClientRect().top) < 60);
+  assert.deepEqual(await active(), ['Legg til som app']);
+  // Ruller du selv, følger valget med.
+  await page.waitForTimeout(1300);
+  await page.evaluate(() => { const d = document.getElementById('tips-dialog'); d.scrollTop = document.getElementById('tips-statuses').offsetTop - 20; });
+  await page.waitForFunction(() => document.querySelector('.tips-quick button.active')?.textContent === 'Statusene');
+  // Lukket og åpnet igjen: tilbake til toppen og «Slik fungerer siden».
+  await page.click('#tips-close');
+  await page.click('#tips-open');
+  assert.deepEqual(await active(), ['Slik fungerer siden']);
   const statuses = await tips.locator('.tips-status dt').allInnerTexts();
   for (const status of ['I rute', 'Forsinket +5 min', '−5 min', 'Mulig forsinkelse', 'Innstilt', 'Trolig passert', 'Passerer']) assert.ok(statuses.includes(status), status);
   // Statusene står på én linje.

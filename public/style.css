@@ -5771,6 +5771,12 @@ body {
 .tips-quick-buttons button:hover {
   background: #e2e9ef;
 }
+.tips-quick-buttons button.active,
+.tips-quick-buttons button.active:hover {
+  background: #17202a;
+  border-color: #17202a;
+  color: #fff;
+}
 :root[data-theme="dark"] .tips-quick-buttons button {
   background: #10273a;
   border-color: #294157;
@@ -5781,4 +5787,11 @@ body {
 }
 .tips-section {
   scroll-margin-top: 12px;
+}
+
+:root[data-theme="dark"] .tips-quick-buttons button.active,
+:root[data-theme="dark"] .tips-quick-buttons button.active:hover {
+  background: #5aa9ff;
+  border-color: #5aa9ff;
+  color: #0b1d2d;
 }

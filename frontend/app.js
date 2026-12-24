@@ -1758,12 +1758,46 @@ window.addEventListener('scroll', () => { lastScrollAt = Date.now(); if (pending
 
 $('filter-open').addEventListener('click', () => { renderFilterOptions(); $('filter-dialog').showModal(); });
 $('filter-close').addEventListener('click', () => $('filter-dialog').close());
-$('tips-open').addEventListener('click', () => $('tips-dialog').showModal());
+$('tips-open').addEventListener('click', () => {
+  $('tips-dialog').showModal();
+  $('tips-dialog').scrollTop = 0;
+  markTipsSection(tipsQuickButtons[0]?.dataset.target);
+});
 $('tips-close').addEventListener('click', () => $('tips-dialog').close());
-// Hurtigvalg: ned til delen du vil lese.
-document.querySelectorAll('.tips-quick button[data-target]').forEach(button => button.addEventListener('click', () => {
+// Hurtigvalg: ned til delen du vil lese. Knappen for delen du er i, er
+// valgt: «Slik fungerer siden» når siden åpnes, så det er tydelig at det er
+// knapper, og den følger med når du ruller.
+const tipsQuickButtons = [...document.querySelectorAll('.tips-quick button[data-target]')];
+let tipsScrollLock = 0;
+function markTipsSection(id) {
+  for (const button of tipsQuickButtons) {
+    const on = button.dataset.target === id;
+    button.classList.toggle('active', on);
+    if (on) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
+  }
+}
+function tipsSectionInView() {
+  const dialog = $('tips-dialog');
+  const top = dialog.getBoundingClientRect().top + 80;
+  // Rullet helt ned: den siste delen, selv om den ikke når toppen.
+  if (dialog.scrollTop > 0 && dialog.scrollTop + dialog.clientHeight >= dialog.scrollHeight - 2) return tipsQuickButtons.at(-1)?.dataset.target;
+  let current = tipsQuickButtons[0]?.dataset.target;
+  for (const button of tipsQuickButtons) {
+    const section = $(button.dataset.target);
+    if (section && section.getBoundingClientRect().top <= top) current = button.dataset.target;
+  }
+  return current;
+}
+tipsQuickButtons.forEach(button => button.addEventListener('click', () => {
+  markTipsSection(button.dataset.target);
+  // Ikke la rullingen dit flytte valget innom delene imellom.
+  tipsScrollLock = Date.now() + 1200;
   $(button.dataset.target)?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
 }));
+$('tips-dialog').addEventListener('scroll', () => {
+  if (Date.now() < tipsScrollLock) { tipsScrollLock = Date.now() + 150; return; }
+  markTipsSection(tipsSectionInView());
+}, {passive: true, capture: true});
 $('tips-dialog').addEventListener('click', e => { if (e.target === $('tips-dialog')) $('tips-dialog').close(); });
 $('support-open').addEventListener('click', () => $('support-dialog').showModal());
 $('support-close').addEventListener('click', () => $('support-dialog').close());
