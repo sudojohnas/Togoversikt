@@ -6022,3 +6022,77 @@ body {
   background: #5aa9ff;
   color: #08131e;
 }
+
+.graphs-date-field {
+  margin: 0 0 12px;
+}
+.graphs-date {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  gap: 6px;
+}
+.graphs-date-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+}
+.graphs-date-step svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.graphs-date-step:disabled {
+  opacity: 0.35;
+}
+.graphs-date-pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 42px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ink);
+}
+.graphs-date-pick span {
+  overflow: hidden;
+  padding: 0 8px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Datofeltet ligger usynlig over teksten: et trykk åpner telefonens kalender. */
+.graphs-date-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.graphs-date-pick:has(input:focus-visible) {
+  outline: 2px solid #1267a4;
+  outline-offset: 2px;
+}
+:root[data-theme="dark"] .graphs-date-step,
+:root[data-theme="dark"] .graphs-date-pick {
+  border-color: #35536d;
+  background: #10273a;
+  color: #e8eff6;
+}

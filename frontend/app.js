@@ -1778,20 +1778,51 @@ function fitGraphNames() {
 let graphsSuggestions = [];
 let graphsActive = -1;
 let graphsRequest = 0;
-function graphsDate() {
+// Bane NOR har rutegrafene en stund bakover og noen dager framover: samme
+// grenser som /api/daily-graph-pdf.
+const GRAPHS_DAYS_BACK = 31, GRAPHS_DAYS_AHEAD = 14;
+let graphsChosenDate = '';
+function graphsDateLimits() {
   const today = localDate(new Date());
-  const chosen = $('date').value || today;
-  const days = (Date.parse(`${chosen}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000;
-  return days >= -31 && days <= 14 ? chosen : today;
+  return {today, min: nextDateString(today, -GRAPHS_DAYS_BACK), max: nextDateString(today, GRAPHS_DAYS_AHEAD)};
 }
+function graphsDate() {
+  const {today, min, max} = graphsDateLimits();
+  const chosen = graphsChosenDate || $('date').value || today;
+  return chosen >= min && chosen <= max ? chosen : today;
+}
+const graphsDateLabelFmt = new Intl.DateTimeFormat('nb-NO',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long',year:'numeric'});
+function syncGraphsDate() {
+  const {today, min, max} = graphsDateLimits();
+  const date = graphsDate();
+  const [y, m, d] = date.split('-').map(Number);
+  const label = graphsDateLabelFmt.format(new Date(Date.UTC(y, m - 1, d)));
+  const relative = {[today]: 'I dag', [nextDateString(today, 1)]: 'I morgen', [nextDateString(today, -1)]: 'I går'}[date];
+  // Året står bare med når det ikke er i år.
+  const short = date.slice(0, 4) === today.slice(0, 4) ? label.replace(/ \d{4}$/, '') : label;
+  $('graphs-date-label').textContent = relative ? `${relative}, ${short}` : short.charAt(0).toUpperCase() + short.slice(1);
+  $('graphs-date').value = date;
+  $('graphs-date').min = min;
+  $('graphs-date').max = max;
+  $('graphs-date-prev').disabled = date <= min;
+  $('graphs-date-next').disabled = date >= max;
+}
+function setGraphsDate(date) {
+  const {min, max} = graphsDateLimits();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || date < min || date > max) { syncGraphsDate(); return; }
+  graphsChosenDate = date;
+  syncGraphsDate();
+  drawGraphsList(graphsLines);
+}
+let graphsLines = null;
 function drawGraphsList(lines) {
+  graphsLines = lines;
   const date = graphsDate();
   const all = Object.keys(DAILY_GRAPH_NAMES).map(Number).sort((a, b) => a - b);
   const shown = lines ? all.filter(line => lines.includes(line)) : all;
-  const day = dayLabel(date);
-  $('graphs-summary').textContent = !graphsStation ? `Alle ${all.length} rutegrafer for ${day}`
-    : shown.length ? `${shown.length} ${shown.length === 1 ? 'rutegraf' : 'rutegrafer'} for strekningene ${graphsStation.name} ligger på, ${day}`
-    : `Fant ingen rutegrafer for ${graphsStation.name}`;
+  $('graphs-summary').textContent = !lines ? `Alle ${all.length} rutegrafer`
+    : shown.length ? `${shown.length} ${shown.length === 1 ? 'rutegraf' : 'rutegrafer'} for strekningene ${graphsStation?.name || ''} ligger på`
+    : `Fant ingen rutegrafer for ${graphsStation?.name || 'stedet'}`;
   $('graphs-list').innerHTML = shown.map(line => {
     const p = new URLSearchParams({date, line: String(line)});
     const name = dailyGraphName(line);
@@ -1851,6 +1882,8 @@ function resetGraphsSearch() {
   drawGraphsList(null);
 }
 $('graphs-open').addEventListener('click', () => {
+  graphsChosenDate = '';
+  syncGraphsDate();
   resetGraphsSearch();
   $('graphs-dialog').showModal();
   $('graphs-dialog').scrollTop = 0;
@@ -1858,6 +1891,11 @@ $('graphs-open').addEventListener('click', () => {
 });
 window.addEventListener('resize', () => { if ($('graphs-dialog').open) fitGraphNames(); });
 $('graphs-close').addEventListener('click', () => $('graphs-dialog').close());
+$('graphs-date-prev').addEventListener('click', () => setGraphsDate(nextDateString(graphsDate(), -1)));
+$('graphs-date-next').addEventListener('click', () => setGraphsDate(nextDateString(graphsDate(), 1)));
+$('graphs-date').addEventListener('change', () => setGraphsDate($('graphs-date').value));
+// På PC åpner et klikk hvor som helst på datoen kalenderen.
+$('graphs-date').addEventListener('click', () => { try { $('graphs-date').showPicker?.(); } catch {} });
 $('graphs-dialog').addEventListener('click', e => { if (e.target === $('graphs-dialog')) $('graphs-dialog').close(); });
 $('graphs-search-clear').addEventListener('click', () => { resetGraphsSearch(); $('graphs-search').focus(); });
 $('graphs-search').addEventListener('input', async () => {

@@ -318,7 +318,15 @@
     <div class="tips-head"><div><h2 id="graphs-title">Finn rutegrafer</h2></div><button id="graphs-close" class="close-btn" type="button">Lukk</button></div>
     <div class="graphs-source">
       <span class="graphs-source-dot" aria-hidden="true"></span>
-      <div><strong>Rett fra Bane NOR, alltid oppdatert</strong><p>Rutegrafene hentes direkte fra Bane NORs side i det du åpner eller laster dem ned. Du får derfor alltid den nyeste versjonen, også når Bane NOR har gjort endringer i løpet av dagen.</p></div>
+      <div><strong>Rett fra Bane NOR, alltid oppdatert</strong><p>Rutegrafene hentes direkte fra Bane NOR i det du åpner eller laster dem ned, så du alltid får den nyeste versjonen.</p></div>
+    </div>
+    <div class="graphs-date-field field">
+      <label for="graphs-date">Dato</label>
+      <div class="graphs-date">
+        <button id="graphs-date-prev" class="graphs-date-step" type="button" aria-label="Dagen før"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 6-6 6 6 6"/></svg></button>
+        <div class="graphs-date-pick"><span id="graphs-date-label" aria-hidden="true"></span><input id="graphs-date" type="date"></div>
+        <button id="graphs-date-next" class="graphs-date-step" type="button" aria-label="Dagen etter"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></button>
+      </div>
     </div>
     <div class="graphs-search field">
       <label for="graphs-search">Finn rutegrafene for en stasjon</label>

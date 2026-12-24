@@ -992,7 +992,8 @@ test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra
   await page.waitForSelector('#graphs-dialog[open]');
   assert.match(await page.locator('.graphs-source').innerText(), /direkte fra Bane NOR/);
   assert.equal(await page.locator('.graphs-item').count(), 25);
-  assert.match(await page.locator('#graphs-summary').innerText(), /Alle 25 rutegrafer for mandag 15\. juni/);
+  assert.equal(await page.locator('#graphs-summary').innerText(), 'Alle 25 rutegrafer');
+  assert.equal(await page.locator('#graphs-date-label').innerText(), 'I dag, mandag 15. juni');
   const first = page.locator('.graphs-item').first();
   assert.equal(await first.locator('.graphs-no').innerText(), '1');
   assert.equal(await first.locator('.graphs-name').innerText(), 'Lillestrøm – Charlottenberg');
@@ -1015,12 +1016,31 @@ test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra
   assert.equal(await page.locator('.graphs-name').nth(21).getAttribute('title'), 'Kongsberg skifteområde IV og Hønefoss skifteområde VII');
   await page.setViewportSize({width: 360, height: 740});
 
+  // Dato: dagen etter og dagen før, og et dato valgt i kalenderen.
+  await page.click('#graphs-date-next');
+  assert.equal(await page.locator('#graphs-date-label').innerText(), 'I morgen, tirsdag 16. juni');
+  assert.equal(await first.locator('.graphs-open-link').getAttribute('href'), '/api/daily-graph-pdf?date=2026-06-16&line=1');
+  assert.equal(await first.locator('.graphs-download-link').getAttribute('download'), 'rutegraf-1-2026-06-16.pdf');
+  await page.click('#graphs-date-prev');
+  await page.click('#graphs-date-prev');
+  assert.equal(await page.locator('#graphs-date-label').innerText(), 'I går, søndag 14. juni');
+  await page.fill('#graphs-date', '2026-06-01');
+  assert.equal(await page.locator('#graphs-date-label').innerText(), 'Mandag 1. juni');
+  assert.equal(await first.locator('.graphs-open-link').getAttribute('href'), '/api/daily-graph-pdf?date=2026-06-01&line=1');
+  // Bane NOR har rutegrafene en måned bakover og to uker framover.
+  assert.equal(await page.getAttribute('#graphs-date', 'min'), '2026-05-15');
+  assert.equal(await page.getAttribute('#graphs-date', 'max'), '2026-06-29');
+  await page.fill('#graphs-date', '2026-06-29');
+  assert.ok(await page.locator('#graphs-date-next').isDisabled(), 'ikke lenger fram enn to uker');
+  await page.fill('#graphs-date', '2026-07-30');
+  assert.equal(await page.inputValue('#graphs-date'), '2026-06-29', 'en dato utenfor grensene blir ikke valgt');
   await page.fill('#graphs-search', 'Lillest');
   await page.waitForSelector('#graphs-suggestions .suggestion');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelectorAll('.graphs-item').length === 3);
   assert.deepEqual(await page.locator('.graphs-no').allInnerTexts(), ['1', '7', '21']);
-  assert.match(await page.locator('#graphs-summary').innerText(), /3 rutegrafer for strekningene Lillestrøm ligger på/);
+  assert.equal(await page.locator('#graphs-summary').innerText(), '3 rutegrafer for strekningene Lillestrøm ligger på');
+  assert.match(await page.locator('.graphs-open-link').first().getAttribute('href'), /date=2026-06-29&line=1$/, 'datoen gjelder også etter søket');
   assert.deepEqual(asked, ['LLS']);
   await page.click('#graphs-search-clear');
   assert.equal(await page.locator('.graphs-item').count(), 25, '× viser alle igjen');
@@ -1031,9 +1051,10 @@ test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra
   assert.equal(await page.locator('.graphs-item').count(), 0);
   await page.click('#graphs-close');
   assert.equal(await page.locator('#graphs-dialog').getAttribute('open'), null);
-  // Åpnes på nytt med alle rutegrafene.
+  // Åpnes på nytt med alle rutegrafene og datoen på tavla.
   await page.click('#graphs-open');
   assert.equal(await page.locator('.graphs-item').count(), 25);
+  assert.equal(await page.locator('#graphs-date-label').innerText(), 'I dag, mandag 15. juni');
   assert.equal(await page.inputValue('#graphs-search'), '');
   assert.deepEqual(errors, []);
 });
