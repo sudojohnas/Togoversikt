@@ -862,6 +862,12 @@ test('Verktøykassa folder ut lenkene på startsiden og lukkes igjen', async t =
   await page.clock.setFixedTime(NOW);
   await page.goto(url);
   assert.ok(await page.locator('#site-menu-panel').isHidden());
+  // Stripen som holder iOS' uskarpe kant borte i hjemskjerm-appen: fast, full
+  // bredde, ugjennomsiktig, og null høy utenfor appen.
+  assert.deepEqual(await page.$eval('.status-bar-fill', el => {
+    const style = getComputedStyle(el);
+    return {position: style.position, width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height, opaque: !/rgba\(.*, 0(\.\d+)?\)$/.test(style.backgroundColor)};
+  }), {position: 'fixed', width: 390, height: 0, opaque: true});
   await page.click('#menu-toggle');
   assert.equal(await page.locator('#menu-toggle').getAttribute('aria-expanded'), 'true');
   const names = await page.locator('#site-menu-panel [role=menuitem] strong').allInnerTexts();

@@ -3607,14 +3607,31 @@ keep-together {
 }
 
 /* Saved to the home screen, iOS lets the page run under the status bar
-   (viewport-fit=cover) and lays a blur and fade over the top of the page that
-   reaches roughly 40px below the status bar. Push the logo, the buttons and
-   the menu clear of it, and keep clear of the notch and the home indicator.
-   iOS does not report display-mode: standalone for these apps, so this keys
-   on the top inset alone: it is zero wherever the page is not under a status
-   bar, and --app-top-extra is then zero too. */
+   (viewport-fit=cover). Keep the logo, the buttons and the menu below it, and
+   clear of the notch and the home indicator. iOS does not report
+   display-mode: standalone for these apps, so this keys on the top inset
+   alone: it is zero wherever the page is not under a status bar. */
+/* iOS 26 og nyere legger i tillegg en uskarp «glass»-kant over toppen av
+   hjemskjerm-apper. WebKit dropper den når en ugjennomsiktig, fast plassert
+   stripe i full bredde (over 10 px høy) ligger helt øverst: da farger den
+   statuslinjen med stripens farge i stedet. Stripen dekker statuslinjen og
+   12 px under den, og har sidens bakgrunnsfarge. Utenfor appen er innfellingen
+   null, og stripen og det ekstra mellomrommet er null de også. */
 :root {
-  --app-top-extra: min(36px, env(safe-area-inset-top));
+  --app-top-extra: min(12px, env(safe-area-inset-top) * 100);
+}
+.status-bar-fill {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 35;
+  height: calc(env(safe-area-inset-top) + var(--app-top-extra));
+  background-color: #eef2f6;
+  pointer-events: none;
+}
+:root[data-theme="dark"] .status-bar-fill {
+  background-color: #071421;
 }
 body {
   padding-top: calc(env(safe-area-inset-top) + var(--app-top-extra));
