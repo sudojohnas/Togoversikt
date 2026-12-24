@@ -987,7 +987,9 @@ test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', 
   await page.click('#support-open');
   await page.waitForSelector('#support-dialog[open]');
   const supportText = await page.locator('#support-dialog').innerText();
-  assert.match(supportText, /Helt frivillig/);
+  assert.match(supportText, /Gratis og uten reklame/);
+  assert.match(supportText, /helt frivillig/);
+  assert.equal((supportText.match(/frivillig/gi) || []).length, 1, '«frivillig» bare én gang');
   assert.match(supportText, /Apple Pay/);
   assert.match(supportText, /1, 5 eller 10 euro, eller skriv inn et valgfritt beløp/);
   assert.match(await page.locator('#feedback-link').innerText(), /Send meg en e.post/);
