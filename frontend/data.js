@@ -281,11 +281,29 @@ function passedStatus(journey, call) {
   const isDestination=journey?.route?.at(-1)===call && !startsHere && !endsElsewhere;
   return isDestination && Boolean(call?.actual_arrival_iso || call?.actual_iso || callIsRecorded(call)) ? 'Ankommet' : 'Passert';
 }
+// An earlier day in the archive says only what was registered. Where the
+// train came but no departure was registered, or where it never was
+// registered, nothing is known: it is not standing there still (713 at
+// Jåttåvågen 22.12: came 01:07, no departure registered).
+function archivedCallStatus(journey, call, eventType) {
+  if(!journey?.archived || !call) return '';
+  const arrivalBoard=eventType==='arrival' || (eventType==='auto' && !callHasDeparture(call));
+  if(!isRegistered(call)) return 'Ikke registrert';
+  if(!arrivalBoard && callHasDeparture(call) && !call.actual_departure_iso && !call.departure_cancelled) return 'Avgang ikke registrert';
+  return '';
+}
+// Earlier days from the archive: what was registered, and nothing worked out
+// from the clock now.
+export function markArchived(dataset) {
+  return dataset ? {...dataset,journeys:(dataset.journeys || []).map(journey=>({...journey,archived:true}))} : dataset;
+}
 export function journeyCallStatus(journey, call, eventType='auto') {
   if(journey?.cancelled) return 'Innstilt';
   const delayed=delayStatus(call,eventType);
   if(delayed==='Innstilt') return delayed;
   if(journeyHasPassedCall(journey,call)) return passedStatus(journey,call);
+  const archived=archivedCallStatus(journey,call,eventType);
+  if(archived) return archived;
   // Before the first recorded movement, the train is still only planned. Bane NOR
   // may already publish an expected delay (a forecast); that is not a real delay yet,
   // so it is exposed separately via forecastDelayMinutes() instead of as the status.
@@ -592,7 +610,7 @@ const realForecast=call=>hasOwnForecast(call) && (!noRegistrationStretch(call.co
 const noLiveData=call=>Boolean(call?.graph_point || blockpostSet.has(String(call?.code || '').toUpperCase()) || noRegistrationStretch(call?.code));
 export function withNearestDelay(journey,now=Date.now()) {
   const route=journey?.route;
-  if(!Array.isArray(route) || !route.length) return journey;
+  if(!Array.isArray(route) || !route.length || journey.archived) return journey;
   const lastIndex=route.findLastIndex(isRegistered);
   if(lastIndex<0 || lastIndex===route.length-1) return journey;
   const last=route[lastIndex];
@@ -679,7 +697,7 @@ const eventIso=(call,eventType)=>eventType==='departure' ?
 const plannedEventIso=(call,eventType)=>eventType==='departure' ?
   call.aimed_departure_iso || call.planned_iso : call.aimed_arrival_iso || call.aimed_departure_iso || call.planned_iso;
 export function uncertainPointStatus(journey,call,eventType='auto',now=Date.now()) {
-  if(!call || isRegistered(call) || !(call.estimated || noLiveData(call))) return null;
+  if(!call || journey?.archived || isRegistered(call) || !(call.estimated || noLiveData(call))) return null;
   if(String(call.status_raw || '').toLowerCase()==='cancelled' || journey?.cancelled) return null;
   const route=journey?.route || [], index=route.indexOf(call), lastIndex=route.findLastIndex(isRegistered);
   if(index<0 || lastIndex<0 || lastIndex>index) return null;
@@ -2035,7 +2053,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
   }
   let archive=null;
   try { archive=await (archivePromise || getArchivedTogkart(date,locationCode)); } catch {}
-  const archivedItems=archive?queryDataset(archive,locationCode,date,fromTime,toTime,false,eventType):[];
+  const archivedItems=archive?queryDataset(date<today?markArchived(archive):archive,locationCode,date,fromTime,toTime,false,eventType):[];
   return {...base,items:mergeLiveItems(graphResult.items,[],archivedItems).sort(compareItems),
     operational_notices:graphResult.operational_notices,source_time:archive?.source_time || graphResult.source_time,
     archive_complete:archive?.archive_complete || false,mode:archive?'archived':'planned',
@@ -2122,6 +2140,7 @@ export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode=''
 // leave 17:42, gone 19:54).
 const HALTED_AFTER_MINUTES=10;
 export function haltedAt(journey, now=Date.now()) {
+  if(journey?.archived) return null;
   const route=journey?.route || [];
   const index=route.findLastIndex(isRegistered), last=route[index];
   if(!last || index===route.length-1 || !last.actual_arrival_iso || last.actual_departure_iso || last.passing || last.departure_cancelled) return null;
@@ -2138,8 +2157,17 @@ export function haltedAt(journey, now=Date.now()) {
   return {name:last.name || last.code,arrived:isoClock(last.actual_arrival_iso),departure:isoClock(last.aimed_departure_iso),
     minutes:Math.floor(now/60000)-Math.floor(departure/60000)};
 }
-export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
-  if(!registeredJourney) return null;
+// An earlier day keeps only what was registered: a forecast Togkart still had
+// for a stop the train never was registered at is no time it came there.
+function archivedRegisteredOnly(journey) {
+  if(!journey?.archived) return journey;
+  return {...journey,route:journey.route.map(call=>({...call,
+    expected_arrival_iso:call.actual_arrival_iso || '',expected_departure_iso:call.actual_departure_iso || '',
+    expected_iso:call.actual_departure_iso || call.actual_arrival_iso || '',expected:isoClock(call.actual_departure_iso || call.actual_arrival_iso || '') || ''}))};
+}
+export function detailFromJourney(journeyIn, locationCode, sourceTime) {
+  if(!journeyIn) return null;
+  const registeredJourney=archivedRegisteredOnly(journeyIn);
   const halted=haltedAt(registeredJourney);
   // Bane NOR marks the forecast inaccurate where the train goes next.
   const lastIndex=registeredJourney.route?.findLastIndex(isRegistered) ?? -1;
@@ -2200,7 +2228,7 @@ export function detailFromItem(item, locationCode, locationName='') {
 // The archived journey of a train: what actually happened, call by call.
 // The board item may carry the id of another feed, so fall back to the
 // train number at this location, nearest in time.
-async function archivedDetail(date,journeyId,item,locationCode) {
+async function archivedDetail(date,journeyId,item,locationCode,earlierDay=false) {
   // The trains at this place, as the board has them; a train found some
   // other way (the train search) may not call here, so then by its number.
   const trainNo=String(item?.train_no || '').trim();
@@ -2220,7 +2248,7 @@ async function archivedDetail(date,journeyId,item,locationCode) {
       .filter(({distance})=>distance<=90)
       .sort((a,b)=>a.distance-b.distance)[0]?.x;
   }
-  return journey?detailFromJourney(journey,locationCode,archive.source_time):null;
+  return journey?detailFromJourney(earlierDay?{...journey,archived:true}:journey,locationCode,archive.source_time):null;
 }
 
 // The train-number lookup reads the same full ET file as the station board,
@@ -2507,7 +2535,7 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
   } else {
     // An earlier date: the archive has what actually happened.
     if(date<today) {
-      const archived=await archivedDetail(date,journeyId,item,locationCode);
+      const archived=await archivedDetail(date,journeyId,item,locationCode,true);
       if(archived) return withGraph(archived);
     }
     // After midnight on tomorrow's board: a train that set off today is

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { withSiriForecasts, haltedAt, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { withSiriForecasts, haltedAt, markArchived, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -225,6 +225,37 @@ test('406 Trondheim S–Oslo S: the depot Togkart names (Lodalen) is not where t
     assert.equal(tnd.set_arrival_late,false);
     assert.equal(tnd.actual_arrival,null);
     assert.equal(partial.destination,'Halden');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('an earlier day in the archive says only what was registered: 713 at Jåttåvågen came 01:07, no departure registered', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>String(url)==='/locations.json'
+    ? new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'))
+    : originalFetch(url);
+  const t=(day,clock)=>Date.parse(`2026-12-${day}T${clock}+01:00`)/1000;
+  try {
+    const archive=await parseTogkart({Fares:[{train_no:713,train_id:'713:2026-12-21',origin:'OSL',destination:'STV',company:'GAG',stops:[
+      {city:'GAU',sta:t(21,'21:06:00'),std:t(21,'21:06:00'),ata:t(22,'01:05:00'),atd:t(22,'01:05:30')},
+      {city:'JÅT',sta:t(21,'21:08:00'),std:t(21,'21:09:00'),eta:t(22,'01:07:00'),etd:t(22,'01:07:00'),ata:t(22,'01:07:10')},
+      {city:'MRO',sta:t(21,'21:11:00'),std:t(21,'21:11:00'),eta:t(22,'01:10:00'),etd:t(22,'01:10:00')},
+      {city:'STV',sta:t(21,'21:15:00'),eta:t(22,'01:13:00')},
+    ]}]});
+    const past=markArchived(archive), journey=past.journeys[0];
+    assert.equal(haltedAt(journey,Date.parse('2026-12-24T10:00:00+01:00')),null);
+    assert.equal(journeyCallStatus(journey,journey.route[1],'departure'),'Avgang ikke registrert');
+    assert.equal(journeyCallStatus(journey,journey.route[1],'arrival'),'Forsinket +239 min');
+    assert.equal(journeyCallStatus(journey,journey.route[2],'arrival'),'Ikke registrert');
+    const detail=detailFromJourney(journey,'JÅT','');
+    assert.equal(detail.status,'Avgang ikke registrert');
+    assert.equal(detail.halted,undefined);
+    // Only what was registered: no forecast for Mariero, nor a departure from Jåttåvågen.
+    assert.equal(detail.route[2].expected_arrival,null);
+    assert.equal(detail.route[1].expected_departure,null);
+    // Live, the same train has stopped there.
+    assert.equal(haltedAt(archive.journeys[0],Date.parse('2026-12-22T01:30:00+01:00'))?.name,'Jåttåvågen');
   } finally {
     globalThis.fetch=originalFetch;
   }

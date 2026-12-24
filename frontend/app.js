@@ -363,6 +363,9 @@ function mobileStatus(x) {
     const delay = match ? Number(match[1]) : (x.delay_minutes ?? delayMinutes(x));
     return status(delay ? `+${delay} min` : 'Forsinket', x.planned_time ? `Planlagt ${x.planned_time}` : '');
   }
+  // An earlier day: the train came, but no departure was registered, or it
+  // was never registered here. The card says which time the plan had.
+  if (s === 'Avgang ikke registrert' || s === 'Ikke registrert') return status('Ikke registrert', x.planned_time ? `Planlagt ${x.planned_time}` : '', true);
   // Not registered here: gone by the time worked out for this point.
   if (s === 'Trolig passert') return status('Trolig passert', x.time ? `Ikke registrert her · beregnet ${x.time}` : 'Ikke registrert her', true);
   // Before its time: as many minutes as the clocks shown differ, with a
@@ -659,7 +662,7 @@ function trainItemKey(x) {
 // Kort varsel når sanntid ikke svarer eller rutegrafer mangler.
 function renderDataWarning(d) {
   const parts = [];
-  if (d.beyond_archive) parts.push('Arkivet går 31 dager tilbake. Velg en nyere dato for å se faktiske tider.');
+  if (d.beyond_archive) parts.push('Arkivet går ikke så langt tilbake. Velg en nyere dato for å se faktiske tider.');
   else if (d.archive_missing) parts.push('Ingen faktiske tider er lagret for denne datoen. Togene vises slik de var planlagt i rutegrafen.');
   else if (d.archive_partial) parts.push('Arkivet er ufullstendig for denne datoen. Tog uten faktiske tider vises slik de var planlagt i rutegrafen.');
   if (d.realtime_unavailable) parts.push('Sanntid utilgjengelig');
@@ -1514,7 +1517,7 @@ function renderCalendar() {
     const active=val===$('date').value?' active':'';
     // Older than the archive: nothing to show for those days.
     const beyond=val<oldestArchiveDate(localDate(new Date()));
-    cells+=`<button type="button" class="calendar-day${active}${beyond?' beyond-archive':''}" data-date="${val}"${beyond?' disabled title="Arkivet går 31 dager tilbake"':''}>${d}</button>`;
+    cells+=`<button type="button" class="calendar-day${active}${beyond?' beyond-archive':''}" data-date="${val}"${beyond?' disabled title="Arkivet går ikke så langt tilbake"':''}>${d}</button>`;
   }
   $('picker-title').textContent='Velg dato';
   const prevDisabled=`${y}-${pad(m+1)}-01`<=oldestArchiveDate(localDate(new Date()));
