@@ -165,6 +165,41 @@ test('a train that has arrived but not left is not «Passert» (3701 at Oslo S, 
   }
 });
 
+test('2382 at Røros, where it starts: no arrival from the set coming in, and «Passert» (Avgått), not «Ankommet»', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>String(url)==='/locations.json'
+    ? new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'))
+    : originalFetch(url);
+  const t=clock=>Date.parse(`2026-12-24T${clock}+01:00`)/1000;
+  try {
+    // Togkart: the set came in at 07:36, the train left 08:22.
+    const live=await parseTogkart({Fares:[{train_no:2382,train_id:'2382:2026-12-24',origin:'ROS',destination:'HMR',line_no:'R60',company:'SJN',stopindex:1,stops:[
+      {city:'ROS',std:t('08:22:00'),ata:t('07:36:22'),atd:t('08:22:25'),etd:t('08:22:25')},
+      {city:'OS',sta:t('08:31:00'),std:t('08:32:00')},
+      {city:'HMR',sta:t('11:50:00')},
+    ]}]});
+    const roros=live.journeys[0].route[0];
+    assert.equal(roros.actual_arrival_iso,'');
+    assert.equal(roros.actual,'08:22');
+    assert.deepEqual(queryDataset(live,'ROS','2026-12-24','07:00','09:00',true,'arrival'),[]);
+    // Before it leaves, the set coming in still keeps it from counting as started.
+    const waiting=await parseTogkart({Fares:[{train_no:2382,train_id:'2382:2026-12-24',origin:'ROS',destination:'HMR',stopindex:0,stops:[
+      {city:'ROS',std:t('08:22:00'),ata:t('07:36:22')},{city:'HMR',sta:t('11:50:00')}]}]});
+    assert.equal(journeyCallStatus(waiting.journeys[0],waiting.journeys[0].route[0],'departure'),'Planlagt');
+    // Røros' own ET has only the Røros call; the train goes on to Hamar.
+    const call={...baseCall,code:'ROS',aimed_departure_iso:'2026-12-24T08:22:00+01:00',planned_iso:'2026-12-24T08:22:00+01:00',
+      actual_departure_iso:'2026-12-24T08:22:00+01:00',actual_iso:'2026-12-24T08:22:00+01:00',state:'recorded'};
+    assert.equal(journeyCallStatus({route:[call],destination_ref:'HMR'},call,'departure'),'Passert');
+    assert.equal(journeyCallStatus({route:[call]},call,'departure'),'Passert');
+    // At the destination it is still «Ankommet».
+    const end={...baseCall,code:'HMR',aimed_departure_iso:'',aimed_arrival_iso:'2026-12-24T11:50:00+01:00',planned_iso:'2026-12-24T11:50:00+01:00',
+      actual_arrival_iso:'2026-12-24T11:50:00+01:00',actual_iso:'2026-12-24T11:50:00+01:00',state:'recorded'};
+    assert.equal(journeyCallStatus({route:[end],destination_ref:'HMR'},end,'arrival'),'Ankommet');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test('treats a Togkart movement after terminal arrival as arrival, not departure', async () => {
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>String(url)==='/locations.json'

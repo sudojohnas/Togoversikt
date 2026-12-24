@@ -270,8 +270,15 @@ function journeyHasPassedCall(journey, call) {
   return journey.route.slice(index+1).some(later=>
     Boolean(later.actual_departure_iso || later.actual_arrival_iso || later.actual_iso));
 }
+// «Ankommet» only where the train ends. The location's own ET holds only the
+// calls there, so the last call in the route need not be the destination:
+// 2382 Røros–Hamar, read from Røros' ET, has Røros as its only call. A call
+// with a departure and no arrival is where it starts, and a known destination
+// elsewhere says it goes on.
 function passedStatus(journey, call) {
-  const isDestination=journey?.route?.at(-1)===call;
+  const startsHere=Boolean(call?.aimed_departure_iso && !call?.aimed_arrival_iso);
+  const endsElsewhere=Boolean(journey?.destination_ref && call?.code && call.code!==journey.destination_ref);
+  const isDestination=journey?.route?.at(-1)===call && !startsHere && !endsElsewhere;
   return isDestination && Boolean(call?.actual_arrival_iso || call?.actual_iso || callIsRecorded(call)) ? 'Ankommet' : 'Passert';
 }
 export function journeyCallStatus(journey, call, eventType='auto') {
@@ -326,6 +333,7 @@ function parseEt(xml) {
     journeys.push({journey_id:id || `${trainNo}:${route[0]?.planned_iso || ''}`,train_no:trainNo,line:elem?.LineRef || '',
       operator_code:operator,operator:OPERATOR_NAMES[operator] || operator || '',category:category(feature,product,operator),
       origin:placeName(elem?.OriginName) || route[0].name,destination:placeName(elem?.DestinationName) || route.at(-1).name,direction_ref:elem?.DirectionRef || '',
+      ...(elem?.DestinationRef?{destination_ref:String(elem.DestinationRef)}:{}),
       product,feature,route,cancelled:String(elem?.Cancellation || '').toLowerCase()==='true' || route.every(call=>call.status_raw==='cancelled'),
       source:'Bane NOR SIRI ET'});
   }
@@ -383,12 +391,18 @@ export async function parseTogkart(data) {
       const aimedArr=epochOsloIso(stop.sta), aimedDep=epochOsloIso(stop.std);
       const expectedArr=epochOsloIso(stop.eta);
       const actualArr=epochOsloIso(stop.ata);
+      // At the first station Togkart registers the set coming in long before
+      // it leaves (2382 at Røros 07:36 for 08:22). That is no arrival of this
+      // train: without a scheduled arrival it makes no arrival on the board
+      // and no time of its own, only that the train stands there.
+      const setArrival=index===0 && !aimedArr && Boolean(aimedDep);
+      const shownArr=setArrival?'':actualArr;
       // Togkart can report an operational movement after arrival at the
       // terminal. Without a scheduled departure it is not a passenger event.
       const terminalWithoutDeparture=index===stops.length-1 && !aimedDep;
       const expectedDep=terminalWithoutDeparture?'':epochOsloIso(stop.etd);
       const actualDep=terminalWithoutDeparture?'':epochOsloIso(stop.atd);
-      const planned=aimedDep || aimedArr, expected=expectedDep || expectedArr, actual=actualDep || actualArr;
+      const planned=aimedDep || aimedArr, expected=expectedDep || expectedArr, actual=actualDep || shownArr;
       // Togkart marks a stop Y when the train does not call there at all, A
       // when only its arrival is cancelled and D when only its departure is:
       // 2389 was cancelled Rena–Koppang, D at Rena and A at Koppang, and came
@@ -400,7 +414,7 @@ export async function parseTogkart(data) {
         planned_iso:planned, expected_iso:expected, actual_iso:actual,
         aimed_arrival_iso:aimedArr, aimed_departure_iso:aimedDep,
         expected_arrival_iso:expectedArr, expected_departure_iso:expectedDep,
-        actual_arrival_iso:actualArr, actual_departure_iso:actualDep,
+        actual_arrival_iso:shownArr, actual_departure_iso:actualDep,
         planned:isoClock(planned), expected:isoClock(expected), actual:isoClock(actual),
         platform:String(stop.track ?? stop.planned_track ?? ''), passing:String(stop.activity || '').toUpperCase()==='P' && !plannedDwell(aimedArr,aimedDep),
         status_raw:cancelled?'cancelled':'',
