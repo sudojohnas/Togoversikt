@@ -5795,3 +5795,32 @@ body {
   border-color: #5aa9ff;
   color: #0b1d2d;
 }
+
+/* Eksempelbilder på tipssiden. */
+.tips-sub {
+  margin: 12px 0 4px;
+  font-size: 15px;
+}
+.tips-example {
+  margin: 8px 0 4px;
+}
+.tips-example img {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.tips-example figcaption {
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--mute, #66727f);
+}
+:root[data-theme="dark"] .tips-example figcaption {
+  color: #b4c4d2;
+}
+.tips-example-plain img {
+  border: 0;
+  border-radius: 10px;
+}

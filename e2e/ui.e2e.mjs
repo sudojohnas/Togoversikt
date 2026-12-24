@@ -1774,10 +1774,53 @@ test('bunnteksten har ansvarsfraskrivelse, kilder, opphavsrett og kontakt, og ti
   await page.click('#tips-close');
   await page.click('#tips-open');
   assert.deepEqual(await active(), ['Slik fungerer siden']);
+  // Eksempler på et mulig arbeidstog og OBS-boksen, og bildene finnes.
+  assert.deepEqual(await tips.locator('#tips-graph .tips-sub').allInnerTexts(), ['Mulige arbeidstog', 'OBS-boksen']);
+  for (const image of await tips.locator('#tips-graph img').all()) {
+    await image.scrollIntoViewIfNeeded();
+    await page.waitForFunction(img => img.complete && img.naturalWidth > 0, await image.elementHandle());
+  }
   const statuses = await tips.locator('.tips-status dt').allInnerTexts();
   for (const status of ['I rute', 'Forsinket +5 min', '−5 min', 'Mulig forsinkelse', 'Innstilt', 'Trolig passert', 'Passerer']) assert.ok(statuses.includes(status), status);
   // Statusene står på én linje.
   const tall = await tips.locator('.tips-status dt').evaluateAll(items => items.filter(item => item.getBoundingClientRect().height > 24).map(item => item.textContent));
   assert.deepEqual(tall, []);
   assert.deepEqual(errors, []);
+});
+
+// Lager eksempelbildene på tipssiden: SHOTS=public/tips npm run test:e2e -- --test-name-pattern=EKSEMPELBILDER
+test('EKSEMPELBILDER til tipssiden', {skip: !process.env.SHOTS}, async t => {
+  const between = (no, from, to) => ({journey_id: `graph:${DATE}:6:${no}:${from}:pieces`, train_no: no, line_number: 6,
+    origin_code: 'LLS', destination_code: 'DRM', work_hint: true, pieces_read: true,
+    route: [{code: 'LLS', time: from, minute: 0}, {code: 'OSL', time: null, minute: null, untimed: true}, {code: 'DRM', time: to, minute: 0}]});
+  const passing = [between('55219', '12:30', '13:30')];
+  const bundle = {...GRAPH_BUNDLE, passing_work_trains: passing,
+    operational_markers: [
+      {train_no: '54001', line_number: 6, station_code: 'OSL', time: '11:00', minute: 660, work_hint: true},
+      {train_no: '54001', line_number: 6, station_code: 'KVG', time: '15:00', minute: 900, work_hint: true},
+    ],
+    operational_sections: [{train_no: '54001', line_number: 6, time: '12:00', minute: 720, section_codes: ['OSL', 'KVG']}]};
+  const answer = no => ({date: DATE, train_no: no, lines: [6], pieces_read: true, route: passing[0].route.map(({minute, ...stop}) => ({...stop, date: DATE}))});
+  const {server, url} = await startServer({
+    '/api/daily-graphs-bundle': () => [200, 'application/json', JSON.stringify(bundle)],
+    '/api/daily-graph-trains': req => {
+      const wanted = new URL(req.url, 'http://x').searchParams.get('trains').split(',');
+      return [200, 'application/json', JSON.stringify({date: DATE, trains: wanted.map(item => ({time: item.split('@')[1], ...answer(item.split('@')[0])}))})];
+    },
+    '/api/daily-graph-train': req => [200, 'application/json', JSON.stringify(answer(new URL(req.url, 'http://x').searchParams.get('train')))],
+  });
+  const context = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2});
+  t.after(async () => { await context.close(); server.close(); });
+  const page = await context.newPage();
+  await page.clock.setFixedTime(NOW);
+  await page.goto(url);
+  await page.fill('#station-search', 'Oslo S');
+  await page.locator('.suggestion').first().click();
+  await page.waitForSelector('#table-panel:not([hidden])');
+  const row = page.locator('#rows .train-row', {hasText: '55219'}).first();
+  await row.waitFor();
+  await row.screenshot({path: `${process.env.SHOTS}/eksempel-arbeidstog.png`});
+  const notice = page.locator('#operational-notices .operational-notice').first();
+  await notice.waitFor();
+  await notice.screenshot({path: `${process.env.SHOTS}/eksempel-obs.png`});
 });
