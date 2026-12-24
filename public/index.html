@@ -91,6 +91,11 @@
         <li class="welcome-feature feature-route"><div class="welcome-feature-head"><span class="welcome-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h5.5a3 3 0 0 0 0-6h-3a3 3 0 0 1 0-6H16"/></svg></span><strong>Hele ruta</strong></div><p>Trykk på et tog for å se hvor det er og hvor det skal.</p></li>
         <li class="welcome-feature feature-time"><div class="welcome-feature-head"><span class="welcome-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v4h4"/><path d="M12 7.5V12l3 2"/></svg></span><strong>Plan og arkiv</strong></div><p>Planlagte tog fremover, og arkiv over de som allerede har gått.</p></li>
       </ul>
+      <button id="graphs-open" class="tips-entry" type="button" aria-haspopup="dialog">
+        <span class="tips-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 4v16h16"/><path d="m7 16 4-5 3 3 5-7"/></svg></span>
+        <span class="tips-entry-text"><strong>Finn rutegrafer</strong><small>Raskt og enkelt</small></span>
+        <span class="tips-entry-chevron" aria-hidden="true">›</span>
+      </button>
       <button id="tips-open" class="tips-entry" type="button" aria-haspopup="dialog">
         <span class="tips-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/></svg></span>
         <span class="tips-entry-text"><strong>Slik bruker du Togoversikt</strong><small>Slik fungerer siden, statusene og app på telefonen</small></span>
@@ -309,6 +314,24 @@
       </div>
     </section>
   </dialog>
+  <dialog id="graphs-dialog" class="detail tips-dialog graphs-dialog" aria-labelledby="graphs-title">
+    <div class="tips-head"><div><h2 id="graphs-title">Finn rutegrafer</h2></div><button id="graphs-close" class="close-btn" type="button">Lukk</button></div>
+    <div class="graphs-source">
+      <span class="graphs-source-dot" aria-hidden="true"></span>
+      <div><strong>Rett fra Bane NOR, alltid oppdatert</strong><p>Rutegrafene hentes direkte fra Bane NORs side i det du åpner eller laster dem ned. Du får derfor alltid den nyeste versjonen, også når Bane NOR har gjort endringer i løpet av dagen.</p></div>
+    </div>
+    <div class="graphs-search field">
+      <label for="graphs-search">Finn rutegrafene for en stasjon</label>
+      <div class="graphs-search-row">
+        <input id="graphs-search" type="search" placeholder="Skriv inn en stasjon …" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-1p-ignore data-lpignore="true">
+        <button id="graphs-search-clear" class="search-clear" type="button" aria-label="Vis alle rutegrafer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></button>
+      </div>
+      <div id="graphs-suggestions" class="suggestions" role="listbox" hidden></div>
+    </div>
+    <p id="graphs-summary" class="graphs-summary" aria-live="polite"></p>
+    <ul id="graphs-list" class="graphs-list"></ul>
+  </dialog>
+
   <dialog id="support-dialog" class="detail tips-dialog support-dialog" aria-labelledby="support-title">
     <div class="tips-head"><div><h2 id="support-title">Støtt Togoversikt</h2></div><button id="support-close" class="close-btn" type="button">Lukk</button></div>
 

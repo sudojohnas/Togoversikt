@@ -1198,3 +1198,32 @@ test('Stop Monitoring: fresh for 30 seconds, then answered from the cache and fe
     globalThis.fetch=originalFetch; globalThis.caches=originalCaches; Date.now=originalNow;
   }
 });
+
+test('daily graph PDFs come straight from Bane NOR, to open or to download', async () => {
+  const originalFetch=globalThis.fetch;
+  const asked=[];
+  let answer=()=>new Response('%PDF-1.7',{status:200,headers:{'Content-Type':'application/pdf'}});
+  globalThis.fetch=async url=>{ asked.push(String(url)); return answer(); };
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  try {
+    const open=await worker.fetch(new Request(`https://togoversikt.no/api/daily-graph-pdf?date=${today}&line=6`),{},{});
+    assert.equal(open.status,200);
+    assert.equal(open.headers.get('Content-Type'),'application/pdf');
+    assert.equal(open.headers.get('Content-Disposition'),`inline; filename="rutegraf-6-${today}.pdf"`);
+    assert.equal(await open.text(),'%PDF-1.7');
+    assert.match(asked[0],/banenor\.no\/.*dateInput=\d{4}-\d{2}-\d{2}&selectLine=6/);
+    const download=await worker.fetch(new Request(`https://togoversikt.no/api/daily-graph-pdf?date=${today}&line=6&download=1`),{},{});
+    assert.equal(download.headers.get('Content-Disposition'),`attachment; filename="rutegraf-6-${today}.pdf"`);
+    // Bane NOR answers with a page instead of the PDF: send the browser there.
+    answer=()=>new Response('<html>',{status:403,headers:{'Content-Type':'text/html'}});
+    const blocked=await worker.fetch(new Request(`https://togoversikt.no/api/daily-graph-pdf?date=${today}&line=6`),{},{});
+    assert.equal(blocked.status,302);
+    assert.equal(blocked.headers.get('Location'),asked.at(-1));
+    for(const query of ['date=2026-13-01&line=6',`date=${today}&line=26`,`date=${today}&line=abc`,'date=2000-01-01&line=6']) {
+      const bad=await worker.fetch(new Request(`https://togoversikt.no/api/daily-graph-pdf?${query}`),{},{});
+      assert.equal(bad.status,400,query);
+    }
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});

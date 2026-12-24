@@ -4565,30 +4565,36 @@ body {
 /* "Tips til bruk av siden" on a phone: as slim as Støtt siden and Foreslå
    endringer below it, with the same icon, padding and text sizes. */
 @media (max-width: 539px) {
-  #tips-open {
+  #tips-open,
+  #graphs-open {
     gap: 6px;
     padding: 9px 8px;
   }
-  #tips-open .tips-entry-icon {
+  #tips-open .tips-entry-icon,
+  #graphs-open .tips-entry-icon {
     width: 24px;
     height: 24px;
     border-radius: 7px;
   }
-  #tips-open .tips-entry-icon svg {
+  #tips-open .tips-entry-icon svg,
+  #graphs-open .tips-entry-icon svg {
     width: 16px;
     height: 16px;
   }
-  #tips-open .tips-entry-text strong {
+  #tips-open .tips-entry-text strong,
+  #graphs-open .tips-entry-text strong {
     font-size: clamp(11.5px, 3.2vw, 12.5px);
   }
-  #tips-open .tips-entry-text small {
+  #tips-open .tips-entry-text small,
+  #graphs-open .tips-entry-text small {
     overflow: hidden;
     margin-top: 1px;
     font-size: clamp(10px, 2.85vw, 11px);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  #tips-open .tips-entry-chevron {
+  #tips-open .tips-entry-chevron,
+  #graphs-open .tips-entry-chevron {
     font-size: 20px;
   }
 }
@@ -5438,13 +5444,6 @@ body {
   --hue: #f0b257;
   --tint: rgba(240, 178, 87, 0.15);
 }
-.welcome-feature::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 3px;
-  background: var(--hue);
-}
 .welcome-feature-head {
   display: flex;
   align-items: center;
@@ -5823,4 +5822,203 @@ body {
 .tips-example-plain img {
   border: 0;
   border-radius: 10px;
+}
+
+/* «Finn rutegrafer» */
+.graphs-source {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #bfe3cc;
+  border-radius: var(--r-md);
+  background: #eefaf2;
+}
+.graphs-source strong {
+  display: block;
+  font-size: 15px;
+  color: #145c32;
+}
+.graphs-source p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #2c4a38;
+}
+.graphs-source-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: #22a35a;
+  box-shadow: 0 0 0 4px rgba(34, 163, 90, 0.18);
+}
+:root[data-theme="dark"] .graphs-source {
+  border-color: #23573a;
+  background: #0f2c1e;
+}
+:root[data-theme="dark"] .graphs-source strong {
+  color: #8fe0b0;
+}
+:root[data-theme="dark"] .graphs-source p {
+  color: #b7d6c3;
+}
+.graphs-search {
+  position: relative;
+  margin: 0;
+}
+.graphs-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.graphs-search-row > input {
+  grid-column: 1;
+  grid-row: 1;
+  width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.graphs-search-row > input::-webkit-search-cancel-button,
+.graphs-search-row > input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+.graphs-search-row:has(.search-clear:not([hidden])) > input {
+  padding-right: 44px;
+}
+.graphs-search-row > .search-clear {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-right: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.graphs-search-row > .search-clear[hidden] {
+  display: none;
+}
+.graphs-search .suggestions {
+  top: 100%;
+  z-index: 5;
+  margin-top: 4px;
+}
+.graphs-summary {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+:root[data-theme="dark"] .graphs-summary {
+  color: #b4c4d2;
+}
+.graphs-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.graphs-item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-areas: "no name" ". actions";
+  column-gap: 6px;
+  row-gap: 6px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+:root[data-theme="dark"] .graphs-list,
+:root[data-theme="dark"] .graphs-item {
+  border-color: #294157;
+}
+.graphs-no {
+  grid-area: no;
+  color: #1f5a96;
+  font-weight: 800;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="dark"] .graphs-no {
+  color: #8fc2f5;
+}
+.graphs-name {
+  grid-area: name;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: clip;
+  color: var(--ink);
+}
+:root[data-theme="dark"] .graphs-name {
+  color: #e8eff6;
+}
+.graphs-actions {
+  grid-area: actions;
+  display: flex;
+  gap: 6px;
+}
+/* Smale telefoner: litt mindre marg, så alle navnene får plass på én linje. */
+@media (max-width: 359px) {
+  .graphs-dialog {
+    padding-left: 13px;
+    padding-right: 13px;
+  }
+  .graphs-item {
+    grid-template-columns: 20px minmax(0, 1fr);
+    column-gap: 4px;
+  }
+}
+/* På PC er det plass til knappene på samme linje som navnet. */
+@media (min-width: 540px) {
+  .graphs-item {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas: "no name actions";
+    align-items: center;
+  }
+}
+.graphs-actions a {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+  background: var(--surface);
+}
+.graphs-actions a.graphs-open-link {
+  border-color: #17202a;
+  background: #17202a;
+  color: #fff;
+}
+.graphs-actions a:focus-visible {
+  outline: 2px solid #1267a4;
+  outline-offset: 2px;
+}
+:root[data-theme="dark"] .graphs-actions a {
+  border-color: #35536d;
+  background: #10273a;
+  color: #e8eff6;
+}
+:root[data-theme="dark"] .graphs-actions a.graphs-open-link {
+  border-color: #5aa9ff;
+  background: #5aa9ff;
+  color: #08131e;
 }

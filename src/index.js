@@ -92,7 +92,7 @@ async function notifyNtfy(env, title, message, dedupeKey='generic', dedupeSecond
 async function enforceRateLimit(request, env) {
   if(!env?.EXPENSIVE_RATE_LIMITER) return null;
   const url=new URL(request.url);
-  if(!['/api/daily-graphs','/api/daily-graph-train','/api/daily-graph-trains','/api/daily-graph-find','/api/pt'].includes(url.pathname)) return null;
+  if(!['/api/daily-graphs','/api/daily-graph-train','/api/daily-graph-trains','/api/daily-graph-find','/api/daily-graph-pdf','/api/pt'].includes(url.pathname)) return null;
   const actor=request.headers.get('CF-Connecting-IP') || 'anonymous';
   const {success}=await env.EXPENSIVE_RATE_LIMITER.limit({key:`${actor}:${url.pathname}`});
   return success?null:Response.json({detail:'For mange forespørsler. Prøv igjen om litt.'},{status:429,headers:{'Retry-After':'60'}});
@@ -1323,6 +1323,37 @@ export async function dailyGraphFind(request, store) {
   return Response.json({date,train_no:trainNo,trains},{headers:{'Cache-Control':'public, max-age=300'}});
 }
 
+// One daily graph as a PDF, fetched from Bane NOR when it is asked for, so it
+// is always the newest version. «download=1» saves it, otherwise the browser
+// opens it. If Bane NOR does not hand over the PDF, the browser is sent to
+// Bane NOR's own page for the graph.
+async function dailyGraphPdf(request) {
+  const url=new URL(request.url);
+  const date=url.searchParams.get('date') || '';
+  const line=Number(url.searchParams.get('line'));
+  if(!validCalendarDate(date) || !Number.isInteger(line) || line<1 || line>DAILY_GRAPH_COUNT) {
+    return Response.json({detail:'Ugyldig dato eller rutegraf'},{status:400});
+  }
+  const days=(Date.parse(`${date}T12:00:00Z`)-Date.parse(`${OSLO_DATE.format(new Date())}T12:00:00Z`))/86400000;
+  if(days<-31 || days>14) return Response.json({detail:'Datoen er utenfor rutegrafene Bane NOR har'},{status:400});
+  const source=graphUrl(date,line);
+  try {
+    const response=await fetch(source,{
+      cf:{cacheEverything:true,cacheTtl:120},headers:{'User-Agent':'Togoversikt.no/1.0'},signal:AbortSignal.timeout(20000)
+    });
+    if(response.ok && String(response.headers.get('Content-Type') || '').includes('application/pdf')) {
+      const filename=`rutegraf-${line}-${date}.pdf`;
+      return new Response(request.method==='HEAD'?null:response.body,{headers:{
+        'Content-Type':'application/pdf',
+        'Content-Disposition':`${url.searchParams.get('download')==='1'?'attachment':'inline'}; filename="${filename}"`,
+        'Cache-Control':'public, max-age=120',
+        'X-Togoversikt-Upstream':'banenor-daily-graph',
+      }});
+    }
+  } catch {}
+  return new Response(null,{status:302,headers:{Location:source,'Cache-Control':'no-store'}});
+}
+
 function dailyGraphLines(request) {
   const url=new URL(request.url);
   const locationCode=String(url.searchParams.get('location') || '').toUpperCase();
@@ -1398,6 +1429,7 @@ export default {
       else if (url.pathname === '/api/daily-graphs') response=await dailyGraphMatches(request,ctx,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graphs-bundle') response=await dailyGraphBundle(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graph-lines') response=dailyGraphLines(request);
+      else if (url.pathname === '/api/daily-graph-pdf') response=await dailyGraphPdf(request);
       else if (url.pathname === '/api/daily-graph-train') response=await dailyGraphTrain(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graph-trains') response=await dailyGraphTrains(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graph-find') response=await dailyGraphFind(request,env.ROUTE_GRAPHS);

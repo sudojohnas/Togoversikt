@@ -1,5 +1,5 @@
 import { watchKeepTogether } from './keep-together.js';
-import { blockpostCodes, noRegistrationStretch, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
+import { blockpostCodes, noRegistrationStretch, DAILY_GRAPH_NAMES, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1758,6 +1758,137 @@ window.addEventListener('scroll', () => { lastScrollAt = Date.now(); if (pending
 
 $('filter-open').addEventListener('click', () => { renderFilterOptions(); $('filter-dialog').showModal(); });
 $('filter-close').addEventListener('click', () => $('filter-dialog').close());
+// «Finn rutegrafer»: alle Bane NORs daglige rutegrafer, eller bare dem for
+// strekningene en stasjon ligger på. Hver kan åpnes eller lastes ned, og
+// PDF-en hentes fra Bane NOR i det den blir bedt om.
+let graphsStation = null;
+// Navnet står på én linje. Bare rutegraf 22 har et navn for langt til det.
+const GRAPH_LIST_NAMES = {22: 'Skifteområde Kongsberg IV og Hønefoss VII'};
+// Et navn som ikke får plass, får litt mindre skrift, ned til 10,5 px.
+function fitGraphNames() {
+  for (const el of document.querySelectorAll('#graphs-list .graphs-name')) {
+    el.style.fontSize = '';
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth + 0.5 && size > 10.5) {
+      size -= 0.5;
+      el.style.fontSize = `${size}px`;
+    }
+  }
+}
+let graphsSuggestions = [];
+let graphsActive = -1;
+let graphsRequest = 0;
+function graphsDate() {
+  const today = localDate(new Date());
+  const chosen = $('date').value || today;
+  const days = (Date.parse(`${chosen}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000;
+  return days >= -31 && days <= 14 ? chosen : today;
+}
+function drawGraphsList(lines) {
+  const date = graphsDate();
+  const all = Object.keys(DAILY_GRAPH_NAMES).map(Number).sort((a, b) => a - b);
+  const shown = lines ? all.filter(line => lines.includes(line)) : all;
+  const day = dayLabel(date);
+  $('graphs-summary').textContent = !graphsStation ? `Alle ${all.length} rutegrafer for ${day}`
+    : shown.length ? `${shown.length} ${shown.length === 1 ? 'rutegraf' : 'rutegrafer'} for strekningene ${graphsStation.name} ligger på, ${day}`
+    : `Fant ingen rutegrafer for ${graphsStation.name}`;
+  $('graphs-list').innerHTML = shown.map(line => {
+    const p = new URLSearchParams({date, line: String(line)});
+    const name = dailyGraphName(line);
+    const shown = GRAPH_LIST_NAMES[line] || name;
+    return `<li class="graphs-item">
+      <span class="graphs-no" aria-hidden="true">${line}</span>
+      <span class="graphs-name" title="${esc(name)}">${esc(shown)}</span>
+      <span class="graphs-actions">
+        <a class="graphs-open-link" href="/api/daily-graph-pdf?${p}" target="_blank" rel="noopener" aria-label="Åpne rutegraf ${line}, ${esc(name)}">Åpne</a>
+        <a class="graphs-download-link" href="/api/daily-graph-pdf?${p}&amp;download=1" download="rutegraf-${line}-${date}.pdf" aria-label="Last ned rutegraf ${line}, ${esc(name)}">Last ned</a>
+      </span>
+    </li>`;
+  }).join('');
+  if ($('graphs-dialog').open) fitGraphNames();
+}
+function hideGraphsSuggestions() {
+  $('graphs-suggestions').hidden = true;
+  $('graphs-suggestions').innerHTML = '';
+  graphsSuggestions = [];
+  graphsActive = -1;
+}
+function drawGraphsSuggestions() {
+  if (!graphsSuggestions.length) {
+    $('graphs-suggestions').innerHTML = '<div class="suggestion-empty">Ingen treff</div>';
+    $('graphs-suggestions').hidden = false;
+    return;
+  }
+  $('graphs-suggestions').innerHTML = graphsSuggestions.map((x, i) => `
+    <button class="suggestion ${i === graphsActive ? 'active' : ''}" type="button" role="option" aria-selected="${i === graphsActive}" data-index="${i}">
+      <span><strong>${esc(x.name)}</strong><small>${esc(x.kind)}</small></span><b>${esc(x.code)}</b>
+    </button>`).join('');
+  $('graphs-suggestions').hidden = false;
+  $('graphs-suggestions').querySelectorAll('.suggestion').forEach(btn => btn.addEventListener('mousedown', e => {
+    e.preventDefault();
+    chooseGraphsStation(graphsSuggestions[Number(btn.dataset.index)]);
+  }));
+}
+async function chooseGraphsStation(location) {
+  if (!location) return;
+  hideGraphsSuggestions();
+  graphsStation = location;
+  $('graphs-search').value = location.name;
+  $('graphs-search-clear').hidden = false;
+  const request = ++graphsRequest;
+  $('graphs-summary').textContent = `Finner rutegrafene for ${location.name} …`;
+  let lines = [];
+  try { lines = (await routeGraphsForLocation(location.code, graphsDate())).map(graph => graph.line); }
+  catch { if (request === graphsRequest) $('graphs-summary').textContent = 'Kunne ikke hente rutegrafene for stasjonen. Prøv igjen.'; return; }
+  if (request === graphsRequest) drawGraphsList(lines);
+}
+function resetGraphsSearch() {
+  graphsRequest++;
+  graphsStation = null;
+  $('graphs-search').value = '';
+  $('graphs-search-clear').hidden = true;
+  hideGraphsSuggestions();
+  drawGraphsList(null);
+}
+$('graphs-open').addEventListener('click', () => {
+  resetGraphsSearch();
+  $('graphs-dialog').showModal();
+  $('graphs-dialog').scrollTop = 0;
+  fitGraphNames();
+});
+window.addEventListener('resize', () => { if ($('graphs-dialog').open) fitGraphNames(); });
+$('graphs-close').addEventListener('click', () => $('graphs-dialog').close());
+$('graphs-dialog').addEventListener('click', e => { if (e.target === $('graphs-dialog')) $('graphs-dialog').close(); });
+$('graphs-search-clear').addEventListener('click', () => { resetGraphsSearch(); $('graphs-search').focus(); });
+$('graphs-search').addEventListener('input', async () => {
+  const q = $('graphs-search').value;
+  $('graphs-search-clear').hidden = !q;
+  if (graphsStation) { graphsStation = null; graphsRequest++; drawGraphsList(null); }
+  if (!q.trim()) { hideGraphsSuggestions(); return; }
+  const request = ++graphsRequest;
+  let found = [];
+  try { found = await searchLocationData(q, 8); } catch {}
+  if (request !== graphsRequest || $('graphs-search').value !== q) return;
+  graphsSuggestions = found;
+  graphsActive = found.length ? 0 : -1;
+  drawGraphsSuggestions();
+});
+$('graphs-search').addEventListener('keydown', e => {
+  if ($('graphs-suggestions').hidden || !graphsSuggestions.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    graphsActive = (graphsActive + (e.key === 'ArrowDown' ? 1 : -1) + graphsSuggestions.length) % graphsSuggestions.length;
+    drawGraphsSuggestions();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    chooseGraphsStation(graphsSuggestions[Math.max(0, graphsActive)]);
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    hideGraphsSuggestions();
+  }
+});
+$('graphs-search').addEventListener('blur', () => setTimeout(hideGraphsSuggestions, 150));
+
 $('tips-open').addEventListener('click', () => {
   $('tips-dialog').showModal();
   $('tips-dialog').scrollTop = 0;

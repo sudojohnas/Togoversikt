@@ -958,6 +958,86 @@ test('startsiden har fire kort om siden, tips-knapp under dem og OBS etter den',
   assert.deepEqual(errors, []);
 });
 
+test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra Bane NOR', async t => {
+  const asked = [];
+  const {server, url} = await startServer({
+    '/api/daily-graph-lines': req => {
+      const location = new URL(req.url, 'http://x').searchParams.get('location');
+      asked.push(location);
+      return [200, 'application/json', JSON.stringify({location, lines: location === 'LLS' ? [1, 7, 21] : []})];
+    },
+  });
+  const context = await browser.newContext({viewport: {width: 390, height: 844}});
+  const page = await context.newPage();
+  t.after(async () => { await context.close(); server.close(); });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.clock.setFixedTime(NOW);
+  await page.goto(url);
+  // Knappen står over «Slik bruker du Togoversikt», like stor som den.
+  const [graphs, tips] = await page.evaluate(() => ['graphs-open', 'tips-open'].map(id => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return {bottom: r.bottom, top: r.top, height: Math.round(r.height), width: Math.round(r.width)};
+  }));
+  assert.ok(graphs.bottom <= tips.top, 'Finn rutegrafer skal stå over tips-knappen');
+  assert.equal(graphs.height, tips.height);
+  assert.equal(graphs.width, tips.width);
+  assert.equal(await page.locator('#graphs-open strong').innerText(), 'Finn rutegrafer');
+  assert.equal(await page.locator('#graphs-open small').innerText(), 'Raskt og enkelt');
+  // Ingen farget strek øverst i de fire kortene.
+  const stripes = await page.$$eval('.welcome-feature', cards => cards.map(card => getComputedStyle(card, '::before').content));
+  assert.ok(stripes.every(content => content === 'none' || content === 'normal'), 'kortene skal ikke ha strek øverst');
+
+  await page.click('#graphs-open');
+  await page.waitForSelector('#graphs-dialog[open]');
+  assert.match(await page.locator('.graphs-source').innerText(), /direkte fra Bane NOR/);
+  assert.equal(await page.locator('.graphs-item').count(), 25);
+  assert.match(await page.locator('#graphs-summary').innerText(), /Alle 25 rutegrafer for mandag 15\. juni/);
+  const first = page.locator('.graphs-item').first();
+  assert.equal(await first.locator('.graphs-no').innerText(), '1');
+  assert.equal(await first.locator('.graphs-name').innerText(), 'Lillestrøm – Charlottenberg');
+  assert.equal(await first.locator('.graphs-open-link').getAttribute('href'), `/api/daily-graph-pdf?date=${DATE}&line=1`);
+  assert.equal(await first.locator('.graphs-open-link').getAttribute('target'), '_blank');
+  assert.equal(await first.locator('.graphs-download-link').getAttribute('href'), `/api/daily-graph-pdf?date=${DATE}&line=1&download=1`);
+  assert.equal(await first.locator('.graphs-download-link').getAttribute('download'), `rutegraf-1-${DATE}.pdf`);
+  // Hele strekningen står på én linje på alle telefoner, og ingenting går ut av vinduet.
+  for (const width of [320, 360, 390, 430, 1280]) {
+    await page.setViewportSize({width, height: 740});
+    await page.waitForTimeout(50);
+    const names = await page.$$eval('.graphs-name', els => els.map(el => ({
+      name: el.textContent, fits: el.scrollWidth <= el.clientWidth + 0.5, lines: el.getClientRects().length, size: parseFloat(getComputedStyle(el).fontSize)})));
+    for (const name of names) {
+      assert.ok(name.fits && name.lines === 1, `«${name.name}» står ikke på én linje (${width} px)`);
+      assert.ok(name.size >= 10.5, `«${name.name}» har for liten skrift (${width} px)`);
+    }
+    assert.ok(await page.$$eval('.graphs-item', rows => rows.every(row => row.scrollWidth <= row.clientWidth + 1)), `en rad går ut av vinduet (${width} px)`);
+  }
+  assert.equal(await page.locator('.graphs-name').nth(21).getAttribute('title'), 'Kongsberg skifteområde IV og Hønefoss skifteområde VII');
+  await page.setViewportSize({width: 360, height: 740});
+
+  await page.fill('#graphs-search', 'Lillest');
+  await page.waitForSelector('#graphs-suggestions .suggestion');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.graphs-item').length === 3);
+  assert.deepEqual(await page.locator('.graphs-no').allInnerTexts(), ['1', '7', '21']);
+  assert.match(await page.locator('#graphs-summary').innerText(), /3 rutegrafer for strekningene Lillestrøm ligger på/);
+  assert.deepEqual(asked, ['LLS']);
+  await page.click('#graphs-search-clear');
+  assert.equal(await page.locator('.graphs-item').count(), 25, '× viser alle igjen');
+  await page.fill('#graphs-search', 'Rei');
+  await page.waitForSelector('#graphs-suggestions .suggestion');
+  await page.locator('#graphs-suggestions .suggestion').first().dispatchEvent('mousedown');
+  await page.waitForFunction(() => /Fant ingen rutegrafer/.test(document.getElementById('graphs-summary').textContent));
+  assert.equal(await page.locator('.graphs-item').count(), 0);
+  await page.click('#graphs-close');
+  assert.equal(await page.locator('#graphs-dialog').getAttribute('open'), null);
+  // Åpnes på nytt med alle rutegrafene.
+  await page.click('#graphs-open');
+  assert.equal(await page.locator('.graphs-item').count(), 25);
+  assert.equal(await page.inputValue('#graphs-search'), '');
+  assert.deepEqual(errors, []);
+});
+
 test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', async t => {
   const {server, url} = await startServer();
   const context = await browser.newContext({viewport: {width: 390, height: 844}});
