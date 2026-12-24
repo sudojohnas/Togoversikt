@@ -2326,6 +2326,10 @@ test('a train Togkart dropped while it stood: the board goes by the archive', as
 test('a train standing past its departure has been stopped', async () => {
   const journey=(await parseTogkart(archive2388)).journeys[0];
   assert.equal(haltedAt(journey,Date.parse('2026-12-22T16:59:00+01:00')),null,'a minute past its time is no stop');
+  // Came to Rena 17:13:53, a quarter past its departure, with a three-minute
+  // stop planned: it could have left 17:16:53, and has stopped ten minutes on.
+  assert.equal(haltedAt(journey,Date.parse('2026-12-22T17:26:00+01:00')),null);
+  assert.equal(haltedAt(journey,Date.parse('2026-12-22T17:27:00+01:00'))?.name,'Rena');
   assert.deepEqual(haltedAt(journey,Date.parse('2026-12-22T18:45:00+01:00')),{name:'Rena',arrived:'17:13',departure:'16:58',minutes:107});
   const detail=detailFromJourney(journey,'HMR');
   assert.equal(detail.halted?.name,'Rena');

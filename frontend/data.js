@@ -2120,12 +2120,21 @@ export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode=''
 // A train standing at a station a few minutes past its departure, with no
 // departure registered: it has been stopped (2389 at Koppang from 17:14, to
 // leave 17:42, gone 19:54).
+const HALTED_AFTER_MINUTES=10;
 export function haltedAt(journey, now=Date.now()) {
   const route=journey?.route || [];
   const index=route.findLastIndex(isRegistered), last=route[index];
   if(!last || index===route.length-1 || !last.actual_arrival_iso || last.actual_departure_iso || last.passing || last.departure_cancelled) return null;
   const departure=Date.parse(last.aimed_departure_iso || '');
-  if(!Number.isFinite(departure) || now-departure<3*60000) return null;
+  if(!Number.isFinite(departure)) return null;
+  // A train that came in late leaves once it has had its stop, so the time it
+  // should be gone is its departure or its arrival plus the planned stop,
+  // whichever is later. Only ten minutes past that, with nothing new heard,
+  // has it stopped there (707 came to Kongsberg 08:40 for 08:36).
+  const arrived=Date.parse(last.actual_arrival_iso), aimedArrival=Date.parse(last.aimed_arrival_iso || '');
+  const dwell=Number.isFinite(aimedArrival) ? Math.max(0,departure-aimedArrival) : 0;
+  const leaveBy=Math.max(departure,Number.isFinite(arrived) ? arrived+dwell : departure);
+  if(now-leaveBy<HALTED_AFTER_MINUTES*60000) return null;
   return {name:last.name || last.code,arrived:isoClock(last.actual_arrival_iso),departure:isoClock(last.aimed_departure_iso),
     minutes:Math.floor(now/60000)-Math.floor(departure/60000)};
 }
