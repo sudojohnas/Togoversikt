@@ -947,6 +947,13 @@ const lateBy = (stop, kind, real) => minutesLate(stop[`planned_${kind}`], real);
 const lateSign = d => d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0';
 // A point the train has passed without its own actual time (Bane NOR only
 // confirmed a later one) is coloured by the time it was expected there.
+// Togkart registers when the set came in at the first station: shown as when
+// the train stood ready, green before its departure time and yellow after,
+// and used for nothing else.
+function setArrivalCell(stop) {
+  return `<span class="rt-now" title="Toget sto klart ${esc(stop.set_arrival)}"><span class="${stop.set_arrival_late ? 'late' : 'ok'}">${esc(stop.set_arrival)}</span></span>`;
+}
+
 function routeTableCell(stop, kind, passed) {
   const planned = stop[`planned_${kind}`], actual = stop[`actual_${kind}`], real = actual || stop[`expected_${kind}`];
   if (!planned && !real) return '';
@@ -1078,7 +1085,7 @@ function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, 
     } else if (!split) {
       const t = stop.actual || stop.expected || stop.planned || '';
       times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-now"><span class="rt-exp">${esc(t)}</span></span>` : ''}</div>`;
-    } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', departed(stop))}</div>`;
+    } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : stop.set_arrival ? setArrivalCell(stop) : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', departed(stop))}</div>`;
     const cls = ['rt-row', done(stop) ? 'done' : 'ahead', stop.state === 'current' ? 'current' : '', stop.passing ? 'passing' : 'stops',
       isPlannedOnly(stop) ? 'route-planned-only' : '', planOnly ? 'no-live' : '', stop.estimated && !planOnly ? 'estimated' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
       i === 0 ? 'first' : '', i === route.length - 1 ? 'last' : '',

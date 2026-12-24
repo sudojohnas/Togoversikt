@@ -200,6 +200,36 @@ test('2382 at Røros, where it starts: no arrival from the set coming in, and «
   }
 });
 
+test('406 Trondheim S–Oslo S: the depot Togkart names (Lodalen) is not where the train ends', async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>String(url)==='/locations.json'
+    ? new Response(readFileSync(new URL('../public/locations.json',import.meta.url),'utf8'))
+    : originalFetch(url);
+  const t=(day,clock)=>Date.parse(`2026-12-${day}T${clock}+01:00`)/1000;
+  try {
+    const live=await parseTogkart({Fares:[{train_no:406,train_id:'406:2026-12-23',origin:'TND',destination:'LOD',company:'SJN',stops:[
+      {city:'TND',std:t(23,'23:17:00'),ata:t(23,'22:21:00'),atd:t(23,'23:17:43')},
+      {city:'LLS',sta:t(24,'06:35:00'),std:t(24,'06:38:00')},
+      {city:'OSL',sta:t(24,'06:49:00'),ata:t(24,'06:58:00')},
+    ]},{train_no:5501,train_id:'5501:2026-12-24',origin:'OSL',destination:'HLD',stops:[
+      // A route that is only part of the way (no end without a departure) keeps the named end.
+      {city:'OSL',sta:t(24,'10:00:00'),std:t(24,'10:02:00')},{city:'LLS',sta:t(24,'10:12:00'),std:t(24,'10:13:00')},
+    ]}]});
+    const [night,partial]=live.journeys;
+    assert.equal(night.origin,'Trondheim S');
+    assert.equal(night.destination,'Oslo S');
+    assert.equal(night.route[0].actual_arrival_iso,'');
+    // The train view shows when it stood ready, and nothing else uses it.
+    const tnd=detailFromJourney(night,'TND','').route[0];
+    assert.equal(tnd.set_arrival,'22:21');
+    assert.equal(tnd.set_arrival_late,false);
+    assert.equal(tnd.actual_arrival,null);
+    assert.equal(partial.destination,'Halden');
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test('treats a Togkart movement after terminal arrival as arrival, not departure', async () => {
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>String(url)==='/locations.json'

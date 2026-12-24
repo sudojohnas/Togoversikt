@@ -381,6 +381,16 @@ function togkartCategory(fare) {
   if(kind==='PT' || kind==='EPT') return 'Persontog';
   return category('',fare?.train_type || '',fare?.company || '');
 }
+// Togkart names the depot the set runs to or from empty (406 Trondheim S–Oslo S
+// has destination LOD, Lodalen). Where the route ends or starts at a station
+// with no departure or no arrival, and the named place is not one of its
+// stops, the train ends or starts there.
+function fareEnd(code, call, end, names) {
+  const named=names.get(code) || code || '';
+  if(!call) return named || '';
+  const terminal=end==='end' ? call.aimed_arrival_iso && !call.aimed_departure_iso : call.aimed_departure_iso && !call.aimed_arrival_iso;
+  return !named || (terminal && code && call.code!==code) ? call.name : named;
+}
 export async function parseTogkart(data) {
   const locs=await locations(), names=new Map(locs.map(x=>[x.code,x.name]));
   const journeys=[];
@@ -415,6 +425,8 @@ export async function parseTogkart(data) {
         aimed_arrival_iso:aimedArr, aimed_departure_iso:aimedDep,
         expected_arrival_iso:expectedArr, expected_departure_iso:expectedDep,
         actual_arrival_iso:shownArr, actual_departure_iso:actualDep,
+        // Only for the train view: when the train stood ready at the platform.
+        ...(setArrival && actualArr?{set_arrival_iso:actualArr}:{}),
         planned:isoClock(planned), expected:isoClock(expected), actual:isoClock(actual),
         platform:String(stop.track ?? stop.planned_track ?? ''), passing:String(stop.activity || '').toUpperCase()==='P' && !plannedDwell(aimedArr,aimedDep),
         status_raw:cancelled?'cancelled':'',
@@ -434,8 +446,8 @@ export async function parseTogkart(data) {
       journey_id:fare.train_id || `${fare.train_no || '–'}:${isoDate(route[0]?.planned_iso || '')}`,
       train_no:String(fare.train_no ?? '–'), line:fare.line_no || '', operator_code:operator,
       operator:OPERATOR_NAMES[operator] || fare.company_name || operator || '', category:togkartCategory(fare),
-      origin:names.get(fare.origin) || fare.origin || route[0].name,
-      destination:names.get(fare.destination) || fare.destination || route.at(-1).name,
+      origin:fareEnd(fare.origin,route[0],'start',names),
+      destination:fareEnd(fare.destination,route.at(-1),'end',names),
       direction_ref:'', product:fare.train_type || '', feature:fare.train_kind || '', route,
       source:fare.source || 'Bane NOR Togkart'
     });
@@ -2131,6 +2143,9 @@ export function detailFromJourney(registeredJourney, locationCode, sourceTime) {
     planned_arrival:isoClock(call.aimed_arrival_iso),expected_arrival:isoClock(call.expected_arrival_iso),actual_arrival:isoClock(call.actual_arrival_iso),
     planned_departure:isoClock(call.aimed_departure_iso),expected_departure:isoClock(call.expected_departure_iso),actual_departure:isoClock(call.actual_departure_iso),
     ...(call.estimated?{estimated:true}:{}),...(call.delay_warning?{delay_warning:call.delay_warning}:{}),
+    ...(call.set_arrival_iso?{set_arrival:isoClock(call.set_arrival_iso),
+      // Came in a whole minute or more after it should have left.
+      set_arrival_late:Date.parse(call.set_arrival_iso)-Date.parse(call.aimed_departure_iso)>=60000}:{}),
     platform:call.platform,passing:Boolean(call.passing),status:currentIndex>=0 && index<currentIndex?'Passert':journeyCallStatus(journey,call),
     state:currentIndex>=0 && index<currentIndex?'recorded':current===call?'current':call.state,selected:call.code===locationCode}));
   const selectedIndex=selected ? journey.route.indexOf(selected) : -1;
