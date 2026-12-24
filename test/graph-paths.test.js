@@ -92,6 +92,21 @@ test('splits a line that changes train number at a station', () => {
   assert.deepEqual(routes['202'],['LLS','STN']);
 });
 
+test('a line that changes number without a dwell changes it where the minutes are written (52748 into 52749 at Røros)', () => {
+  // A straight line Lindeberg–Grorud: 101 is written before Lillestrøm, 202
+  // after Strømmen. The minutes stand at Strømmen, where the number changes.
+  const a={x:xAt(4,0),y:793.2}, b={x:xAt(4,8),y:714.8}, c={x:xAt(4,14),y:648.8}, d={x:xAt(4,22),y:551.7};
+  const graph=minuteMarks=>({page:1,segments:[piece(a,b),piece(b,c),piece(c,d)],
+    labels:[labelAlong('101',a,b),labelAlong('202',c,d)],rows,hours,minuteMarks});
+  const routes=pages=>Object.fromEntries(trainsFromGraphPages(pages,{date:'2026-12-25',line:11}).map(train=>[train.train_no,train.route.map(stop=>stop.code)]));
+  const marked=routes([graph([{x:c.x-8,y:c.y+3},{x:c.x+9,y:c.y-3}])]);
+  assert.deepEqual(marked['101'],['LBG','LLS','STN']);
+  assert.deepEqual(marked['202'],['STN','GRO']);
+  // Minutes written at a station far off in time do not count.
+  const far=routes([graph([{x:c.x+80,y:c.y+3}])]);
+  assert.deepEqual(far['101'],['LBG','LLS']);
+});
+
 test('continues a line across the page break', () => {
   const end={x:720,y:700}, start={x:140,y:700};
   const pages=[

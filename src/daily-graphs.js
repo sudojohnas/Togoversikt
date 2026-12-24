@@ -152,7 +152,13 @@ async function possibleWorkTrainsFromDocument(pdf, pages, date, line, knownStati
       .map(label=>({...label,blue:blueText.has(label.train_no)}));
     const rows=snapStationRows(stations,trainSegments(segments,{minX:hours[0].x,maxX:hours.at(-1).x,
       minY:Math.min(...stations.map(station=>station.y))-4,maxY:Math.max(...stations.map(station=>station.y))+4}));
-    graphPages.push({page:pageNumber,segments,labels,rows,hours});
+    // The minutes Bane NOR writes where a train stops: upright one- or
+    // two-digit numbers in the graph, off the hour axis.
+    const minuteMarks=pageItems.filter(item=>/^\d{1,2}$/.test(String(item.str || '').trim()) &&
+      Math.abs(Number(item.transform?.[1]) || 0)<0.05 && Math.abs(Number(item.transform?.[2]) || 0)<0.05 &&
+      item.y<=layout.hourYMin && item.x>=hours[0].x && item.x<=hours.at(-1).x)
+      .map(item=>({x:Number(item.x)+(Number(item.width) || 0)/2,y:Number(item.y)+(Number(item.height) || 0)/2}));
+    graphPages.push({page:pageNumber,segments,labels,rows,hours,minuteMarks});
   }
 
   const trains=trainsFromGraphPages(graphPages,{date,line});

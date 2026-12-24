@@ -225,7 +225,16 @@ export function placeLabel(label, segments) {
 // Splits a whole line that carries more than one train number (a train that
 // continues under a new number) between the numbers, preferring a stop or a
 // change of style as the place where the number changes.
-function splitByLabels(chain, placed) {
+// Where a train goes on under a new number it stops, and the graph writes
+// its minutes at that station (52748 Støren–Røros goes on as 52749 at Røros,
+// 13:30, and only passes Glåmos before it).
+const MINUTE_MARK_DISTANCE=16;
+function stopsAt(segment, rowsByPage, marksByPage) {
+  const point=segment.a, rows=rowsByPage.get(segment.page) || [], marks=marksByPage.get(segment.page) || [];
+  const row=rows.find(item=>Math.abs(item.y-point.y)<=ROW_TOLERANCE+0.5);
+  return Boolean(row && marks.some(mark=>Math.abs(mark.y-row.y)<=MINUTE_MARK_DISTANCE/2 && Math.abs(mark.x-point.x)<=MINUTE_MARK_DISTANCE));
+}
+function splitByLabels(chain, placed, stopNode=()=>false) {
   const sorted=[...placed].sort((a,b)=>a.position-b.position);
   const pieces=[];
   let start=0, current=sorted[0];
@@ -236,8 +245,10 @@ function splitByLabels(chain, placed) {
     let cut=-1, bestScore=Infinity;
     for(let node=from;node<=to && node<chain.length;node++) {
       const before=chain[node-1], after=chain[node];
+      // A stop drawn as a dwell or a change of line style is the surest sign;
+      // a station with its minutes written next is the next best.
       const preferred=styleKey(before)!==styleKey(after) || isHorizontal(before) || isHorizontal(after);
-      const score=(preferred?0:100)+Math.abs(node-(current.position+label.position)/2);
+      const score=(preferred?0:stopNode(after)?50:100)+Math.abs(node-(current.position+label.position)/2);
       if(score<bestScore) { bestScore=score; cut=node; }
     }
     if(cut<=start) cut=Math.min(chain.length-1,start+1);
@@ -297,6 +308,9 @@ export function routeOfSegments(segments, rows, minuteAt) {
 // {train_no,x,y,vx,vy,upx,upy,width,blue}. Returns train routes.
 export function trainsFromGraphPages(pages, {date, line}) {
   const chains=[];
+  const rowsByPage=new Map(pages.map(page=>[page.page,page.rows || []]));
+  const marksByPage=new Map(pages.map(page=>[page.page,page.minuteMarks || []]));
+  const stopNode=segment=>stopsAt(segment,rowsByPage,marksByPage);
   for(const page of pages) {
     if(!page.rows.length || page.hours.length<2) continue;
     const bounds={minX:page.hours[0].x,maxX:page.hours.at(-1).x,
@@ -351,7 +365,7 @@ export function trainsFromGraphPages(pages, {date, line}) {
   const pieces=[];
   for(const chain of chains) {
     if(merged.has(chain) || !chain.labels.length) continue;
-    for(const piece of splitByLabels(chain.segments,chain.labels)) {
+    for(const piece of splitByLabels(chain.segments,chain.labels,stopNode)) {
       const route=routeOfSegments(piece.segments,chain.rows,minuteAt);
       if(!route.length) continue;
       pieces.push({train_no:piece.train_no,route,

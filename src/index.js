@@ -17,6 +17,11 @@ const GRAPH_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const GRAPH_CACHE_SECONDS = 31 * 24 * 60 * 60;
 const MAX_WORK_GRAPH_BYTES = 350 * 1024;
 const GRAPH_PARSER_VERSION = 'v9';
+// Raised when the reading of train lines improves without a new parser
+// version: the scheduled job reads today's and later graphs again, while the
+// stored readings of days gone by stay (Bane NOR may no longer have them).
+// 2: a number changes where the minutes are written (52748 into 52749 at Røros).
+const GRAPH_PATH_REVISION = 2;
 const TRANSIENT_UPSTREAM_STATUSES = new Set([502, 503, 504]);
 const SECTION_STATION_CODES = LOCATIONS.filter(location=>location.kind==='Stasjon').map(location=>location.code);
 const SPLIT_GRAPH_LINES = new Set([7,23,24,25]);
@@ -786,7 +791,8 @@ async function dailyGraphLine(date, line, ctx, store, part=1, parts=1, forceChec
         return cached;
       }
       const remoteVersion=graphResponseVersion(head.headers);
-      if(remoteVersion && remoteVersion===cached.remote_version) {
+      const readAgain=(cached.path_revision || 1)<GRAPH_PATH_REVISION && date>=OSLO_DATE.format(new Date());
+      if(remoteVersion && remoteVersion===cached.remote_version && !readAgain) {
         const unchanged={...cached,checked_at:new Date().toISOString()};
         await storeGraphResult(cache,cacheKey,null,storeKey,unchanged,ctx);
         return unchanged;
@@ -818,7 +824,7 @@ async function dailyGraphLine(date, line, ctx, store, part=1, parts=1, forceChec
   if(cached?.content_hash===contentHash) {
     const unchanged={...cached,possible_work_trains:graphData.possible_work_trains,
       operational_markers:graphData.operational_markers,operational_sections:graphData.operational_sections,
-      remote_version:remoteVersion || cached.remote_version,checked_at:new Date().toISOString()};
+      remote_version:remoteVersion || cached.remote_version,checked_at:new Date().toISOString(),path_revision:GRAPH_PATH_REVISION};
     await storeGraphResult(cache,cacheKey,store,storeKey,unchanged,ctx,true);
     return unchanged;
   }
@@ -826,7 +832,7 @@ async function dailyGraphLine(date, line, ctx, store, part=1, parts=1, forceChec
   const data={date,line,numbers:[...new Set(graphData.numbers)],possible_work_trains:graphData.possible_work_trains,
     operational_markers:graphData.operational_markers,operational_sections:graphData.operational_sections,
     source_time:now,checked_at:now,
-    remote_version:remoteVersion,content_hash:contentHash};
+    remote_version:remoteVersion,content_hash:contentHash,path_revision:GRAPH_PATH_REVISION};
   await storeGraphResult(cache,cacheKey,store,storeKey,data,ctx,true);
   return data;
 }
