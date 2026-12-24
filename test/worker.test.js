@@ -1227,3 +1227,80 @@ test('daily graph PDFs come straight from Bane NOR, to open or to download', asy
     globalThis.fetch=originalFetch;
   }
 });
+
+test('graph rounds: Bane NOR not answering, a graph read without trains and a stopped job give alerts when they last', async () => {
+  const originalFetch=globalThis.fetch;
+  const values=new Map(), notifications=[];
+  const store={
+    async get(key,type){ const value=values.get(key); return type==='json' && value ? JSON.parse(value) : value || null; },
+    async put(key,value){ values.set(key,value); },
+    async delete(key){ values.delete(key); },
+    async list(){ return {keys:[],list_complete:true}; },
+  };
+  const date='2026-10-08';
+  const partsOf=line=>line===6?12:[7,23,24,25].includes(line)?2:1;
+  for(let line=1;line<=25;line++) for(let part=1;part<=partsOf(line);part++) {
+    const key=`daily-graph:v9:${date}:${line}${partsOf(line)>1?`:${part}-of-${partsOf(line)}`:''}`;
+    values.set(key,JSON.stringify({date,line,numbers:line===5?[]:['2150'],possible_work_trains:[],operational_markers:[],
+      operational_sections:[],checked_at:'2026-10-08T03:00:00Z',remote_version:'etag:"a"',content_hash:'x'}));
+  }
+  let banenor='block';
+  globalThis.fetch=async (url,options={})=>{
+    const href=String(url);
+    if(href.startsWith('https://ntfy.sh/')) { notifications.push({title:options.headers.Title,body:String(options.body)}); return new Response('ok'); }
+    if(href.includes('banenor.no/for-deg-i-bransjen')) return banenor==='block'
+      ? new Response('',{status:403}) : new Response('',{status:200,headers:{ETag:'"a"'}});
+    if(href.includes('getongoing')) return Response.json({Fares:[]});
+    return new Response('<Siri></Siri>');
+  };
+  const env={NTFY_TOPIC_URL:'https://ntfy.sh/test-topic',ROUTE_GRAPHS:store};
+  const run=async iso=>{ const waits=[]; await worker.scheduled({scheduledTime:Date.parse(iso)},env,{waitUntil(p){waits.push(p);}}); await Promise.all(waits); };
+  try {
+    // Bane NOR blocks the check: two rounds give no alert, the third does.
+    await run('2026-10-08T06:00:00+02:00');
+    await run('2026-10-08T06:03:00+02:00');
+    assert.equal(notifications.length,0);
+    await run('2026-10-08T06:06:00+02:00');
+    assert.equal(notifications.length,1);
+    assert.match(notifications[0].body,/Bane NOR svarer ikke når rutegraf 1, 2, 3, .*25 sjekkes \(Bane NOR svarte 403\)\. Siden viser sist tolkede versjon\. \(2026-10-08, 3 runder på rad\)/);
+    assert.match(notifications[0].body,/Rutegraf 5 ble tolket uten et eneste tognummer/);
+    // The parts are marked as possibly out of date for the boards.
+    assert.ok(JSON.parse(values.get(`graph-check-failed:v9:${date}`)).failed.includes('6:12'));
+    // Bane NOR answers again: only the empty graph is left, and a clean
+    // count starts over before it alerts again.
+    banenor='ok';
+    await run('2026-10-08T07:00:00+02:00');
+    assert.equal(JSON.parse(values.get('cron-status:graph-trouble:0')).count,1);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test('a board asking for today alerts when the graph job has stopped checking', async () => {
+  const originalFetch=globalThis.fetch;
+  const notifications=[], values=new Map();
+  const store={
+    async get(key,type){ const value=values.get(key); return type==='json' && value ? JSON.parse(value) : value || null; },
+    async put(key,value){ values.set(key,value); },
+  };
+  globalThis.fetch=async (url,options={})=>{
+    if(String(url).startsWith('https://ntfy.sh/')) { notifications.push({title:options.headers.Title,body:String(options.body)}); return new Response('ok'); }
+    return new Response('',{status:404});
+  };
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'}).format(new Date());
+  const env={NTFY_TOPIC_URL:'https://ntfy.sh/test-topic',ROUTE_GRAPHS:store};
+  const ask=async()=>{ const waits=[]; await worker.fetch(new Request(`https://togoversikt.no/api/daily-graphs-bundle?date=${today}&location=OSL`),env,{waitUntil(p){waits.push(p);}}); await Promise.all(waits); };
+  try {
+    values.set(`graph-check:v9:${today}`,JSON.stringify({checked_at:new Date(Date.now()-5*60*1000).toISOString()}));
+    await ask();
+    assert.equal(notifications.length,0,'sjekket for fem minutter siden: ikke noe varsel');
+    values.set(`graph-check:v9:${today}`,JSON.stringify({checked_at:new Date(Date.now()-45*60*1000).toISOString()}));
+    await ask();
+    await ask();
+    assert.equal(notifications.length,1,'ett varsel, ikke ett per tavle');
+    assert.equal(notifications[0].title,'Togoversikt: rutegrafene sjekkes ikke');
+    assert.match(notifications[0].body,/Dagens rutegrafer er ikke sjekket siden \d\d:\d\d/);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});

@@ -5826,34 +5826,22 @@ body {
 
 /* «Finn rutegrafer» */
 .graphs-source {
-  display: flex;
-  gap: 11px;
-  align-items: flex-start;
-  margin: 10px 0 14px;
-  padding: 12px 14px;
+  margin: 8px 0 12px;
+  padding: 8px 12px;
   border: 1px solid #bfe3cc;
   border-radius: var(--r-md);
   background: #eefaf2;
 }
 .graphs-source strong {
   display: block;
-  font-size: 15px;
+  font-size: 14px;
   color: #145c32;
 }
 .graphs-source p {
-  margin: 3px 0 0;
-  font-size: 13.5px;
-  line-height: 1.45;
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
   color: #2c4a38;
-}
-.graphs-source-dot {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin-top: 5px;
-  border-radius: 50%;
-  background: #22a35a;
-  box-shadow: 0 0 0 4px rgba(34, 163, 90, 0.18);
 }
 :root[data-theme="dark"] .graphs-source {
   border-color: #23573a;
@@ -5864,6 +5852,22 @@ body {
 }
 :root[data-theme="dark"] .graphs-source p {
   color: #b7d6c3;
+}
+/* Bare på telefon og nettbrett, der siden kan være lagt på hjemskjermen. */
+.graphs-back-tip {
+  display: none;
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+@media (pointer: coarse) {
+  .graphs-back-tip {
+    display: block;
+  }
+}
+:root[data-theme="dark"] .graphs-back-tip {
+  color: #9eb0c1;
 }
 .graphs-search {
   position: relative;

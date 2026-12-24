@@ -779,14 +779,20 @@ async function dailyGraphLine(date, line, ctx, store, part=1, parts=1, forceChec
       const heads=parseBudget?.heads;
       if(heads && !heads.has(url)) heads.set(url,request());
       const head=heads ? await heads.get(url) : await request();
-      if(!head.ok) return cached;
+      if(!head.ok) {
+        // The last parsed version stays in use, but the round reports that
+        // Bane NOR did not answer, so a lasting block gives an alert.
+        parseBudget?.unchecked?.push({line,part,error:`Bane NOR svarte ${head.status}`});
+        return cached;
+      }
       const remoteVersion=graphResponseVersion(head.headers);
       if(remoteVersion && remoteVersion===cached.remote_version) {
         const unchanged={...cached,checked_at:new Date().toISOString()};
         await storeGraphResult(cache,cacheKey,null,storeKey,unchanged,ctx);
         return unchanged;
       }
-    } catch {
+    } catch(error) {
+      parseBudget?.unchecked?.push({line,part,error:errorMessage(error)});
       return cached;
     }
   }
@@ -898,10 +904,12 @@ async function warmDailyGraphs(date, ctx, store, parser=null) {
   const tasks=allGraphTasks();
   let completed=0;
   const errors=[], toParse=[];
-  const parseBudget={remaining:parser?0:4,heads:new Map()};
+  const parseBudget={remaining:parser?0:4,heads:new Map(),unchecked:[]};
+  const numbers=new Map();
   await eachWithLimit(tasks,GRAPH_CONCURRENCY,async task=>{
     try {
-      await dailyGraphLine(date,task.line,ctx,store,task.part,task.parts,true,false,parseBudget);
+      const data=await dailyGraphLine(date,task.line,ctx,store,task.part,task.parts,true,false,parseBudget);
+      if(Array.isArray(data?.numbers)) numbers.set(`${task.line}:${task.part}`,data.numbers.length);
       completed++;
     } catch(error) {
       // Én utilgjengelig graf skal ikke stoppe sjekken av de andre.
@@ -913,12 +921,51 @@ async function warmDailyGraphs(date, ctx, store, parser=null) {
   await eachWithLimit(toParse,GRAPH_CONCURRENCY,async task=>{
     try { await parseGraphPartElsewhere(parser,date,task); completed++; }
     // A part that could not be parsed now stays pending for the next round.
-    catch(error) { errors.push({line:task.line,part:task.part,error:errorMessage(error),deferred:true}); }
+    catch(error) { errors.push({line:task.line,part:task.part,error:errorMessage(error),deferred:true,parser_failed:true}); }
   });
   const order=new Map(tasks.map((task,index)=>[`${task.line}:${task.part}`,index]));
   errors.sort((a,b)=>order.get(`${a.line}:${a.part}`)-order.get(`${b.line}:${b.part}`));
   const deferred=errors.filter(error=>error.deferred).length;
-  return {attempted:tasks.length,completed,deferred,parsed_elsewhere:toParse.length,errors};
+  // A graph with no train numbers in any part has not been read right: every
+  // graph has trains on it (69 to over 3000 numbers on 24 December 2026), so
+  // Bane NOR has most likely changed the PDF. Only graphs read whole count.
+  const lines=[...new Set(tasks.map(task=>task.line))];
+  const emptyLines=lines.filter(line=>{
+    const parts=tasks.filter(task=>task.line===line).map(task=>numbers.get(`${task.line}:${task.part}`));
+    return parts.every(count=>count!=null) && parts.reduce((sum,count)=>sum+count,0)===0;
+  });
+  const unchecked=parseBudget.unchecked.sort((a,b)=>order.get(`${a.line}:${a.part}`)-order.get(`${b.line}:${b.part}`));
+  return {attempted:tasks.length,completed,deferred,parsed_elsewhere:toParse.length,errors,unchecked,empty_lines:emptyLines};
+}
+
+// What a graph round found wrong that is not an outright failure: Bane NOR not
+// answering the check (the last version stays in use), a graph read without
+// a single train number, and parts the parser could not take. One round of it
+// is often a passing hiccup; an alert comes when it lasts.
+export function graphRoundTrouble(result) {
+  const trouble=[];
+  const lineList=items=>[...new Set(items.map(item=>item.line))].join(', ');
+  const unchecked=result.unchecked || [];
+  if(unchecked.length) trouble.push(`Bane NOR svarer ikke når rutegraf ${lineList(unchecked)} sjekkes (${unchecked[0].error}). Siden viser sist tolkede versjon.`);
+  for(const line of result.empty_lines || []) trouble.push(`Rutegraf ${line} ble tolket uten et eneste tognummer. Bane NOR kan ha endret PDF-en.`);
+  const parserFailed=(result.errors || []).filter(error=>error.parser_failed);
+  if(parserFailed.length) trouble.push(`Tolkingen av ${parserFailed.length} rutegrafdeler feilet (rutegraf ${lineList(parserFailed)}: ${parserFailed[0].error}).`);
+  return trouble;
+}
+// Rounds for one date come every third minute. How many in a row have had
+// trouble, this one included; a clean round in between starts over.
+const GRAPH_TROUBLE_ALERT_AFTER=3;
+async function graphTroubleStreak(store, key, scheduledAt) {
+  if(!store) return GRAPH_TROUBLE_ALERT_AFTER;
+  try {
+    const previous=await store.get(key,'json');
+    const since=previous ? scheduledAt.getTime()-Date.parse(previous.at) : Infinity;
+    const count=since>0 && since<=4*60*1000 ? Number(previous.count || 0)+1 : 1;
+    await store.put(key,JSON.stringify({count,at:scheduledAt.toISOString()}),{expirationTtl:60*60});
+    return count;
+  } catch {
+    return GRAPH_TROUBLE_ALERT_AFTER;
+  }
 }
 
 function summarizeGraphData(data, locationCode, candidates=[]) {
@@ -968,7 +1015,8 @@ function graphFailureKey(date) {
 async function storeGraphCheck(store, date, result, roundStart) {
   if(!store) return;
   const checkedAt=roundStart.toISOString();
-  const failed=(result.errors || []).map(error=>`${error.line}:${error.part}`);
+  // Parts Bane NOR did not answer for may be out of date: shown as such.
+  const failed=[...result.errors || [],...result.unchecked || []].map(error=>`${error.line}:${error.part}`);
   // Deferred parts have a version at Bane NOR that is not parsed yet.
   const pending=(result.errors || []).filter(error=>error.deferred).map(error=>`${error.line}:${error.part}`);
   if(failed.length) await store.put(graphFailureKey(date),JSON.stringify({at:checkedAt,failed,pending}),{expirationTtl:2*60*60});
@@ -999,7 +1047,23 @@ async function cachedDailyGraphLine(date, line, store, part=1, parts=1, check=nu
 
 // One request per location: returns every graph part that is already parsed
 // and lists the parts the client must still fetch individually.
-async function dailyGraphBundle(request, store) {
+// The scheduled job checks today's graphs every third minute. If the last
+// check is long gone, the job has stopped (or cannot write to KV): the board
+// that asks, sends the alert, at most once every six hours.
+const GRAPH_CHECK_STALE_MS=30*60*1000;
+function alertOnStaleGraphCheck(env, ctx, date, checkedAt, now=new Date()) {
+  if(date!==OSLO_DATE.format(now) || !env?.NTFY_TOPIC_URL) return false;
+  const time=Date.parse(checkedAt || '');
+  if(Number.isFinite(time) && now.getTime()-time<GRAPH_CHECK_STALE_MS) return false;
+  const since=Number.isFinite(time) ? `siden ${new Date(time).toLocaleTimeString('nb-NO',{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit'})}` : 'i dag';
+  const sent=notifyNtfy(env,'Togoversikt: rutegrafene sjekkes ikke',
+    `Dagens rutegrafer er ikke sjekket ${since}. Den planlagte jobben går trolig ikke, så rutegraftog og OBS-bokser kan være utdaterte.`,
+    `graph-check-stale:${date}`,6*60*60);
+  ctx?.waitUntil?.(sent);
+  return true;
+}
+
+async function dailyGraphBundle(request, store, env=null, ctx=null) {
   const url=new URL(request.url), date=url.searchParams.get('date') || '';
   if(!dateWithinQueryWindow(date)) return Response.json({detail:'Datoen må være gyldig og innenfor 31 dager'},{status:400});
   const locationCode=String(url.searchParams.get('location') || '').toUpperCase();
@@ -1021,6 +1085,7 @@ async function dailyGraphBundle(request, store) {
     const current=Number.isFinite(failureTime) && (!Number.isFinite(markerTime) || failureTime>=markerTime);
     check={checked_at:Number.isFinite(markerTime)?marker.checked_at:null,
       failed:current?failure.failed || []:[],pending:current?failure.pending || []:[]};
+    alertOnStaleGraphCheck(env,ctx,date,check.checked_at);
   }
   const results=await Promise.all(tasks.map(task=>cachedDailyGraphLine(date,task.line,store,task.part,task.parts,check)));
   const loaded=results.filter(Boolean);
@@ -1427,7 +1492,7 @@ export default {
       else if (url.pathname === '/api/togkart-archive') response=await togkartArchive(request,env,ctx);
       else if (url.pathname === '/api/archive-days') response=await archiveDays(env,ctx);
       else if (url.pathname === '/api/daily-graphs') response=await dailyGraphMatches(request,ctx,env.ROUTE_GRAPHS);
-      else if (url.pathname === '/api/daily-graphs-bundle') response=await dailyGraphBundle(request,env.ROUTE_GRAPHS);
+      else if (url.pathname === '/api/daily-graphs-bundle') response=await dailyGraphBundle(request,env.ROUTE_GRAPHS,env,ctx);
       else if (url.pathname === '/api/daily-graph-lines') response=dailyGraphLines(request);
       else if (url.pathname === '/api/daily-graph-pdf') response=await dailyGraphPdf(request);
       else if (url.pathname === '/api/daily-graph-train') response=await dailyGraphTrain(request,env.ROUTE_GRAPHS);
@@ -1525,7 +1590,13 @@ export default {
         Object.assign(log,{graph_date:graphDate,graphs_attempted:result.attempted,graphs_completed:result.completed,
           graphs_deferred:result.deferred,graphs_parsed_elsewhere:result.parsed_elsewhere,graph_errors:failures.length});
         // The day after tomorrow may not be published yet; that is no error.
-        if(failures.length && days<2) problems.push(`${failures.length} rutegrafdeler feilet (${graphDate})`);
+        if(failures.length && days<2) problems.push(`${failures.length} rutegrafdeler feilet (${graphDate}): ${failures.slice(0,3).map(error=>`rutegraf ${error.line}: ${error.error}`).join('; ')}`);
+        const trouble=days<2 ? graphRoundTrouble(result) : [];
+        if(trouble.length) {
+          log.graph_trouble=trouble;
+          log.graph_trouble_rounds=await graphTroubleStreak(env.ROUTE_GRAPHS,`cron-status:graph-trouble:${days}`,scheduledAt);
+          if(log.graph_trouble_rounds>=GRAPH_TROUBLE_ALERT_AFTER) problems.push(...trouble.map(item=>`${item} (${graphDate}, ${log.graph_trouble_rounds} runder på rad)`));
+        }
       } else if(minute===5) {
         try { log.retention=await maintainKvRetention(env.ROUTE_GRAPHS,scheduledAt,30); }
         catch(error) { log.retention_error=errorMessage(error); problems.push(`KV-retention: ${log.retention_error}`); }

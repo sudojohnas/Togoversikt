@@ -1059,6 +1059,51 @@ test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra
   assert.deepEqual(errors, []);
 });
 
+test('Last ned: PDF-fil på PC, delingsmenyen med PDF-en på iPhone, og tips om å dra tilbake', async t => {
+  const pdf = '%PDF-1.4 rutegraf';
+  const {server, url} = await startServer({
+    '/api/daily-graph-pdf': req => {
+      const download = new URL(req.url, 'http://x').searchParams.get('download') === '1';
+      return [200, 'application/pdf', pdf, {'content-disposition': `${download ? 'attachment' : 'inline'}; filename="rutegraf-1-${DATE}.pdf"`}];
+    },
+  });
+  t.after(() => server.close());
+  const errors = [];
+  // PC: lenken laster ned filen, og tipset om å dra tilbake vises ikke.
+  const desktop = await browser.newContext({viewport: {width: 1280, height: 860}, acceptDownloads: true});
+  const page = await desktop.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  await page.clock.setFixedTime(NOW);
+  await page.goto(url);
+  await page.click('#graphs-open');
+  assert.equal(await page.locator('.graphs-source-dot').count(), 0, 'ingen grønn prikk');
+  assert.ok(!(await page.locator('.graphs-back-tip').isVisible()), 'tipset om å dra tilbake er bare for telefon');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.graphs-download-link').first().click()]);
+  assert.equal(download.suggestedFilename(), `rutegraf-1-${DATE}.pdf`);
+  await desktop.close();
+  // iPhone: delingsmenyen åpnes med PDF-en som fil, så den kan arkiveres i Filer.
+  const phone = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'});
+  await phone.addInitScript(() => {
+    window.__shared = [];
+    navigator.canShare = data => Boolean(data?.files?.length);
+    navigator.share = async data => { const file = data.files[0]; window.__shared.push({name: file.name, type: file.type, text: await file.text()}); };
+  });
+  const mobile = await phone.newPage();
+  mobile.on('pageerror', error => errors.push(error.message));
+  await mobile.clock.setFixedTime(NOW);
+  await mobile.goto(url);
+  await mobile.click('#graphs-open');
+  assert.match(await mobile.locator('.graphs-back-tip').innerText(), /Dra fingeren fra venstre kant av skjermen mot høyre/);
+  await mobile.locator('.graphs-download-link').first().click();
+  await mobile.waitForFunction(() => window.__shared.length === 1);
+  assert.deepEqual(await mobile.evaluate(() => window.__shared[0]), {name: `rutegraf-1-${DATE}.pdf`, type: 'application/pdf', text: pdf});
+  assert.equal(mobile.url(), url + '/', 'siden blir stående');
+  assert.equal(await mobile.locator('.graphs-download-link').first().innerText(), 'Last ned');
+  await phone.close();
+  assert.deepEqual(errors, []);
+});
+
 test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', async t => {
   const {server, url} = await startServer();
   const context = await browser.newContext({viewport: {width: 390, height: 844}});

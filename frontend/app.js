@@ -1891,6 +1891,43 @@ $('graphs-open').addEventListener('click', () => {
 });
 window.addEventListener('resize', () => { if ($('graphs-dialog').open) fitGraphNames(); });
 $('graphs-close').addEventListener('click', () => $('graphs-dialog').close());
+// «Last ned» på iPhone og iPad: Safari, og særlig siden lagt på hjemskjermen,
+// viser PDF-en i stedet for å laste den ned. Der hentes PDF-en, og
+// delingsmenyen åpnes med filen, så den kan arkiveres i Filer. Andre steder
+// laster lenken ned filen som vanlig.
+const isAppleTouch = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const graphPdfFiles = new Map();
+async function shareGraphPdf(link) {
+  const href = link.getAttribute('href'), name = link.getAttribute('download') || 'rutegraf.pdf';
+  let file = graphPdfFiles.get(href);
+  if (!file) {
+    link.textContent = 'Henter …';
+    try {
+      const response = await fetch(href);
+      if (!response.ok || !String(response.headers.get('Content-Type') || '').includes('pdf')) throw new Error('ingen pdf');
+      file = new File([await response.blob()], name, {type: 'application/pdf'});
+      graphPdfFiles.set(href, file);
+    } catch {
+      link.textContent = 'Last ned';
+      window.open(href, '_blank', 'noopener');
+      return;
+    }
+  }
+  try {
+    await navigator.share({files: [file], title: name});
+    link.textContent = 'Last ned';
+  } catch (error) {
+    // Henting tok for lang tid til at Safari lot delingsmenyen åpnes: neste
+    // trykk deler filen som allerede er hentet.
+    link.textContent = error?.name === 'NotAllowedError' ? 'Lagre PDF' : 'Last ned';
+  }
+}
+$('graphs-list').addEventListener('click', e => {
+  const link = e.target.closest('.graphs-download-link');
+  if (!link || !isAppleTouch() || !navigator.canShare?.({files: [new File([''], 'x.pdf', {type: 'application/pdf'})]})) return;
+  e.preventDefault();
+  shareGraphPdf(link);
+});
 $('graphs-date-prev').addEventListener('click', () => setGraphsDate(nextDateString(graphsDate(), -1)));
 $('graphs-date-next').addEventListener('click', () => setGraphsDate(nextDateString(graphsDate(), 1)));
 $('graphs-date').addEventListener('change', () => setGraphsDate($('graphs-date').value));
