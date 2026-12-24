@@ -6178,3 +6178,19 @@ body {
   border-radius: 1px;
   background: currentColor;
 }
+/* Safari og Chrome legger sifrene ulikt i linjen. Der det går, klippes
+   kantene mot streken til selve sifrene (grunnlinjen under den første tiden,
+   toppen av sifrene over den andre), så luften rundt streken blir lik i alle
+   skrifter. Ytterkantene står urørt, så tiden står på linje med ruta. */
+@supports (text-box: trim-both cap alphabetic) {
+  .graph-window b:first-child {
+    text-box: trim-end cap alphabetic;
+  }
+  .graph-window b.graph-until {
+    text-box: trim-start cap alphabetic;
+  }
+  .graph-window .graph-dash {
+    height: 2px;
+    margin: 6px 0;
+  }
+}
