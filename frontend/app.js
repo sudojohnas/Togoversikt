@@ -451,10 +451,16 @@ function graphUntil(x) {
   return `<span class="graph-dash" aria-hidden="true">–</span><b class="graph-until"><span class="sr-only">til </span>${esc(x.graph_until)}</b>`;
 }
 
+// Et tog bare fra rutegrafen som har stasjoner uten tid på veien, er et
+// mulig arbeidstog. Det står etter togtypen «Ukjent» på tavla.
+function possibleWorkTrain(x) {
+  return Boolean(x.graph_only && (x.graph_until || (x.graph_whole_route || x.graph_route || []).some(stop => !stop.time)));
+}
+
 function tableTrain(x) {
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const category = filterCategory(x);
-  const type = category !== 'Persontog' ? ` · ${esc(category)}` : '';
+  const type = possibleWorkTrain(x) ? ' · Mulig arbeidstog' : category !== 'Persontog' ? ` · ${esc(category)}` : '';
   return `<div class="tr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="tr-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}${type}</div>${unconfirmedNote(x)}`;
 }
 
@@ -556,7 +562,7 @@ function mobileCard(x) {
   const platform = String(x.platform || '').trim();
   return `<td class="mcard">
       <div class="mc-time${x.graph_until ? ' graph-window' : ''}"><b>${esc(time)}</b>${event}</div>
-      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
+      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${possibleWorkTrain(x) ? '<div class="mc-meta mc-work">Mulig arbeidstog</div>' : ''}${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
       <div class="mc-status">${mobileStatus(x)}</div>
       <div class="mc-track"><small>Spor</small><b>${esc(platform || '–')}</b></div>
     </td>`;

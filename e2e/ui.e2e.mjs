@@ -1778,6 +1778,7 @@ test('mulig arbeidstog som passerer uten tid: på tavla med tidsrommet, og «Ved
   assert.equal(await row.locator('.mc-time .graph-dash').getAttribute('aria-hidden'), 'true');
   assert.match(text, /Lillestrøm → Drammen/);
   assert.match(text, /Tid ikke fastsatt/);
+  assert.equal(await row.locator('.mc-work').innerText(), 'Mulig arbeidstog');
   assert.match((await page.locator('#rows .train-row', {hasText: '55223'}).first().locator('.mc-time').textContent()), /^11:30–til 12:20$/);
   assert.equal(await page.locator('#rows .train-row', {hasText: '55221'}).count(), 0);
   await row.click();

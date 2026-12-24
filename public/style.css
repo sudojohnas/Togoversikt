@@ -6163,19 +6163,18 @@ body {
   width: max-content;
 }
 .graph-window b {
-  line-height: 0.92 !important;
+  line-height: 1 !important;
 }
 .graph-window .graph-dash {
   display: grid;
   place-items: center;
-  height: 5px;
+  height: 8px;
   font-size: 0;
 }
 .graph-window .graph-dash::before {
   content: '';
-  width: 10px;
+  width: 18px;
   height: 2px;
   border-radius: 1px;
   background: currentColor;
-  transform: translateY(-1px);
 }
