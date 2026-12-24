@@ -1153,7 +1153,7 @@ function formationHtml(formation, open) {
   const legend = [...[...used].map(key => `<span>${serviceIcon(key)}${SERVICE_ICONS[key][0]}</span>`),
     closed ? `<span><i class="formation-closed-swatch"></i>${closed} ${closed === 1 ? 'vogn' : 'vogner'} stengt</span>` : ''].filter(Boolean).join('');
   return `<div class="formation">
-    <button id="formation-toggle" class="formation-toggle" type="button" aria-expanded="${open}" aria-controls="formation-detail">${esc(formationSummary(formation))} <b>· <span class="formation-toggle-text">${open ? 'Skjul vogner' : 'Vis vogner'}</span></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button id="formation-toggle" class="formation-toggle" type="button" aria-expanded="${open}" aria-controls="formation-detail"><span class="formation-toggle-summary">${esc(formationSummary(formation))}</span> <b>· <span class="formation-toggle-text">${open ? 'Skjul vogner' : 'Vis vogner'}</span></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div id="formation-detail" class="formation-detail"${open ? '' : ' hidden'}><div class="formation-direction">Kjøreretning ikke oppgitt</div><div class="formation-sets">${sets}</div>${legend ? `<div class="formation-legend">${legend}</div>` : ''}</div>
   </div>`;
 }
@@ -1312,7 +1312,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       graphLinks=[{line:sourceLine,name:known?.name || dailyGraphName(sourceLine),url:sourceUrl},...graphLinks.filter(link=>link.url!==sourceUrl)];
     }
     const sourceLinks=graphLinks.length ? `<div class="detail-source-links"><span>Rutegraf hos Bane NOR</span>${graphLinks.map(link=>
-      `<a class="detail-source-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.name)} <span aria-hidden="true">↗</span></a>`
+      `<a class="detail-source-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer"><span class="detail-source-name">${esc(link.name)}</span> <span aria-hidden="true">↗</span></a>`
     ).join('')}</div>` : '';
     // The line (R12, L1, FLY2 …) as a small sign in front of the route, as on the board.
     const lineNo = [x.line, item?.line].find(line => line && line !== '-' && !/^graf\b/i.test(String(line))) || '';
@@ -1802,12 +1802,13 @@ $('filter-close').addEventListener('click', () => $('filter-dialog').close());
 let graphsStation = null;
 // Navnet står på én linje. Bare rutegraf 22 har et navn for langt til det.
 const GRAPH_LIST_NAMES = {22: 'Skifteområde Kongsberg IV og Hønefoss VII'};
-// Et navn som ikke får plass, får litt mindre skrift, ned til 10,5 px.
+// Et navn som ikke får plass, får litt mindre skrift, ned til 9,5 px (bare
+// med en bred skrift på en smal skjerm; Inter, SF og Roboto trenger 11 px).
 function fitGraphNames() {
   for (const el of document.querySelectorAll('#graphs-list .graphs-name')) {
     el.style.fontSize = '';
     let size = parseFloat(getComputedStyle(el).fontSize);
-    while (el.scrollWidth > el.clientWidth + 0.5 && size > 10.5) {
+    while (el.scrollWidth > el.clientWidth + 0.5 && size > 9.5) {
       size -= 0.5;
       el.style.fontSize = `${size}px`;
     }

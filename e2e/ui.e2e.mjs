@@ -712,6 +712,11 @@ test('vognene fyller bredden i togvisningen, med ett og to sett', async t => {
     for (const [no, sets] of [['2150', 1], ['823', 2]]) {
       await page.locator('#rows .train-row', {hasText: no}).first().click();
       await page.waitForSelector('#formation-toggle');
+      // Ord som holdes sammen ligger aldri rett i en flex- eller grid-boks: der
+      // ville hver bit få boksens mellomrom («Type 75 ·  1 sett ·  5 vogner»).
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('keep-together')]
+        .map(kt => kt.parentElement).filter(el => el.getClientRects().length && /flex|grid/.test(getComputedStyle(el).display))
+        .map(el => el.className)), []);
       // Lukket er sammensetningen én tekstlinje, ikke en 42 px høy knapp med luft rundt.
       const closed = await page.evaluate(() => {
         const toggle = document.getElementById('formation-toggle').getBoundingClientRect();
@@ -1058,7 +1063,7 @@ test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra
       name: el.textContent, fits: el.scrollWidth <= el.clientWidth + 0.5, lines: el.getClientRects().length, size: parseFloat(getComputedStyle(el).fontSize)})));
     for (const name of names) {
       assert.ok(name.fits && name.lines === 1, `«${name.name}» står ikke på én linje (${width} px)`);
-      assert.ok(name.size >= 10.5, `«${name.name}» har for liten skrift (${width} px)`);
+      assert.ok(name.size >= 9.5,`«${name.name}» har for liten skrift (${width} px)`);
     }
     assert.ok(await page.$$eval('.graphs-item', rows => rows.every(row => row.scrollWidth <= row.clientWidth + 1)), `en rad går ut av vinduet (${width} px)`);
   }
