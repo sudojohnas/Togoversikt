@@ -6153,3 +6153,29 @@ body {
     display: none;
   }
 }
+
+/* Tog uten fast tid her: «08:34 – 09:35» under hverandre, med en kort
+   strek midt mellom tidene. */
+.mc-time.graph-window,
+.tt.graph-window {
+  display: grid;
+  justify-items: center;
+  width: max-content;
+}
+.graph-window b {
+  line-height: 0.92 !important;
+}
+.graph-window .graph-dash {
+  display: grid;
+  place-items: center;
+  height: 5px;
+  font-size: 0;
+}
+.graph-window .graph-dash::before {
+  content: '';
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: translateY(-1px);
+}

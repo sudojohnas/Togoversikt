@@ -1774,10 +1774,11 @@ test('mulig arbeidstog som passerer uten tid: på tavla med tidsrommet, og «Ved
   const row = page.locator('#rows .train-row', {hasText: '55219'}).first();
   await row.waitFor();
   const text = (await row.innerText()).replace(/\s+/g, ' ');
-  assert.match(text, /12:30 til 13:30/);
+  assert.deepEqual(await row.locator('.mc-time').evaluate(el => [...el.children].map(child => child.textContent)), ['12:30', '–', 'til 13:30']);
+  assert.equal(await row.locator('.mc-time .graph-dash').getAttribute('aria-hidden'), 'true');
   assert.match(text, /Lillestrøm → Drammen/);
   assert.match(text, /Tid ikke fastsatt/);
-  assert.match((await page.locator('#rows .train-row', {hasText: '55223'}).first().innerText()).replace(/\s+/g, ' '), /11:30 til 12:20/);
+  assert.match((await page.locator('#rows .train-row', {hasText: '55223'}).first().locator('.mc-time').textContent()), /^11:30–til 12:20$/);
   assert.equal(await page.locator('#rows .train-row', {hasText: '55221'}).count(), 0);
   await row.click();
   await page.waitForSelector('#detail-content #route.graph-route');

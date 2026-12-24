@@ -441,8 +441,14 @@ function tableTime(x) {
   const planned = (delayed || earlyMinutes(x)) && x.planned_time && x.planned_time !== x.time
     ? `<small><span class="planned-word">Planlagt </span><span class="planned-clock">${esc(x.planned_time)}</span></small>` : '';
   // A possible work train that passes without a time here: the time between.
-  const until = x.graph_until ? `<small class="graph-until">til ${esc(x.graph_until)}</small>` : '';
-  return `<span class="tt ${rowClass(x)}"><b>${esc(time)}</b>${planned}${until}</span>`;
+  if (x.graph_until) return `<span class="tt graph-window ${rowClass(x)}"><b>${esc(time)}</b>${graphUntil(x)}</span>`;
+  return `<span class="tt ${rowClass(x)}"><b>${esc(time)}</b>${planned}</span>`;
+}
+
+// Tidsrommet til et tog uten fast tid her: tidene under hverandre med en
+// strek mellom. Skjermlesere hører «til».
+function graphUntil(x) {
+  return `<span class="graph-dash" aria-hidden="true">–</span><b class="graph-until"><span class="sr-only">til </span>${esc(x.graph_until)}</b>`;
 }
 
 function tableTrain(x) {
@@ -543,13 +549,13 @@ function mobileCard(x) {
   // På mobil står «Passerer» bare under tiden. Et tog som venter og har to
   // tider, står med ankomst og avgang.
   const passingLabel = x.passing_row || (x.passing && boardMode !== 'both');
-  const event = x.graph_until ? `<small class="graph-until">til ${esc(x.graph_until)}</small>`
+  const event = x.graph_until ? graphUntil(x)
     : passingLabel ? '<small class="mc-passing">Passerer</small>'
     : boardMode === 'both' ? `<small>${eventLabel(x)}</small>` : '';
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const platform = String(x.platform || '').trim();
   return `<td class="mcard">
-      <div class="mc-time"><b>${esc(time)}</b>${event}</div>
+      <div class="mc-time${x.graph_until ? ' graph-window' : ''}"><b>${esc(time)}</b>${event}</div>
       <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
       <div class="mc-status">${mobileStatus(x)}</div>
       <div class="mc-track"><small>Spor</small><b>${esc(platform || '–')}</b></div>
