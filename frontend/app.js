@@ -1528,7 +1528,7 @@ syncPickerButtons();
 // any dialog is open and put it back where it was when the last one closes.
 let lockedScrollY = null;
 function syncPageScrollLock() {
-  const open = Boolean(document.querySelector('dialog[open]')) || !$('site-menu-panel').hidden;
+  const open = Boolean(document.querySelector('dialog[open]'));
   if (open && lockedScrollY === null) {
     lockedScrollY = window.scrollY;
     document.body.style.top = `-${lockedScrollY}px`;
@@ -1626,15 +1626,12 @@ const menuToggle = $('menu-toggle');
 const siteMenuPanel = $('site-menu-panel');
 const trainMapFrame = $('train-map-frame');
 
+// «Verktøykassa» på startsiden folder seg ut nedover på siden, så hele
+// lista får plass også på en liten telefon.
 function setMenuOpen(open) {
   siteMenuPanel.hidden = !open;
-  // Blurred backdrop like the dialogs. Tapping it closes the menu, also on
-  // iPhone, where taps on plain page content never reach a document listener.
-  $('site-menu-backdrop').hidden = !open;
-  syncPageScrollLock();
   menuToggle.setAttribute('aria-expanded', String(open));
-  menuToggle.setAttribute('aria-label', open ? 'Lukk meny' : 'Åpne meny');
-  if (open) $('open-train-map').focus({preventScroll: true});
+  menuToggle.closest('.toolbox')?.classList.toggle('open', open);
 }
 
 function showTrainMap() {
@@ -1650,11 +1647,10 @@ function hideTrainMap() {
   $('train-map-view').hidden = true;
   $('overview-view').hidden = false;
   history.replaceState(null, '', `${location.pathname}${location.search}`);
-  menuToggle.focus();
+  if (!$('welcome').hidden) menuToggle.focus({preventScroll: true});
 }
 
 menuToggle.addEventListener('click', () => setMenuOpen(siteMenuPanel.hidden));
-$('site-menu-backdrop').addEventListener('click', () => setMenuOpen(false));
 $('open-train-map').addEventListener('click', showTrainMap);
 $('close-train-map').addEventListener('click', hideTrainMap);
 trainMapFrame.addEventListener('load', () => $('train-map-loading').classList.add('loaded'));
@@ -1882,6 +1878,7 @@ function resetGraphsSearch() {
   drawGraphsList(null);
 }
 $('graphs-open').addEventListener('click', () => {
+  setMenuOpen(false);
   graphsChosenDate = '';
   syncGraphsDate();
   resetGraphsSearch();

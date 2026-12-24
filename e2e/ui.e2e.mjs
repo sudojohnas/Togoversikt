@@ -847,34 +847,39 @@ test('ankomster før «Fra» skjules på mobil når toget har avgangskort, og pr
   assert.deepEqual(errors, []);
 });
 
-test('menyen får uskarp bakgrunn og lukkes ved trykk utenfor', async t => {
-  const {page, errors} = await openBoard(t);
-  await page.click('#menu-toggle');
-  assert.ok(await page.locator('#site-menu-panel').isVisible());
-  assert.ok(await page.locator('#site-menu-backdrop').isVisible());
-  // Trykk nederst på siden, utenfor menypanelet.
-  await page.mouse.click(195, 820);
+test('Verktøykassa folder ut lenkene på startsiden og lukkes igjen', async t => {
+  const {server, url} = await startServer();
+  const context = await browser.newContext({viewport: {width: 390, height: 844}});
+  const page = await context.newPage();
+  t.after(async () => { await context.close(); server.close(); });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.clock.setFixedTime(NOW);
+  await page.goto(url);
   assert.ok(await page.locator('#site-menu-panel').isHidden());
-  assert.ok(await page.locator('#site-menu-backdrop').isHidden());
-  assert.equal(await page.locator('#menu-toggle').getAttribute('aria-expanded'), 'false');
-  assert.deepEqual(errors, []);
-});
-
-test('siden bak menyen står stille mens menyen er åpen', async t => {
-  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 420}});
-  await page.evaluate(() => scrollTo(0, 120));
-  const before = await page.evaluate(() => scrollY);
-  assert.ok(before > 0, 'siden må kunne rulles for at testen skal gi mening');
-  // Klikk uten at Playwright ruller knappen inn i bildet først.
-  await page.evaluate(() => document.getElementById('menu-toggle').click());
-  assert.equal(await page.evaluate(() => document.body.classList.contains('scroll-locked')), true);
-  await page.mouse.move(195, 400);
-  await page.mouse.wheel(0, 600);
-  await page.waitForTimeout(200);
-  assert.equal(await page.evaluate(() => document.body.style.top), `-${before}px`);
-  await page.keyboard.press('Escape');
+  await page.click('#menu-toggle');
+  assert.equal(await page.locator('#menu-toggle').getAttribute('aria-expanded'), 'true');
+  const names = await page.locator('#site-menu-panel [role=menuitem] strong').allInnerTexts();
+  assert.deepEqual(names, ['Finn rutegrafer', 'Togkart', 'OpenRailwayMap', 'ORV', 'Strekningsoversikt', 'Trasé', 'Dibas', 'Digital PATS', 'Målevognsbilder', 'FIDO']);
+  // Lista ligger i siden: den kan rulles, og «Slik bruker du» står under den.
   assert.equal(await page.evaluate(() => document.body.classList.contains('scroll-locked')), false);
-  assert.equal(await page.evaluate(() => scrollY), before);
+  const [panel, tips] = await page.evaluate(() => ['site-menu-panel', 'tips-open'].map(id => document.getElementById(id).getBoundingClientRect().top));
+  assert.ok(panel < tips, 'lista folder seg ut over tips-knappen');
+  // Trykk på knappen igjen lukker, og Escape lukker også.
+  await page.click('#menu-toggle');
+  assert.ok(await page.locator('#site-menu-panel').isHidden());
+  await page.click('#menu-toggle');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('#site-menu-panel').isHidden());
+  assert.equal(await page.locator('#menu-toggle').getAttribute('aria-expanded'), 'false');
+  // Togkart åpnes fra verktøykassa, og Lukk tar deg tilbake.
+  await page.click('#menu-toggle');
+  await page.route('**/togkart.banenor.no/**', route => route.fulfill({status: 200, contentType: 'text/html', body: ''}));
+  await page.click('#open-train-map');
+  assert.ok(await page.locator('#train-map-view').isVisible());
+  await page.click('#close-train-map');
+  assert.ok(await page.locator('#overview-view').isVisible());
+  assert.ok(await page.locator('#site-menu-panel').isHidden());
   assert.deepEqual(errors, []);
 });
 
@@ -974,21 +979,28 @@ test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra
   page.on('pageerror', error => errors.push(error.message));
   await page.clock.setFixedTime(NOW);
   await page.goto(url);
-  // Knappen står over «Slik bruker du Togoversikt», like stor som den.
-  const [graphs, tips] = await page.evaluate(() => ['graphs-open', 'tips-open'].map(id => {
+  // «Verktøykassa» står over «Slik bruker du Togoversikt», like stor som den.
+  const [toolbox, tips] = await page.evaluate(() => ['menu-toggle', 'tips-open'].map(id => {
     const r = document.getElementById(id).getBoundingClientRect();
     return {bottom: r.bottom, top: r.top, height: Math.round(r.height), width: Math.round(r.width)};
   }));
-  assert.ok(graphs.bottom <= tips.top, 'Finn rutegrafer skal stå over tips-knappen');
-  assert.equal(graphs.height, tips.height);
-  assert.equal(graphs.width, tips.width);
-  assert.equal(await page.locator('#graphs-open strong').innerText(), 'Finn rutegrafer');
-  assert.equal(await page.locator('#graphs-open small').innerText(), 'Raskt og enkelt');
+  assert.ok(toolbox.bottom <= tips.top, 'Verktøykassa skal stå over tips-knappen');
+  assert.equal(toolbox.height, tips.height);
+  assert.equal(toolbox.width, tips.width);
+  assert.equal(await page.locator('#menu-toggle strong').innerText(), 'Verktøykassa');
+  assert.equal(await page.locator('#menu-toggle small').innerText(), 'Rutegrafer, togkart, regelverk og jobbverktøy');
+  // Ingen Meny-knapp i toppen lenger, og ingen lenke til Bane NORs rutegrafside.
+  assert.equal(await page.locator('.topbar .menu-btn, .topbar #menu-toggle').count(), 0);
+  assert.equal(await page.locator('a[href*="daglige-rutegrafer"]').count(), 0);
   // Ingen farget strek øverst i de fire kortene.
   const stripes = await page.$$eval('.welcome-feature', cards => cards.map(card => getComputedStyle(card, '::before').content));
   assert.ok(stripes.every(content => content === 'none' || content === 'normal'), 'kortene skal ikke ha strek øverst');
 
+  assert.ok(await page.locator('#graphs-open').isHidden(), 'Finn rutegrafer ligger i verktøykassa');
+  await page.click('#menu-toggle');
+  assert.equal(await page.locator('#site-menu-panel [role=menuitem] strong').first().innerText(), 'Finn rutegrafer');
   await page.click('#graphs-open');
+  assert.ok(await page.locator('#site-menu-panel').isHidden(), 'verktøykassa lukkes når rutegrafene åpnes');
   await page.waitForSelector('#graphs-dialog[open]');
   assert.match(await page.locator('.graphs-source').innerText(), /direkte fra Bane NOR/);
   assert.equal(await page.locator('.graphs-item').count(), 25);
@@ -1052,6 +1064,7 @@ test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra
   await page.click('#graphs-close');
   assert.equal(await page.locator('#graphs-dialog').getAttribute('open'), null);
   // Åpnes på nytt med alle rutegrafene og datoen på tavla.
+  await page.click('#menu-toggle');
   await page.click('#graphs-open');
   assert.equal(await page.locator('.graphs-item').count(), 25);
   assert.equal(await page.locator('#graphs-date-label').innerText(), 'I dag, mandag 15. juni');
@@ -1075,6 +1088,7 @@ test('Last ned: PDF-fil på PC, delingsmenyen med PDF-en på iPhone, og tips om 
   page.on('pageerror', error => errors.push(error.message));
   await page.clock.setFixedTime(NOW);
   await page.goto(url);
+  await page.click('#menu-toggle');
   await page.click('#graphs-open');
   assert.equal(await page.locator('.graphs-source-dot').count(), 0, 'ingen grønn prikk');
   assert.ok(!(await page.locator('.graphs-back-tip').isVisible()), 'tipset om å dra tilbake er bare for telefon');
@@ -1093,6 +1107,7 @@ test('Last ned: PDF-fil på PC, delingsmenyen med PDF-en på iPhone, og tips om 
   mobile.on('pageerror', error => errors.push(error.message));
   await mobile.clock.setFixedTime(NOW);
   await mobile.goto(url);
+  await mobile.click('#menu-toggle');
   await mobile.click('#graphs-open');
   assert.equal(await mobile.locator('.graphs-back-tip').innerText(), 'Har du åpnet en rutegraf i appen og mangler tilbakeknappen? Dra fra venstre kant mot høyre for å komme tilbake.');
   assert.ok(await mobile.evaluate(() => document.querySelector('.graphs-source').nextElementSibling.classList.contains('graphs-back-tip')), 'tipset står rett under den grønne boksen');

@@ -4566,27 +4566,27 @@ body {
    endringer below it, with the same icon, padding and text sizes. */
 @media (max-width: 539px) {
   #tips-open,
-  #graphs-open {
+  #menu-toggle {
     gap: 6px;
     padding: 9px 8px;
   }
   #tips-open .tips-entry-icon,
-  #graphs-open .tips-entry-icon {
+  #menu-toggle .tips-entry-icon {
     width: 24px;
     height: 24px;
     border-radius: 7px;
   }
   #tips-open .tips-entry-icon svg,
-  #graphs-open .tips-entry-icon svg {
+  #menu-toggle .tips-entry-icon svg {
     width: 16px;
     height: 16px;
   }
   #tips-open .tips-entry-text strong,
-  #graphs-open .tips-entry-text strong {
+  #menu-toggle .tips-entry-text strong {
     font-size: clamp(11.5px, 3.2vw, 12.5px);
   }
   #tips-open .tips-entry-text small,
-  #graphs-open .tips-entry-text small {
+  #menu-toggle .tips-entry-text small {
     overflow: hidden;
     margin-top: 1px;
     font-size: clamp(10px, 2.85vw, 11px);
@@ -4594,7 +4594,7 @@ body {
     text-overflow: ellipsis;
   }
   #tips-open .tips-entry-chevron,
-  #graphs-open .tips-entry-chevron {
+  #menu-toggle .tips-entry-chevron {
     font-size: 20px;
   }
 }
@@ -6099,4 +6099,41 @@ body {
   border-color: #35536d;
   background: #10273a;
   color: #e8eff6;
+}
+
+/* «Verktøykassa» på startsiden: knappen folder ut lista rett under seg, i
+   siden, i stedet for et svevende panel. */
+.site-menu.toolbox {
+  position: relative;
+  z-index: auto;
+  margin-top: 8px;
+}
+.toolbox > .tips-entry {
+  margin-top: 0;
+}
+.toolbox .site-menu-panel {
+  position: static !important;
+  inset: auto !important;
+  width: auto !important;
+  max-height: none !important;
+  overflow: visible;
+  margin-top: 6px;
+  padding: 6px;
+  box-shadow: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  transform-origin: top center;
+}
+.toolbox-chevron {
+  transition: transform 0.15s var(--ease);
+}
+.toolbox.open .toolbox-chevron {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .toolbox-chevron,
+  .toolbox .site-menu-panel {
+    transition: none;
+    animation: none;
+  }
 }
