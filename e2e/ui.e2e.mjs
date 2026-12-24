@@ -2042,4 +2042,28 @@ test('EKSEMPELBILDER til tipssiden', {skip: !process.env.SHOTS}, async t => {
   const notice = page.locator('#operational-notices .operational-notice').first();
   await notice.waitFor();
   await notice.screenshot({path: `${process.env.SHOTS}/eksempel-obs.png`});
+  // Tavla stående og liggende, med de vanlige togene.
+  for (const [file, viewport] of [['mobil-staende.png', {width: 390, height: 844}], ['mobil-liggende.png', {width: 844, height: 390}]]) {
+    const board = await browser.newContext({viewport, deviceScaleFactor: 2});
+    const boardServer = await startServer();
+    t.after(async () => { await board.close(); boardServer.server.close(); });
+    const view = await board.newPage();
+    await view.clock.setFixedTime(NOW);
+    await view.goto(boardServer.url);
+    await view.fill('#station-search', 'Oslo S');
+    await view.locator('.suggestion').first().click();
+    await view.waitForSelector('#table-panel:not([hidden])');
+    await view.locator('#rows .train-row').first().waitFor();
+    await view.waitForTimeout(500);
+    if (viewport.width > viewport.height) {
+      // Fra Begge/Ankomst/Avgang og ned.
+      const top = await view.getByRole('button', {name: 'Begge', exact: true}).evaluate(el => el.getBoundingClientRect().top + window.scrollY);
+      await view.evaluate(y => window.scrollTo(0, y - 18), top);
+      await view.screenshot({path: `${process.env.SHOTS}/${file}`});
+    } else {
+      // Fra toppen og ned til kildeteksten under tavla.
+      const bottom = await view.locator('.note').first().evaluate(el => el.getBoundingClientRect().bottom + window.scrollY);
+      await view.screenshot({path: `${process.env.SHOTS}/${file}`, fullPage: true, clip: {x: 0, y: 0, width: viewport.width, height: Math.ceil(bottom + 16)}});
+    }
+  }
 });
