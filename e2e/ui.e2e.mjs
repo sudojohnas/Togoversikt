@@ -1793,8 +1793,8 @@ test('bunnteksten har ansvarsfraskrivelse, kilder, opphavsrett og kontakt, og ti
 // Lager eksempelbildene på tipssiden: SHOTS=public/tips npm run test:e2e -- --test-name-pattern=EKSEMPELBILDER
 test('EKSEMPELBILDER til tipssiden', {skip: !process.env.SHOTS}, async t => {
   const between = (no, from, to) => ({journey_id: `graph:${DATE}:6:${no}:${from}:pieces`, train_no: no, line_number: 6,
-    origin_code: 'LLS', destination_code: 'DRM', work_hint: true, pieces_read: true,
-    route: [{code: 'LLS', time: from, minute: 0}, {code: 'OSL', time: null, minute: null, untimed: true}, {code: 'DRM', time: to, minute: 0}]});
+    origin_code: 'ASR', destination_code: 'SKI', work_hint: true, pieces_read: true,
+    route: [{code: 'ASR', time: from, minute: 0}, {code: 'OSL', time: null, minute: null, untimed: true}, {code: 'SKI', time: to, minute: 0}]});
   const passing = [between('55219', '12:30', '13:30')];
   const bundle = {...GRAPH_BUNDLE, passing_work_trains: passing,
     operational_markers: [
@@ -1821,6 +1821,11 @@ test('EKSEMPELBILDER til tipssiden', {skip: !process.env.SHOTS}, async t => {
   await page.waitForSelector('#table-panel:not([hidden])');
   const row = page.locator('#rows .train-row', {hasText: '55219'}).first();
   await row.waitFor();
+  // Strekningen på én linje.
+  assert.equal(await row.locator('.mc-route').evaluate(el => {
+    const range = document.createRange(); range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+  }), 1);
   await row.screenshot({path: `${process.env.SHOTS}/eksempel-arbeidstog.png`});
   const notice = page.locator('#operational-notices .operational-notice').first();
   await notice.waitFor();
