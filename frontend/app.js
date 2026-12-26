@@ -1060,7 +1060,10 @@ function graphRouteHtml(route) {
     <p class="muted graph-route-foot">Tidene er de toget er tegnet inn med i rutegrafen. Rutegrafen viser ikke hvor toget stopper.</p>`;
 }
 
-function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, lastSeen, showPlanned}) {
+// plannedStop: a station the train stops at with only the plan shown (Reitan
+// between Røros and Støren). It has «Planlagt» over the times but looks like
+// any other stop: the small grey italic is for points it does not stop at.
+function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, lastSeen, showPlanned, plannedStop = () => false}) {
   if (!route.length) return '<div id="route" class="route-table"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
   const done = stop => stop.state === 'recorded' || stop.state === 'current';
   // Where the train stands now (Kom til Hamar), it has not left yet: the
@@ -1100,7 +1103,7 @@ function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, 
       times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-now"><span class="rt-exp">${esc(t)}</span></span>` : ''}</div>`;
     } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : stop.set_arrival ? setArrivalCell(stop) : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', departed(stop))}</div>`;
     const cls = ['rt-row', done(stop) ? 'done' : 'ahead', stop.state === 'current' ? 'current' : '', stop.passing ? 'passing' : 'stops',
-      isPlannedOnly(stop) ? 'route-planned-only' : '', planOnly ? 'no-live' : '', stop.estimated && !planOnly ? 'estimated' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
+      isPlannedOnly(stop) ? 'route-planned-only' : '', planOnly ? (plannedStop(stop) ? 'planned-stop' : 'no-live') : '', stop.estimated && !planOnly ? 'estimated' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
       i === 0 ? 'first' : '', i === route.length - 1 ? 'last' : '',
       i === liveIdx[0] ? 'first-live' : '', i === liveIdx.at(-1) ? 'last-live' : ''].filter(Boolean).join(' ');
     // Into this point the line has this point's colour; out of it, the next one's.
@@ -1295,6 +1298,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const onStretch = stop => Boolean(noRegistrationStretch(stop.code));
     const unregistered = stop => onStretch(stop) && !(stop.actual_arrival || stop.actual_departure || stop.actual);
     const shownPlanned = stop => withoutLiveData(stop) || (onStretch(stop) && !timed(stop));
+    const plannedStop = stop => onStretch(stop) && !stop.passing && !withoutLiveData(stop);
     const stretches = [...new Set(route.filter(unregistered).map(stop => noRegistrationStretch(stop.code)))];
     // Only the end the train comes to after the stretch: Støren for a train
     // to Trondheim, Røros for one to Hamar. A train that ends there (416 at
@@ -1322,7 +1326,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     const haltNote = x.halted
       ? `<p class="rt-cancel-note halt-note">Toget har stoppet på ${esc(x.halted.name)}. Det kom ${esc(x.halted.arrived)} og skulle gått ${esc(x.halted.departure)}, og står der fortsatt. Tidene videre er beregnet ut fra hvor lenge det har stått, og blir senere jo lenger det står.</p>`
       : x.uncertain_forecast ? '<p class="planned-note halt-note">Bane NOR melder at prognosen for toget er usikker.</p>' : '';
-    const routeView = (x.route || []).length ? haltNote + stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
+    const routeView = (x.route || []).length ? haltNote + stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned, plannedStop}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];
     try { graphLinks=await trainGraphsForJourney(locationCode,date,x.route || []); } catch {}
     const sourceUrl=x.source_url || item?.graph_url;

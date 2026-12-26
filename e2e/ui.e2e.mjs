@@ -1709,6 +1709,13 @@ test('Røros–Støren: tavla og togvisningen forklarer at Bane NOR ikke registr
   // Glåmos: no registration of its own, left Røros on time: its plan.
   const glamos = page.locator('#detail-content .rt-row', {hasText: 'Glåmos'});
   assert.match((await glamos.innerText()).replace(/\s+/g, ' '), /11:39/);
+  // Toget stopper der: et vanlig stopp med «Planlagt» over tidene, ikke grå kursiv.
+  for (const name of ['Glåmos', 'Reitan']) {
+    const stop = page.locator('#detail-content .rt-row', {hasText: name});
+    assert.match(await stop.getAttribute('class'), /\bplanned-stop\b/);
+    assert.doesNotMatch(await stop.getAttribute('class'), /\bno-live\b/);
+    assert.equal(await stop.locator('.rt-name strong').evaluate(el => getComputedStyle(el).fontStyle), 'normal');
+  }
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
   assert.deepEqual(errors, []);
 });
