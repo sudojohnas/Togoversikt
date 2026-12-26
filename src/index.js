@@ -24,7 +24,8 @@ const GRAPH_PARSER_VERSION = 'v9';
 // 3: times are the minute the line falls in, not the nearest (Røros 13:30).
 // 4: a part of a split graph follows lines across its edges (13715 to Drammen).
 // 5: number changes at large stations and turns, lines broken between close rows joined.
-const GRAPH_PATH_REVISION = 5;
+// 6: on sparse sheets the line offset in points and the written minutes give the time.
+const GRAPH_PATH_REVISION = 6;
 const TRANSIENT_UPSTREAM_STATUSES = new Set([502, 503, 504]);
 const SECTION_STATION_CODES = LOCATIONS.filter(location=>location.kind==='Stasjon').map(location=>location.code);
 const SPLIT_GRAPH_LINES = new Set([7,23,24,25]);

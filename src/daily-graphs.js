@@ -165,7 +165,15 @@ async function possibleWorkTrainsFromDocument(pdf, pages, date, line, knownStati
       Math.abs(Number(item.transform?.[1]) || 0)<0.05 && Math.abs(Number(item.transform?.[2]) || 0)<0.05 &&
       item.y<=layout.hourYMin && item.x>=hours[0].x && item.x<=hours.at(-1).x)
       .map(item=>({x:Number(item.x)+(Number(item.width) || 0)/2,y:Number(item.y)+(Number(item.height) || 0)/2}));
-    graphPages.push({page:pageNumber,segments,labels,rows,hours,minuteMarks});
+    // Every minute written in the graph, also the passing times written as
+    // «27)», to read the minute off the sheet where it stands by the line.
+    const minuteTexts=pageItems.map(item=>({item,match:/^(\d{1,2})\)?$/.exec(String(item.str || '').trim())}))
+      .filter(({item,match})=>match && Number(match[1])<60 &&
+        Math.abs(Number(item.transform?.[1]) || 0)<0.05 && Math.abs(Number(item.transform?.[2]) || 0)<0.05 &&
+        item.y<=layout.hourYMin && item.x>=hours[0].x-10 && item.x<=hours.at(-1).x+10)
+      .map(({item,match})=>({minute:Number(match[1]),left:Number(item.x),right:Number(item.x)+(Number(item.width) || 0),
+        y:Number(item.y)+(Number(item.height) || 0)/2}));
+    graphPages.push({page:pageNumber,segments,labels,rows,hours,minuteMarks,minuteTexts});
   }
 
   const trains=trainsFromGraphPages(graphPages,{date,line,ownPages});

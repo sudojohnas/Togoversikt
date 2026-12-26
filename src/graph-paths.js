@@ -231,6 +231,10 @@ export function placeLabel(label, segments) {
 const MINUTE_MARK_DISTANCE=16;
 const MINUTE_LEEWAY=-0.03;
 const MAJOR_STATION_PENALTY=25, TURN_BONUS=10;
+// Bane NOR draws each line about 0.68 points after its time on every sheet.
+const LINE_OFFSET_POINTS=0.68, SPARSE_POINTS_PER_MINUTE=1, SPARSE_MINUTE_LEEWAY=0.2;
+// How near the line a written minute must stand to be the train's own.
+const MINUTE_TEXT_MAX_DX=6, MINUTE_TEXT_MAX_DY=6;
 // How far a line may break between two close rows and still be one train.
 const BREAK_MAX_MINUTES=2, BREAK_MAX_ROW_GAP=30;
 function stopsAt(segment, rowsByPage, marksByPage) {
@@ -307,7 +311,7 @@ function crossingsOf(segments, rows) {
 export function routeOfSegments(segments, rows, minuteAt) {
   const stops=[];
   for(const crossing of crossingsOf(segments,rows)) {
-    const minute=minuteAt(crossing.segment,crossing.x);
+    const minute=minuteAt(crossing.segment,crossing.x,crossing.row);
     if(!Number.isFinite(minute)) continue;
     const last=stops.at(-1);
     const cancelled=CANCELLED_TRAIN_COLORS.has(crossing.segment.stroke);
@@ -336,6 +340,7 @@ export function trainsFromGraphPages(pages, {date, line, ownPages = null}) {
   const chains=[];
   const rowsByPage=new Map(pages.map(page=>[page.page,page.rows || []]));
   const marksByPage=new Map(pages.map(page=>[page.page,page.minuteMarks || []]));
+  const textsByPage=new Map(pages.map(page=>[page.page,page.minuteTexts || []]));
   const stopNode=segment=>stopsAt(segment,rowsByPage,marksByPage);
   const majorNode=segment=>atMajorStation(segment,rowsByPage);
   for(const page of pages) {
@@ -432,9 +437,31 @@ export function trainsFromGraphPages(pages, {date, line, ownPages = null}) {
   // is 13:30, not 13:31. The lines sit a couple of seconds right of the time
   // (MINUTE_LEEWAY): against the timetable of 23 and 25 December this reads
   // 94–96 % of the times to the minute, against 80–85 % rounded.
-  const minuteAt=(segment,x)=>{
-    const hour=interpolateHour(x,segment.hours);
-    return Number.isFinite(hour) ? Math.floor(hour*60+MINUTE_LEEWAY) : NaN;
+  const minuteAt=(segment,x,row)=>{
+    // On the sparse sheets (under a point to the minute: Arendal, Bergen,
+    // Nordland) the fraction of a minute is too small to read, and the line's
+    // drawn offset alone is near a minute. There the offset is taken in
+    // points and the minute written by the line on the row is trusted, by up
+    // to a minute either way. On the dense sheets the minutes written for
+    // other trains stand too close for that.
+    const hours=segment.hours, scale=(hours.at(-1).x-hours[0].x)/((hours.at(-1).hour-hours[0].hour)*60 || 1);
+    const sparse=scale<SPARSE_POINTS_PER_MINUTE;
+    const hour=interpolateHour(sparse?x-LINE_OFFSET_POINTS:x,hours);
+    if(!Number.isFinite(hour)) return NaN;
+    const minute=Math.floor(hour*60+(sparse?SPARSE_MINUTE_LEEWAY:MINUTE_LEEWAY));
+    if(!row || !sparse) return minute;
+    let best=null, bestDistance=Infinity;
+    for(const text of textsByPage.get(segment.page) || []) {
+      const dy=Math.abs(text.y-row.y);
+      if(dy>MINUTE_TEXT_MAX_DY) continue;
+      const dx=x<text.left?text.left-x:x>text.right?x-text.right:0;
+      if(dx>MINUTE_TEXT_MAX_DX) continue;
+      const distance=dx+dy/2;
+      if(distance<bestDistance) { bestDistance=distance; best=text; }
+    }
+    if(!best) return minute;
+    const step=((best.minute-minute)%60+90)%60-30;
+    return Math.abs(step)<=1 ? minute+step : minute;
   };
   const pieces=[];
   for(const chain of chains) {

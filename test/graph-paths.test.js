@@ -136,6 +136,22 @@ test('a line that breaks between two close rows goes on without a number of its 
   assert.deepEqual(trains([piece(a,b),...back]).map(train=>train.route.map(stop=>stop.code)),[['LBG','LLS']]);
 });
 
+test('on a sparse sheet the line\'s offset is taken in points and the minute written by the line is trusted (52748 at Støren)', () => {
+  // 0.67 points to the minute, like the Arendal and Bergen sheets. The lines
+  // are drawn 0.68 points after their time, near a whole minute here.
+  const sparseHours=[{hour:10,x:100},{hour:13,x:100+180*0.67}];
+  const at=(hour,minute)=>100+((hour-10)*60+minute)*0.67+0.68;
+  const a={x:at(11,0),y:793.2}, b={x:at(11,15),y:714.8}, c={x:at(11,25),y:648.8};
+  const graph=minuteTexts=>[{page:1,segments:[piece(a,b),piece(b,c)],labels:[labelAlong('52748',a,b)],rows,hours:sparseHours,minuteTexts}];
+  const times=pages=>trainsFromGraphPages(pages,{date:'2026-12-25',line:11})[0].route.map(stop=>`${stop.code} ${stop.time}`);
+  assert.deepEqual(times(graph([])),['LBG 11:00','LLS 11:15','STN 11:25']);
+  // A written minute one off from the drawing wins; one further off, or far
+  // from the line, does not.
+  const written=(minute,point,dx=2)=>({minute,left:point.x+dx,right:point.x+dx+5,y:point.y+2});
+  assert.deepEqual(times(graph([written(1,a),written(14,b),written(40,c)])),['LBG 11:01','LLS 11:14','STN 11:25']);
+  assert.deepEqual(times(graph([written(1,a,20)])),['LBG 11:00','LLS 11:15','STN 11:25']);
+});
+
 test('continues a line across the page break', () => {
   const end={x:720,y:700}, start={x:140,y:700};
   const pages=[
