@@ -2494,7 +2494,7 @@
     "kind": "Blokkpost"
   },
   {
-    "name": "SKD",
+    "name": "Ski nord",
     "code": "SKD",
     "kind": "Stoppested"
   },
@@ -3059,7 +3059,7 @@
     "kind": "Stoppested"
   },
   {
-    "name": "VAT",
+    "name": "Vatnestrøm sidespor",
     "code": "VAT",
     "kind": "Stoppested"
   },
