@@ -307,7 +307,9 @@ export function routeOfSegments(segments, rows, minuteAt) {
 
 // pages: [{page, segments, labels, rows, hours}] in page order. Labels are
 // {train_no,x,y,vx,vy,upx,upy,width,blue}. Returns train routes.
-export function trainsFromGraphPages(pages, {date, line}) {
+// ownPages: the pages of a part of the graph. Pages around them are read to
+// follow lines across the edge; only trains that start on its own pages are kept.
+export function trainsFromGraphPages(pages, {date, line, ownPages = null}) {
   const chains=[];
   const rowsByPage=new Map(pages.map(page=>[page.page,page.rows || []]));
   const marksByPage=new Map(pages.map(page=>[page.page,page.minuteMarks || []]));
@@ -371,6 +373,7 @@ export function trainsFromGraphPages(pages, {date, line}) {
   const pieces=[];
   for(const chain of chains) {
     if(merged.has(chain) || !chain.labels.length) continue;
+    if(ownPages && (chain.page<ownPages.first || chain.page>ownPages.last)) continue;
     for(const piece of splitByLabels(chain.segments,chain.labels,stopNode)) {
       const route=routeOfSegments(piece.segments,chain.rows,minuteAt);
       if(!route.length) continue;

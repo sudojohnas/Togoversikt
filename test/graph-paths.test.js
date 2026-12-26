@@ -119,6 +119,20 @@ test('continues a line across the page break', () => {
   assert.deepEqual(trains[0].route.map(stop=>stop.code),['LLS','STN']);
 });
 
+test('a part of a graph follows its lines onto the page after it, and leaves lines from the page before to the part before (13715 to Drammen)', () => {
+  const end={x:720,y:700}, start={x:140,y:700};
+  const pages=[
+    {page:1,segments:[piece({x:700,y:714.8},end)],labels:[labelAlong('13715',{x:700,y:714.8},end)],rows,hours},
+    {page:2,segments:[piece(start,{x:150,y:648.8})],labels:[],rows,
+      hours:[{hour:6,x:140},{hour:7,x:333.3},{hour:8,x:526.7},{hour:9,x:720}]},
+  ];
+  // The part of page 1 reads page 2 as well: the whole train.
+  const first=trainsFromGraphPages(pages,{date:'2026-12-28',line:6,ownPages:{first:1,last:1}});
+  assert.deepEqual(first.map(train=>[train.train_no,train.route.map(stop=>stop.code)]),[['13715',['LLS','STN']]]);
+  // The part of page 2 reads page 1 too, and leaves the train to that part.
+  assert.deepEqual(trainsFromGraphPages(pages,{date:'2026-12-28',line:6,ownPages:{first:2,last:2}}),[]);
+});
+
 test('reads crossings at stations close together within the same minute', () => {
   const route=routeOfSegments([piece({x:300,y:700},{x:300,y:690}),piece({x:300,y:690},{x:310,y:650})],
     [{code:'A',y:700},{code:'B',y:690},{code:'C',y:650}],(_segment,x)=>Math.round(x));

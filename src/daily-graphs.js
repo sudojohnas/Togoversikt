@@ -93,7 +93,7 @@ export function graphPageLayout(view) {
   return {width,height,stationXMin:width-60,hourYMin:height-80,hourXMin:100,hourXMax:width-90};
 }
 
-async function possibleWorkTrainsFromDocument(pdf, pages, date, line, knownStationCodes=[], sectionStationCodes=[]) {
+async function possibleWorkTrainsFromDocument(pdf, pages, date, line, knownStationCodes=[], sectionStationCodes=[], ownPages=null) {
   const {OPS}=await getResolvedPDFJS();
   const known=new Set(knownStationCodes), sectionStations=new Set(sectionStationCodes), sectionLabels=[], graphPages=[];
 
@@ -161,11 +161,12 @@ async function possibleWorkTrainsFromDocument(pdf, pages, date, line, knownStati
     graphPages.push({page:pageNumber,segments,labels,rows,hours,minuteMarks});
   }
 
-  const trains=trainsFromGraphPages(graphPages,{date,line});
+  const trains=trainsFromGraphPages(graphPages,{date,line,ownPages});
   return {trains,operational_markers:trains.flatMap(train=>train.route.map(stop=>({
     train_no:train.train_no,line_number:line,station_code:stop.code,time:stop.time,minute:stop.minute,
     work_hint:train.work_hint,cancelled_hint:Boolean(stop.cancelled),
-  }))),operational_sections:sectionLabels.map(item=>({...item,line_number:line}))};
+  }))),operational_sections:sectionLabels.filter(item=>!ownPages || (item.page>=ownPages.first && item.page<=ownPages.last))
+    .map(item=>({...item,line_number:line}))};
 }
 
 export async function extractDailyGraphData(data, date, line, knownStationCodes=[], includePossibleWorkTrains=true, part=1, parts=1, sectionStationCodes=[]) {
@@ -175,8 +176,17 @@ export async function extractDailyGraphData(data, date, line, knownStationCodes=
   const pageNumbers=Array.from({length:Math.max(0,last-first+1)},(_,index)=>first+index);
   const pages=await Promise.all(pageNumbers.map(async pageNumber=>({pageNumber,pageItems:await pageTextItems(pdf,pageNumber)})));
   const items=pages.map(page=>page.pageItems);
+  // A line runs on across the edge of a page (13715 Oslo S–Drammen: to
+  // Sørumåsen on one page, on to Drammen on the next). A part reads the pages
+  // on each side of its own to follow such lines whole, and keeps the trains
+  // that start on its own pages: a line from the page before is the part
+  // before's, which follows it onto this part's pages.
+  const before=first>1 && first<=last ? [first-1] : [], after=last<pdf.numPages && first<=last ? [last+1] : [];
+  const context=parts>1 && includePossibleWorkTrains
+    ? await Promise.all([...before,...after].map(async pageNumber=>({pageNumber,pageItems:await pageTextItems(pdf,pageNumber)}))) : [];
+  const workPages=[...context.filter(page=>page.pageNumber<first),...pages,...context.filter(page=>page.pageNumber>last)];
   const workData=includePossibleWorkTrains
-    ? await possibleWorkTrainsFromDocument(pdf,pages,date,line,knownStationCodes,sectionStationCodes)
+    ? await possibleWorkTrainsFromDocument(pdf,workPages,date,line,knownStationCodes,sectionStationCodes,{first,last})
     : {trains:[],operational_markers:[],operational_sections:[]};
   return {
     numbers:graphNumbersFromItems(items),
