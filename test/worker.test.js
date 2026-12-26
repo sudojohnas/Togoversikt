@@ -79,7 +79,19 @@ test('the scheduled job checks every graph part of today and tomorrow every thir
     // Andre minutter med rest 2: SIRI-arkivet (Bane NOR, fire Entur-datasett
     // og to KV-lesinger; ingen skriving når feedene er tomme) og togkart-
     // arkivet (Togkart, to lesinger og to skrivinger).
-    assert.deepEqual(await run('2026-10-08T02:11:00+02:00'),{heads:0,dates:[],gets:6,storeOps:6,subrequests:12});
+    assert.deepEqual(await run('2026-10-08T02:20:00+02:00'),{heads:0,dates:[],gets:6,storeOps:6,subrequests:12});
+    // Minutt 11 og 41: 3–7 dager fram etter tur; 26 og 56: 8–14 dager fram.
+    for(const [minute,date] of [['11','2026-10-11'],['41','2026-10-12'],['26','2026-10-16'],['56','2026-10-17']]) {
+      assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,[date]);
+    }
+    // I løpet av et døgn blir hver dag fram til 14 dager sjekket flere ganger.
+    const ahead=new Map();
+    for(let hour=0;hour<24;hour++) for(const minute of ['11','26','41','56']) {
+      const [date]=(await run(`2026-10-08T${String(hour).padStart(2,'0')}:${minute}:00Z`)).dates;
+      ahead.set(date,(ahead.get(date) || 0)+1);
+    }
+    assert.deepEqual([...ahead.keys()].sort(),['11','12','13','14','15','16','17','18','19','20','21','22'].map(day=>`2026-10-${day}`));
+    assert.ok([...ahead.values()].every(count=>count>=6),[...ahead.values()].join(','));
     // Verste tilfelle uten tolkebindingen: alle delene er endret. Bare noen
     // få PDF-er lastes ned og tolkes i selve kjøringen; resten utsettes.
     changed=true;
@@ -416,9 +428,11 @@ test('the scheduled job writes one check marker per round and nothing else witho
       await Promise.all(pending);
     }
     const markers=writes.filter(write=>write.key.startsWith('graph-check:'));
-    // Én markør per runde: 20 for i dag, 20 for i morgen og fire for i
-    // overmorgen, hver stemplet med minuttet runden startet.
-    assert.equal(markers.length,44);
+    // Én markør per runde: 20 for i dag, 20 for i morgen, fire for i
+    // overmorgen og fire for dagene lenger fram, hver stemplet med minuttet
+    // runden startet.
+    assert.equal(markers.length,48);
+    assert.deepEqual(markers.filter(write=>/:2026-10-(11|12|16|17)$/.test(write.key)).length,4);
     assert.equal(markers.filter(write=>write.key.endsWith(':2026-10-08')).length,20);
     assert.equal(markers.filter(write=>write.key.endsWith(':2026-10-09')).length,20);
     assert.equal(markers.filter(write=>write.key.endsWith(':2026-10-10')).length,4);
@@ -428,7 +442,7 @@ test('the scheduled job writes one check marker per round and nothing else witho
     assert.equal(writes.filter(write=>write.key==='cron-status:last-archive').length,1);
     // Ellers bare togkart-arkivet: to datoer hvert tredje minutt.
     assert.equal(writes.filter(write=>write.key.startsWith('togkart-archive:')).length,40);
-    assert.equal(writes.length,85);
+    assert.equal(writes.length,89);
   } finally {
     globalThis.fetch=originalFetch;
   }

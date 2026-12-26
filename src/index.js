@@ -108,6 +108,16 @@ function graphParts(line) {
   return Number(line)===6?12:SPLIT_GRAPH_LINES.has(Number(line))?2:1;
 }
 
+// The days further ahead, parsed before anyone opens them: a board a week
+// ahead otherwise waits for each graph part to be parsed on request. Bane NOR
+// has the graphs 14 days ahead; they seldom change, so a few checks a day do.
+function graphDaysAhead(at) {
+  const minute=at.getUTCMinutes(), turn=at.getUTCHours()*2+(minute>=30?1:0);
+  if(minute===11 || minute===41) return 3+turn%5;
+  if(minute===26 || minute===56) return 8+turn%7;
+  return null;
+}
+
 function addDateDays(date,days) {
   const value=new Date(`${date}T12:00:00Z`);
   value.setUTCDate(value.getUTCDate()+days);
@@ -1531,6 +1541,8 @@ export default {
   //   minute divisible by 3       today's graphs (every third minute)
   //   minute 1 after that         tomorrow's graphs (every third minute)
   //   minute 2, 17, 32 and 47     the day after tomorrow's, so it is ready at midnight
+  //   minute 11 and 41            3–7 days ahead in turn (each about every 2.5 hours)
+  //   minute 26 and 56            8–14 days ahead in turn (each about every 3.5 hours)
   //   minute 8, 23, 38 and 53     Togkart archive (success status saved once an hour)
   //   minute 5                    KV retention (once an hour)
   //   every minute with rest 2    SIRI ET archive (also with the tasks above)
@@ -1543,7 +1555,7 @@ export default {
     const scheduledAt=Number.isFinite(controller?.scheduledTime)?new Date(controller.scheduledTime):new Date();
     const date=OSLO_DATE.format(scheduledAt);
     const minute=scheduledAt.getUTCMinutes(), slot=minute%15;
-    const days=minute%3===0 ? 0 : minute%3===1 ? 1 : slot===2 ? 2 : null;
+    const days=minute%3===0 ? 0 : minute%3===1 ? 1 : slot===2 ? 2 : graphDaysAhead(scheduledAt);
     // Production timetable snapshot: today's every 10 minutes, tomorrow's
     // every 30. It runs alongside the other tasks of the minute.
     const ptDays=minute%10===4 ? 0 : minute===19 || minute===49 ? 1 : null;
