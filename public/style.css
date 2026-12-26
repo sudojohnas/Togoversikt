@@ -3148,6 +3148,37 @@ keep-together {
     font-weight: 700;
     opacity: 0.8;
   }
+  /* Tognummer, rute og selskap · linje på faste plasser i hver rad. */
+  .tr-grid {
+    display: grid;
+    grid-template-columns: 3.7em minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 14px;
+  }
+  .tr-grid .tr-meta {
+    display: contents;
+  }
+  .tr-grid .tr-no {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 14.5px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    opacity: 1;
+  }
+  .tr-grid .tr-route {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .tr-grid .tr-sep {
+    display: none;
+  }
+  .tr-grid .tr-info {
+    grid-column: 3;
+    grid-row: 1;
+    text-align: right;
+    white-space: nowrap;
+  }
   .train-cell .unconfirmed-note {
     display: block;
     font-size: 11px;
@@ -3282,16 +3313,8 @@ keep-together {
       padding-bottom: 2px;
     }
     .tr-route,
-    .tr-meta {
-      display: inline;
-    }
-    .tr-route {
-      margin-right: 10px;
+    .tr-info {
       line-height: 20px;
-    }
-    .tr-meta {
-      line-height: 20px;
-      white-space: nowrap;
     }
     .tt b {
       line-height: 20px;

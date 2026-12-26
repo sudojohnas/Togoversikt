@@ -802,8 +802,13 @@ test('liten telefon i landskap får samme visning som PC', async t => {
   const heights = await page.$$eval('#rows .train-row', rows => rows.map(row => row.getBoundingClientRect().height));
   assert.ok(heights.every(height => height <= 44), `radene er for høye i landskap: ${heights.join(', ')}`);
   const train = page.locator('#rows .train-row', {hasText: '2150'}).locator('.train-cell');
-  const [route, meta] = await Promise.all(['.tr-route', '.tr-meta'].map(selector => train.locator(selector).boundingBox()));
-  assert.ok(Math.abs(route.y - meta.y) < 4, 'ruta og tognummeret står ikke på samme linje');
+  const [route, number, info] = await Promise.all(['.tr-route', '.tr-no', '.tr-info'].map(selector => train.locator(selector).boundingBox()));
+  assert.ok(Math.abs(route.y - number.y) < 4 && Math.abs(route.y - info.y) < 4, 'ruta og tognummeret står ikke på samme linje');
+  // Tognummeret først, så ruta, og selskap og linje til høyre: på samme sted i hver rad.
+  assert.ok(number.x < route.x && route.x + route.width <= info.x + 1);
+  const columns = await page.$$eval('#rows .train-row .train-cell', cells => cells.map(cell =>
+    ['.tr-no', '.tr-route', '.tr-info'].map(selector => Math.round(cell.querySelector(selector).getBoundingClientRect()[selector === '.tr-info' ? 'right' : 'left']))));
+  for (const index of [0, 1, 2]) assert.equal(new Set(columns.map(row => row[index])).size, 1, `kolonne ${index} står ikke likt: ${JSON.stringify(columns)}`);
   // Smale tids- og sporkolonner med korte overskrifter; plassen går til togruta.
   const widths = await page.$$eval('#table-panel thead th', heads => heads.map(head => head.getBoundingClientRect().width));
   assert.ok(widths[0] <= 72 && widths[1] <= 72 && widths.at(-1) <= 52, `kolonnene er for brede: ${widths.join(', ')}`);

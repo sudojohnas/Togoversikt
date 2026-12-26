@@ -499,8 +499,12 @@ function tableTrain(x) {
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const category = filterCategory(x);
   const guess = graphTrainGuess(x);
-  const type = guess ? ` · ${esc(guess.label)}` : category !== 'Persontog' ? ` · ${esc(category)}` : '';
-  return `<div class="tr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="tr-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}${type}</div>${unconfirmedNote(x)}`;
+  const kind = guess ? guess.label : category !== 'Persontog' ? category : '';
+  // «Ukjent · Ukjent» says it once.
+  const type = kind && kind !== mobileOperator(x) ? ` · ${esc(kind)}` : '';
+  // On one line in three places: the number first, the route, and the
+  // company, line and kind of train to the right, the same on every row.
+  return `<div class="tr-grid"><div class="tr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="tr-meta"><b class="tr-no">${esc(x.train_no)}</b><span class="tr-sep"> · </span><span class="tr-info">${esc(mobileOperator(x))}${line}${type}</span></div></div>${unconfirmedNote(x)}`;
 }
 
 // I en parrad gjelder statusen avgangen. Har bare ankomsten en prognose (toget
