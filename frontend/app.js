@@ -754,7 +754,6 @@ function renderTrainRows() {
       : boardMode === 'departure' ? 'Ingen avganger funnet i valgt tidsrom.' : 'Ingen ankomster eller avganger funnet i valgt tidsrom.';
     $('rows').innerHTML = `<tr><td colspan="${document.querySelectorAll('#table-panel thead th').length}" class="empty">${lastTrainItems.length && !items.length ? 'Ingen tog samsvarer med filteret.' : noTrains}</td></tr>`;
     $('show-more').hidden = true;
-    $('next-day').classList.remove('waiting');
     updateFilterSummary();
     return;
   }
@@ -763,7 +762,6 @@ function renderTrainRows() {
   const remaining = Math.max(0, rows.length - visibleRowCount);
   $('show-more').hidden = !remaining;
   $('show-more-btn').textContent = `Vis flere tog (${remaining} til)`;
-  $('next-day').classList.toggle('waiting', remaining > 0);
   $('rows').innerHTML = rows.slice(0, visibleRowCount)
     .map(row => pairedRows() ? pairRow(row) : singleRow(row)).join('');
   bindTrainRows();

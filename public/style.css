@@ -3016,9 +3016,6 @@ keep-together {
 :root[data-theme="dark"] .show-more-btn:hover {
   background: #19354b;
 }
-.next-day.waiting {
-  display: none;
-}
 @media (max-width: 720px) and (orientation: portrait), (max-width: 539px) {
   .show-more-btn {
     width: 100%;

@@ -1397,7 +1397,7 @@ test('varsler når nye rutegrafer fra Bane NOR ikke er ferdig tolket', async t =
   if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
 });
 
-test('viser store lister i porsjoner, og Neste døgn til slutt', async t => {
+test('viser store lister i porsjoner, med Forrige og Neste døgn under også før alt er vist', async t => {
   const many = Array.from({length: 200}, (_, index) => {
     const minute = 5 + index;
     const time = `${String(12 + Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
@@ -1406,7 +1406,11 @@ test('viser store lister i porsjoner, og Neste døgn til slutt', async t => {
   const {page} = await openBoard(t, {api: {'/api/sm': () => [200, 'application/xml', smXml(many)], '/api/et': () => [200, 'application/xml', etXml(many)]}});
   assert.equal(await page.locator('#rows .train-row').count(), 150);
   assert.match(await page.locator('#show-more-btn').innerText(), /50 til/);
-  assert.ok(await page.locator('#next-day').isHidden());
+  // Oslo S has over a thousand trains a day: the day buttons stand under
+  // «Vis flere tog» without showing them all first.
+  assert.ok(await page.locator('#next-day').isVisible());
+  const [more, days] = await Promise.all(['#show-more', '#next-day'].map(selector => page.locator(selector).boundingBox()));
+  assert.ok(days.y > more.y + more.height - 1);
   await page.click('#show-more-btn');
   assert.equal(await page.locator('#rows .train-row').count(), 200);
   assert.ok(await page.locator('#show-more').isHidden());
