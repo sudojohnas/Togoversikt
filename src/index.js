@@ -21,7 +21,8 @@ const GRAPH_PARSER_VERSION = 'v9';
 // version: the scheduled job reads today's and later graphs again, while the
 // stored readings of days gone by stay (Bane NOR may no longer have them).
 // 2: a number changes where the minutes are written (52748 into 52749 at Røros).
-const GRAPH_PATH_REVISION = 2;
+// 3: times are the minute the line falls in, not the nearest (Røros 13:30).
+const GRAPH_PATH_REVISION = 3;
 const TRANSIENT_UPSTREAM_STATUSES = new Set([502, 503, 504]);
 const SECTION_STATION_CODES = LOCATIONS.filter(location=>location.kind==='Stasjon').map(location=>location.code);
 const SPLIT_GRAPH_LINES = new Set([7,23,24,25]);

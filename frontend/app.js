@@ -365,7 +365,7 @@ function mobileStatus(x) {
   }
   // An earlier day: the train came, but no departure was registered, or it
   // was never registered here. The card says which time the plan had.
-  if (s === 'Avgang ikke registrert' || s === 'Ikke registrert') return status('Ikke registrert', x.planned_time ? `Planlagt ${x.planned_time}` : '', true);
+  if (s === 'Avgang ikke registrert' || s === 'Ikke registrert') return status(x.status_label || 'Ikke registrert', x.planned_time ? `Planlagt ${x.planned_time}` : '', true);
   // Not registered here: gone by the time worked out for this point.
   if (s === 'Trolig passert') return status('Trolig passert', x.time ? `Ikke registrert her · beregnet ${x.time}` : 'Ikke registrert her', true);
   // Before its time: as many minutes as the clocks shown differ, with a
@@ -434,9 +434,17 @@ function renderTableHead() {
   document.querySelector('#table-panel thead').innerHTML = `<tr>${times}<th class="col-train">Tog</th><th class="col-status">Status</th><th class="col-track">Spor</th>${passing}</tr>`;
 }
 
+// An earlier day with no time registered for this arrival or departure (713
+// at Jåttåvågen 22.12: came 01:07, no departure registered). It is placed by
+// the time Togkart expected, but that is no time it went: «–», and the plan.
+function unregisteredEvent(x) {
+  return x?.status === 'Avgang ikke registrert' || x?.status === 'Ikke registrert';
+}
+
 function tableTime(x) {
   // No arrival or departure here: an empty cell, named only for screen readers.
   if (!x) return '<span class="sr-only">Ingen</span>';
+  if (unregisteredEvent(x)) return `<span class="tt ${rowClass(x)}"><b aria-label="Ikke registrert">–</b>${x.planned_time ? `<small class="plan-only"><span class="planned-word">Planlagt </span><span class="planned-clock">${esc(x.planned_time)}</span></small>` : ''}</span>`;
   const cancelled = String(x.status || '').includes('Innstilt');
   const delayed = String(x.status || '').includes('Forsinket');
   const time = cancelled ? (x.planned_time || x.time) : x.time;
@@ -470,7 +478,9 @@ function tableTrain(x) {
 // I en parrad gjelder statusen avgangen. Har bare ankomsten en prognose (toget
 // ventes sent inn, men skal likevel gå i rute), står den i statusen med «ankomst».
 function pairStatusItem(primary, other) {
-  const item = {...primary, planned_time: '', delay_minutes: delayMinutes(primary), early_minutes: earlyMinutes(primary)};
+  const item = {...primary, planned_time: '', delay_minutes: delayMinutes(primary), early_minutes: earlyMinutes(primary),
+    // Beside a registered arrival the row says which time is missing.
+    ...(primary.status === 'Avgang ikke registrert' && other ? {status_label: 'Avgang ikke registrert'} : {})};
   if (forecastNote(primary) || !other || other.event_type !== 'arrival' || !forecastNote(other)) return item;
   if (String(primary.status || '') !== 'Planlagt') return item;
   return {...item, forecast_delay_minutes: other.forecast_delay_minutes, forecast_event: 'ankomst'};
@@ -554,7 +564,7 @@ function pairRow(pair) {
 
 function mobileCard(x) {
   const cancelled = String(x.status || '').includes('Innstilt');
-  const time = cancelled ? (x.planned_time || x.time) : x.time;
+  const time = cancelled ? (x.planned_time || x.time) : unregisteredEvent(x) ? '–' : x.time;
   // På mobil står «Passerer» bare under tiden. Et tog som venter og har to
   // tider, står med ankomst og avgang.
   const passingLabel = x.passing_row || (x.passing && boardMode !== 'both');

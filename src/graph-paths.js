@@ -229,6 +229,7 @@ export function placeLabel(label, segments) {
 // its minutes at that station (52748 Støren–Røros goes on as 52749 at Røros,
 // 13:30, and only passes Glåmos before it).
 const MINUTE_MARK_DISTANCE=16;
+const MINUTE_LEEWAY=-0.03;
 function stopsAt(segment, rowsByPage, marksByPage) {
   const point=segment.a, rows=rowsByPage.get(segment.page) || [], marks=marksByPage.get(segment.page) || [];
   const row=rows.find(item=>Math.abs(item.y-point.y)<=ROW_TOLERANCE+0.5);
@@ -358,9 +359,14 @@ export function trainsFromGraphPages(pages, {date, line}) {
     }
   }
 
+  // The graph draws each line at the second the train is there, and Bane NOR
+  // gives the minute it falls in: 52748 drawn at Røros a little after 13:30
+  // is 13:30, not 13:31. The lines sit a couple of seconds right of the time
+  // (MINUTE_LEEWAY): against the timetable of 23 and 25 December this reads
+  // 94–96 % of the times to the minute, against 80–85 % rounded.
   const minuteAt=(segment,x)=>{
     const hour=interpolateHour(x,segment.hours);
-    return Number.isFinite(hour) ? Math.round(hour*60) : NaN;
+    return Number.isFinite(hour) ? Math.floor(hour*60+MINUTE_LEEWAY) : NaN;
   };
   const pieces=[];
   for(const chain of chains) {

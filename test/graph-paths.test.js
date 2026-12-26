@@ -7,7 +7,8 @@ import { joinSegments, placeLabel, routeOfSegments, snapStationRows, trainsFromG
 // northern stations at the top (larger y).
 const hours=[{hour:3,x:140},{hour:4,x:333.3},{hour:5,x:526.7},{hour:6,x:720}];
 const rows=[{code:'LBG',y:793.2},{code:'LLS',y:714.8},{code:'STN',y:648.8},{code:'GRO',y:551.7}];
-const xAt=(hour,minute)=>140+((hour-3)*60+minute)*580/180;
+// Like Bane NOR's graphs, a line is drawn a few seconds after its minute.
+const xAt=(hour,minute)=>140+((hour-3)*60+minute+0.05)*580/180;
 const piece=(from,to,style={})=>({a:from,b:to,stroke:'#010101',width:1,dash:[],...style});
 const blueDashed={stroke:'#0000ff',width:2,dash:[8,4]};
 const yellow={stroke:'#fed349'};

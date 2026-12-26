@@ -3343,6 +3343,10 @@ keep-together {
     .tt small .planned-clock {
       text-decoration: line-through;
     }
+    /* Ingen tid registrert: planen står under streken, uten å være strøket. */
+    .tt small.plan-only .planned-clock {
+      text-decoration: none;
+    }
     #table-panel th.col-track {
       width: 50px;
       padding-left: 4px;
