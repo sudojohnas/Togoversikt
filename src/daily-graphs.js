@@ -150,6 +150,13 @@ async function possibleWorkTrainsFromDocument(pdf, pages, date, line, knownStati
     }).filter(label=>/^\d{2,6}$/.test(label.train_no) && [label.vx,label.vy,label.upx,label.upy].every(Number.isFinite) &&
       (Math.abs(label.vy)>0.05 || Math.abs(label.upx)>0.05))
       .map(label=>({...label,blue:blueText.has(label.train_no)}));
+    // The graph writes the names of the large stations bigger (Lillestrøm,
+    // Oslo S, Grorud): where trains start and end, and a line changes number.
+    const names=pageItems.filter(item=>Number(item.x)<hours[0].x-5 && /^[A-ZÆØÅ][a-zæøå]/.test(String(item.str || '').trim()) && Number(item.height)>0);
+    for(const station of stations) station.name_height=Math.max(0,...names.filter(item=>Math.abs(Number(item.y)-station.y)<=3).map(item=>Number(item.height)));
+    const named=stations.map(station=>station.name_height).filter(Boolean);
+    const largest=Math.max(0,...named), smallest=Math.min(...named);
+    for(const station of stations) station.major=largest-smallest>1 && station.name_height>=largest-0.3;
     const rows=snapStationRows(stations,trainSegments(segments,{minX:hours[0].x,maxX:hours.at(-1).x,
       minY:Math.min(...stations.map(station=>station.y))-4,maxY:Math.max(...stations.map(station=>station.y))+4}));
     // The minutes Bane NOR writes where a train stops: upright one- or

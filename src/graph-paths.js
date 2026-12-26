@@ -80,7 +80,7 @@ export function snapStationRows(stations, segments) {
   const rows=new Map();
   for(const station of snapped) {
     const y=station.snapped_y ?? station.y+typical;
-    rows.set(`${station.code}:${y.toFixed(1)}`,{code:station.code,y});
+    rows.set(`${station.code}:${y.toFixed(1)}`,{code:station.code,y,...(station.major?{major:true}:{})});
   }
   return [...rows.values()];
 }
@@ -230,12 +230,28 @@ export function placeLabel(label, segments) {
 // 13:30, and only passes Glåmos before it).
 const MINUTE_MARK_DISTANCE=16;
 const MINUTE_LEEWAY=-0.03;
+const MAJOR_STATION_PENALTY=25, TURN_BONUS=10;
+// How far a line may break between two close rows and still be one train.
+const BREAK_MAX_MINUTES=2, BREAK_MAX_ROW_GAP=30;
 function stopsAt(segment, rowsByPage, marksByPage) {
   const point=segment.a, rows=rowsByPage.get(segment.page) || [], marks=marksByPage.get(segment.page) || [];
   const row=rows.find(item=>Math.abs(item.y-point.y)<=ROW_TOLERANCE+0.5);
   return Boolean(row && marks.some(mark=>Math.abs(mark.y-row.y)<=MINUTE_MARK_DISTANCE/2 && Math.abs(mark.x-point.x)<=MINUTE_MARK_DISTANCE));
 }
-function splitByLabels(chain, placed, stopNode=()=>false) {
+function atMajorStation(segment, rowsByPage) {
+  const rows=rowsByPage.get(segment.page) || [];
+  return rows.some(row=>row.major && Math.abs(row.y-segment.a.y)<=ROW_TOLERANCE+0.5);
+}
+// Whether the line runs the other way after this node than before it,
+// looking past the dwells drawn flat.
+function turnsAt(chain, node) {
+  const way=segment=>isHorizontal(segment)?0:Math.sign(segment.b.y-segment.a.y);
+  let before=0, after=0;
+  for(let i=node-1;i>=0 && !before;i--) before=way(chain[i]);
+  for(let i=node;i<chain.length && !after;i++) after=way(chain[i]);
+  return Boolean(before && after && before!==after);
+}
+function splitByLabels(chain, placed, stopNode=()=>false, majorNode=()=>false) {
   const sorted=[...placed].sort((a,b)=>a.position-b.position);
   const pieces=[];
   let start=0, current=sorted[0];
@@ -249,7 +265,14 @@ function splitByLabels(chain, placed, stopNode=()=>false) {
       // A stop drawn as a dwell or a change of line style is the surest sign;
       // a station with its minutes written next is the next best.
       const preferred=styleKey(before)!==styleKey(after) || isHorizontal(before) || isHorizontal(after);
-      const score=(preferred?0:stopNode(after)?50:100)+Math.abs(node-(current.position+label.position)/2);
+      // A large station where the train stops comes before them all: 2106
+      // ends at Lillestrøm and 1607 leaves from there, as one line with
+      // minutes written at Lillestrøm and a dwell at Frogner.
+      // A train that turns back gets a new number where it turns: before all
+      // (53437 out to Vireak, back as 53438 to Myrdal).
+      const stop=stopNode(after), major=majorNode(after)&&(preferred || stop);
+      const turns=turnsAt(chain,node);
+      const score=(turns?0:major?TURN_BONUS:preferred?TURN_BONUS+MAJOR_STATION_PENALTY:stop?50:100)+Math.abs(node-(current.position+label.position)/2);
       if(score<bestScore) { bestScore=score; cut=node; }
     }
     if(cut<=start) cut=Math.min(chain.length-1,start+1);
@@ -314,6 +337,7 @@ export function trainsFromGraphPages(pages, {date, line, ownPages = null}) {
   const rowsByPage=new Map(pages.map(page=>[page.page,page.rows || []]));
   const marksByPage=new Map(pages.map(page=>[page.page,page.minuteMarks || []]));
   const stopNode=segment=>stopsAt(segment,rowsByPage,marksByPage);
+  const majorNode=segment=>atMajorStation(segment,rowsByPage);
   for(const page of pages) {
     if(!page.rows.length || page.hours.length<2) continue;
     const bounds={minX:page.hours[0].x,maxX:page.hours.at(-1).x,
@@ -361,6 +385,48 @@ export function trainsFromGraphPages(pages, {date, line, ownPages = null}) {
     }
   }
 
+  // A line can break where two station rows lie close (2386 from Trondheim M
+  // on at Marienborg): the rest has no number of its own and would be lost.
+  // A line without a number that starts just where a numbered line ends, or
+  // ends just where one starts, on the same page and in the same style, is
+  // joined to it when each is the other's only match.
+  const heads=chains.filter(chain=>!merged.has(chain));
+  const minuteWidth=chain=>{ const hours=chain.segments[0].hours; return (hours.at(-1).x-hours[0].x)/((hours.at(-1).hour-hours[0].hour)*60 || 1); };
+  // The gap must run the way the line runs on each side of it: a line that
+  // would turn back over the gap is another train.
+  const way=segment=>isHorizontal(segment)?0:Math.sign(segment.b.y-segment.a.y);
+  const near=(endSegment,startSegment,chain)=>{
+    const end=endSegment.b, start=startSegment.a, dx=start.x-end.x, w=minuteWidth(chain), gap=Math.sign(start.y-end.y);
+    if(!(dx>=-0.05 && dx<=BREAK_MAX_MINUTES*w && Math.abs(start.y-end.y)<=BREAK_MAX_ROW_GAP)) return false;
+    return [way(endSegment),way(startSegment)].every(direction=>!direction || !gap || direction===gap);
+  };
+  const after=new Map(), before=new Map();
+  for(const lone of heads.filter(chain=>!chain.labels.length)) {
+    const first=lone.segments[0], last=lone.segments.at(-1);
+    for(const other of heads) {
+      if(other===lone || !other.labels.length || other.page!==lone.page) continue;
+      const end=other.segments.at(-1), start=other.segments[0];
+      if(styleKey(end)===styleKey(first) && near(end,first,lone)) (after.get(lone) || after.set(lone,[]).get(lone)).push(other);
+      if(styleKey(start)===styleKey(last) && near(last,start,lone)) (before.get(lone) || before.set(lone,[]).get(lone)).push(other);
+    }
+  }
+  const count=(map,chain)=>[...map.values()].filter(list=>list.includes(chain)).length;
+  // Only the part in the same style: where the line turns dashed, the train
+  // runs on empty (422 to Melhus skysstasjon, on to Søberg empty).
+  const sameStyle=(segments,key)=>{ const end=segments.findIndex(segment=>styleKey(segment)!==key); return end<0?segments:segments.slice(0,end); };
+  for(const [lone,list] of after) {
+    if(list.length!==1 || before.has(lone) || count(after,list[0])!==1) continue;
+    list[0].segments.push(...sameStyle(lone.segments,styleKey(list[0].segments.at(-1)))); merged.add(lone);
+  }
+  for(const [lone,list] of before) {
+    if(merged.has(lone) || list.length!==1 || after.has(lone) || count(before,list[0])!==1) continue;
+    const part=sameStyle([...lone.segments].reverse(),styleKey(list[0].segments[0])).reverse();
+    const offset=part.length;
+    list[0].segments.unshift(...part);
+    list[0].labels=list[0].labels.map(label=>({...label,position:label.position+offset}));
+    merged.add(lone);
+  }
+
   // The graph draws each line at the second the train is there, and Bane NOR
   // gives the minute it falls in: 52748 drawn at Røros a little after 13:30
   // is 13:30, not 13:31. The lines sit a couple of seconds right of the time
@@ -374,7 +440,7 @@ export function trainsFromGraphPages(pages, {date, line, ownPages = null}) {
   for(const chain of chains) {
     if(merged.has(chain) || !chain.labels.length) continue;
     if(ownPages && (chain.page<ownPages.first || chain.page>ownPages.last)) continue;
-    for(const piece of splitByLabels(chain.segments,chain.labels,stopNode)) {
+    for(const piece of splitByLabels(chain.segments,chain.labels,stopNode,majorNode)) {
       const route=routeOfSegments(piece.segments,chain.rows,minuteAt);
       if(!route.length) continue;
       pieces.push({train_no:piece.train_no,route,

@@ -108,6 +108,34 @@ test('a line that changes number without a dwell changes it where the minutes ar
   assert.deepEqual(far['101'],['LBG','LLS']);
 });
 
+test('a line that changes number at a large station changes it there, not at a smaller stop further on (2106 into 1607 at Lillestrøm)', () => {
+  // Lindeberg–Grorud with the rows top down: 101 runs up from Grorud and
+  // ends at Lillestrøm, 202 leaves from there on up. No dwell at Lillestrøm,
+  // its minutes written; a dwell at Lindeberg.
+  const g={x:xAt(4,0),y:551.7}, s={x:xAt(4,6),y:648.8}, l={x:xAt(4,12),y:714.8}, b1={x:xAt(4,20),y:793.2}, b2={x:xAt(4,22),y:793.2}, top={x:xAt(4,24),y:810};
+  const largeRows=rows.map(row=>row.code==='LLS'?{...row,major:true}:row);
+  const page={page:1,segments:[piece(g,s),piece(s,l),piece(l,b1),piece(b1,b2),piece(b2,top)],
+    labels:[labelAlong('101',g,s),labelAlong('202',b2,top)],rows:largeRows,hours,minuteMarks:[{x:l.x-8,y:l.y+3},{x:l.x+9,y:l.y-3}]};
+  const routes=Object.fromEntries(trainsFromGraphPages([page],{date:'2026-12-22',line:7}).map(train=>[train.train_no,train.route.map(stop=>stop.code)]));
+  assert.deepEqual(routes['101'],['GRO','STN','LLS']);
+  assert.deepEqual(routes['202'],['LLS','LBG']);
+});
+
+test('a line that breaks between two close rows goes on without a number of its own (2386 from Trondheim M on at Marienborg)', () => {
+  // 101 runs Lindeberg–Lillestrøm; the line breaks there and goes on a
+  // minute later a little lower, through Strømmen to Grorud, with no number.
+  const a={x:xAt(4,0),y:793.2}, b={x:xAt(4,8),y:714.8}, c={x:xAt(4,9),y:708}, d={x:xAt(4,14),y:648.8}, e={x:xAt(4,22),y:551.7};
+  const lone=[piece(c,d),piece(d,e)];
+  const trains=segments=>trainsFromGraphPages([{page:1,segments,labels:[labelAlong('101',a,b)],rows,hours}],{date:'2026-12-22',line:9});
+  assert.deepEqual(trains([piece(a,b),...lone]).map(train=>train.route.map(stop=>stop.code)),[['LBG','LLS','STN','GRO']]);
+  // Where the line turns dashed the train runs on empty: not part of it.
+  const dashed=[piece(c,d),piece(d,e,{dash:[4,2]})];
+  assert.deepEqual(trains([piece(a,b),...dashed]).map(train=>train.route.map(stop=>stop.code)),[['LBG','LLS','STN']]);
+  // A line that turns back over the gap is another train.
+  const back=[piece({x:xAt(4,9),y:720},{x:xAt(4,16),y:793.2})];
+  assert.deepEqual(trains([piece(a,b),...back]).map(train=>train.route.map(stop=>stop.code)),[['LBG','LLS']]);
+});
+
 test('continues a line across the page break', () => {
   const end={x:720,y:700}, start={x:140,y:700};
   const pages=[
