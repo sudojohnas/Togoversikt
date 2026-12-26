@@ -468,10 +468,38 @@ function possibleWorkTrain(x) {
   return Boolean(x.graph_only && (x.graph_until || (x.graph_whole_route || x.graph_route || []).some(stop => !stop.time)));
 }
 
+// What a train only the graphs know of may be, from its number and route.
+// Read off five weekdays of graphs against Togkart (December 2026):
+// - 50000–55999: drawn in the graphs' blue, often back and forth at one
+//   station; the few in Togkart are Bane NOR's. Work trains.
+// - 10000–13999: run before or after the passenger train with the number
+//   without the 1 (11503 to Oslo S before 1503), to and from depots such as
+//   Skøyen and Eidsvoll. Empty stock.
+// - 20000–29999 within the freight area of Alnabru, Loenga and Bryn: moves
+//   between the terminals.
+// Other numbers (17xxx between Oslo S and Drammen, 20000 to Dombås) show no
+// clear pattern and get no guess.
+const OSLO_FREIGHT_CODES = new Set(['ALB', 'BR', 'LOE', 'GRO', 'AKE', 'NYL']);
+// The board passes the item; the train view its own route and whether it
+// has stations without a time.
+function graphTrainGuess(x, {untimed = possibleWorkTrain(x), codes = (x?.graph_whole_route || x?.graph_route || []).map(stop => stop.code)} = {}) {
+  if (!x?.graph_only) return null;
+  const no = Number(x.train_no);
+  codes = codes.filter(Boolean);
+  if (untimed || (no >= 50000 && no <= 55999)) return {label: 'Mulig arbeidstog',
+    note: untimed ? '' : 'Tognummeret er i serien Bane NOR bruker til arbeidstog (50000–55999).'};
+  if (no >= 10000 && no <= 13999) return {label: 'Mulig tomtog',
+    note: `Tognummeret er i serien for tog uten passasjerer (10000–13999), som regel til eller fra tog ${no % 10000} eller et verksted.`};
+  if (no >= 20000 && no <= 29999 && codes.length && codes.every(code => OSLO_FREIGHT_CODES.has(code))) return {label: 'Mulig skiftetog',
+    note: 'Toget kjører bare mellom godsterminalene på Alnabru, Loenga og Bryn, og flytter trolig vogner eller lok.'};
+  return null;
+}
+
 function tableTrain(x) {
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const category = filterCategory(x);
-  const type = possibleWorkTrain(x) ? ' · Mulig arbeidstog' : category !== 'Persontog' ? ` · ${esc(category)}` : '';
+  const guess = graphTrainGuess(x);
+  const type = guess ? ` · ${esc(guess.label)}` : category !== 'Persontog' ? ` · ${esc(category)}` : '';
   return `<div class="tr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="tr-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}${type}</div>${unconfirmedNote(x)}`;
 }
 
@@ -575,7 +603,7 @@ function mobileCard(x) {
   const platform = String(x.platform || '').trim();
   return `<td class="mcard">
       <div class="mc-time${x.graph_until ? ' graph-window' : ''}"><b>${esc(time)}</b>${event}</div>
-      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${possibleWorkTrain(x) ? '<div class="mc-meta mc-work">Mulig arbeidstog</div>' : ''}${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
+      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${graphTrainGuess(x) ? `<div class="mc-meta mc-work">${esc(graphTrainGuess(x).label)}</div>` : ''}${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
       <div class="mc-status">${mobileStatus(x)}</div>
       <div class="mc-track"><small>Spor</small><b>${esc(platform || '–')}</b></div>
     </td>`;
@@ -1192,6 +1220,7 @@ function graphDetailHtml(x, {route, lineNo, sourceLinks}) {
   // graphs give a time only where it is drawn, the stations between are shown
   // without times.
   const untimed = route.some(stop => !graphStopTime(stop));
+  const guess = graphTrainGuess({...x, graph_only: true}, {untimed, codes: route.map(stop => stop.code)});
   // Opened from a station it passes without a time: the times around it.
   const passing = selected && !graphStopTime(selected) ? (() => {
     const at = route.indexOf(selected);
@@ -1199,10 +1228,10 @@ function graphDetailHtml(x, {route, lineNo, sourceLinks}) {
     return before && after ? `Mellom ${graphStopTime(before)} og ${graphArrivalTime(after)}` : '';
   })() : '';
   return `
-      <div class="detail-head"><div><div class="kicker">Rutegraftog</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${lineNo ? `<span class="detail-line">${esc(lineNo)}</span>` : ''}${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
+      <div class="detail-head"><div><div class="kicker">Rutegraftog${guess ? ` · ${esc(guess.label)}` : ''}</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${lineNo ? `<span class="detail-line">${esc(lineNo)}</span>` : ''}${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
       <p class="graph-train-note">${fullyCancelled ? 'Toget er innstilt ifølge rutegrafen hos Bane NOR.' : untimed
         ? 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Det er et mulig arbeidstog uten faste tider hele veien: rutegrafen viser bare tidene som står i ruta. Stasjonene uten tid ligger på veien imellom, men når toget er der, er ikke fastsatt.'
-        : 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Alle tider er planlagte og kan avvike fra når toget faktisk kjører.'}</p>
+        : 'Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det. Alle tider er planlagte og kan avvike fra når toget faktisk kjører.'}${guess?.note ? ` ${esc(guess.note)}` : ''}</p>
       <div class="detail-grid graph-detail-grid">
         ${cell('Avgang', first, graphStopTime(first))}
         ${first !== last ? cell('Ankomst', last, graphArrivalTime(last), duration ? `Kjøretid ${duration}` : '') : ''}

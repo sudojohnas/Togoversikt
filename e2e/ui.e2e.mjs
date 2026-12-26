@@ -149,8 +149,10 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
   await page.waitForSelector('#detail-content h2');
   assert.match(await page.locator('#detail-content h2').innerText(), /Tog 11763/);
   // Rutegraftog har en egen visning: bare planlagte tider, uten status, sist registrert og spor.
-  assert.equal(await page.locator('#detail-content .kicker').innerText(), 'RUTEGRAFTOG');
+  // Tognummeret 11763 er i serien for tomtog: til eller fra tog 1763.
+  assert.equal(await page.locator('#detail-content .kicker').innerText(), 'RUTEGRAFTOG · MULIG TOMTOG');
   assert.match(await page.locator('.graph-train-note').innerText(), /^Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det\. Alle tider er planlagte/);
+  assert.match(await page.locator('.graph-train-note').innerText(), /Tognummeret er i serien for tog uten passasjerer \(10000–13999\), som regel til eller fra tog 1763 eller et verksted\.$/);
   assert.match((await page.locator('.graph-detail-grid').innerText()).replace(/\s+/g, ' '), /AVGANG Lerkendal 08:26.*ANKOMST Trondheim S 08:35 Kjøretid 9 min/i);
   assert.doesNotMatch(await page.locator('#detail-content').innerText(), /Sist registrert|Hentet fra rutegraf|Planlagt\s+\d/i);
   assert.deepEqual(await page.locator('#route .rt-h').allInnerTexts(), ['', 'STED', 'PLANLAGT']);
@@ -1974,11 +1976,11 @@ test('bunnteksten har ansvarsfraskrivelse, kilder, opphavsrett og kontakt, og ti
   const tips = page.locator('#tips-dialog');
   await tips.waitFor();
   assert.deepEqual(await tips.locator('h3').allInnerTexts(),
-    ['Slik fungerer siden', 'Hva statusene betyr', 'Mulige arbeidstog og OBS-boksen', 'Nyttig å vite', 'Legg Togoversikt på hjemskjermen', 'Snu telefonen for en ryddigere tavle']);
+    ['Slik fungerer siden', 'Hva statusene betyr', 'Rutegraftog og OBS-boksen', 'Nyttig å vite', 'Legg Togoversikt på hjemskjermen', 'Snu telefonen for en ryddigere tavle']);
   // Hurtigvalg: én knapp per del, og et trykk tar deg dit.
   assert.equal(await tips.locator('.tips-quick-label').innerText(), 'HURTIGVALG');
   assert.deepEqual(await tips.locator('.tips-quick button').allInnerTexts(),
-    ['Slik fungerer siden', 'Statusene', 'Arbeidstog og OBS', 'Nyttig å vite', 'Legg til som app', 'Snu telefonen']);
+    ['Slik fungerer siden', 'Statusene', 'Rutegraftog og OBS', 'Nyttig å vite', 'Legg til som app', 'Snu telefonen']);
   if (process.env.SHOTS) await tips.screenshot({path: `${process.env.SHOTS}/tips-mobil.png`});
   const active = () => tips.locator('.tips-quick button.active').allInnerTexts();
   // Åpnet: «Slik fungerer siden» er valgt.
@@ -1996,7 +1998,7 @@ test('bunnteksten har ansvarsfraskrivelse, kilder, opphavsrett og kontakt, og ti
   await page.click('#tips-open');
   assert.deepEqual(await active(), ['Slik fungerer siden']);
   // Eksempler på et mulig arbeidstog og OBS-boksen, og bildene finnes.
-  assert.deepEqual(await tips.locator('#tips-graph .tips-sub').allInnerTexts(), ['Mulige arbeidstog', 'OBS-boksen']);
+  assert.deepEqual(await tips.locator('#tips-graph .tips-sub').allInnerTexts(), ['Mulige arbeidstog', 'Mulig tomtog og mulig skiftetog', 'OBS-boksen']);
   for (const image of await tips.locator('#tips-graph img').all()) {
     await image.scrollIntoViewIfNeeded();
     await page.waitForFunction(img => img.complete && img.naturalWidth > 0, await image.elementHandle());
