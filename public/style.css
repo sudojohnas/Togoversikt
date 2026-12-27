@@ -4225,7 +4225,7 @@ body {
 .welcome-copy p + p {
   margin-top: 8px;
 }
-.welcome-copy + .toolbox {
+.welcome-copy + .site-menu.toolbox {
   margin-top: 16px;
 }
 
