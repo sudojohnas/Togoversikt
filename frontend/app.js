@@ -489,7 +489,7 @@ function graphTrainGuess(x, {untimed = possibleWorkTrain(x), codes = (x?.graph_w
   if (untimed || (no >= 50000 && no <= 55999)) return {label: 'Mulig arbeidstog',
     note: untimed ? '' : 'Tognummeret er i serien Bane NOR bruker til arbeidstog (50000–55999).'};
   if (no >= 10000 && no <= 13999) return {label: 'Mulig tomtog',
-    note: `Tognummeret er i serien for tog uten passasjerer (10000–13999), som regel til eller fra tog ${no % 10000} eller et verksted.`};
+    note: `Tognummeret er i serien for tog uten passasjerer (10000–13999), som regel i forbindelse med tog ${no % 10000} eller et verksted.`};
   if (no >= 20000 && no <= 29999 && codes.length && codes.every(code => OSLO_FREIGHT_CODES.has(code))) return {label: 'Mulig skiftetog',
     note: 'Toget kjører bare mellom godsterminalene på Alnabru, Loenga og Bryn, og flytter trolig vogner eller lok.'};
   return null;

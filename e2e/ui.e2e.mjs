@@ -152,7 +152,7 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
   // Tognummeret 11763 er i serien for tomtog: til eller fra tog 1763.
   assert.equal(await page.locator('#detail-content .kicker').innerText(), 'RUTEGRAFTOG · MULIG TOMTOG');
   assert.match(await page.locator('.graph-train-note').innerText(), /^Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det\. Alle tider er planlagte/);
-  assert.match(await page.locator('.graph-train-note').innerText(), /Tognummeret er i serien for tog uten passasjerer \(10000–13999\), som regel til eller fra tog 1763 eller et verksted\.$/);
+  assert.match(await page.locator('.graph-train-note').innerText(), /Tognummeret er i serien for tog uten passasjerer \(10000–13999\), som regel i forbindelse med tog 1763 eller et verksted\.$/);
   assert.match((await page.locator('.graph-detail-grid').innerText()).replace(/\s+/g, ' '), /AVGANG Lerkendal 08:26.*ANKOMST Trondheim S 08:35 Kjøretid 9 min/i);
   assert.doesNotMatch(await page.locator('#detail-content').innerText(), /Sist registrert|Hentet fra rutegraf|Planlagt\s+\d/i);
   assert.deepEqual(await page.locator('#route .rt-h').allInnerTexts(), ['', 'STED', 'PLANLAGT']);
@@ -976,7 +976,7 @@ test('på større skjerm står Lukk på høyde med Oppdater, og pillen kommer n�
   assert.deepEqual(errors, []);
 });
 
-test('startsiden har fire kort om siden, tips-knapp under dem og OBS etter den', async t => {
+test('startsiden forklarer siden i tekst uten kort, med tips-knapp under og OBS etter den', async t => {
   const {server, url} = await startServer();
   const context = await browser.newContext({viewport: {width: 390, height: 844}});
   const page = await context.newPage();
@@ -986,29 +986,13 @@ test('startsiden har fire kort om siden, tips-knapp under dem og OBS etter den',
   await page.goto(url);
   assert.equal(await page.locator('#welcome .kicker').count(), 0, '«Kom i gang» skal være borte');
   const order = await page.evaluate(() => {
-    const note = document.querySelector('.welcome-features'), tips = document.getElementById('tips-open'), obs = document.querySelector('.welcome-warning');
+    const note = document.querySelector('.welcome-copy'), tips = document.getElementById('tips-open'), obs = document.querySelector('.welcome-warning');
     return [note.compareDocumentPosition(tips) & Node.DOCUMENT_POSITION_FOLLOWING, tips.compareDocumentPosition(obs) & Node.DOCUMENT_POSITION_FOLLOWING];
   });
-  assert.ok(order[0] && order[1], 'rekkefølgen skal være kortene, tips-knappen, OBS');
-  assert.deepEqual(await page.locator('.welcome-feature strong').allInnerTexts(),
-    ['Sanntid fra Bane NOR', 'Tog fra rutegrafen', 'Hele ruta', 'Plan og arkiv']);
-  // To og to på mobil, like høye i hver rad, og forklaringene starter likt.
-  for (const viewport of [{width: 360, height: 780}, {width: 390, height: 844}, {width: 1280, height: 800}]) {
-    await page.setViewportSize(viewport);
-    const boxes = await page.$$eval('.welcome-feature', cards => cards.map(card => {
-      const box = card.getBoundingClientRect(), text = card.querySelector('p').getBoundingClientRect();
-      return {top: Math.round(box.top), height: Math.round(box.height), text: Math.round(text.top), fits: card.scrollWidth <= card.clientWidth};
-    }));
-    const perRow = viewport.width >= 861 ? 4 : 2;
-    for (let i = 0; i < boxes.length; i += perRow) {
-      const row = boxes.slice(i, i + perRow);
-      assert.equal(new Set(row.map(box => box.top)).size, 1, `kortene står ikke på linje (${viewport.width} px)`);
-      assert.equal(new Set(row.map(box => box.height)).size, 1, `kortene er ikke like høye (${viewport.width} px)`);
-      assert.equal(new Set(row.map(box => box.text)).size, 1, `forklaringene starter ikke likt (${viewport.width} px)`);
-    }
-    assert.ok(boxes.every(box => box.fits), `noe går ut av kortene (${viewport.width} px)`);
-  }
-  await page.setViewportSize({width: 390, height: 844});
+  assert.ok(order[0] && order[1], 'rekkefølgen skal være teksten, tips-knappen, OBS');
+  assert.equal(await page.locator('.welcome-feature').count(), 0, 'de fire kortene skal være borte');
+  const intro = await page.locator('.welcome-copy').innerText();
+  for (const part of [/posisjonen din/, /sanntid/, /planlagte tog/, /arkiv/, /Trykk på et tog/, /rutegrafer fra Bane NOR/]) assert.match(intro, part);
   await page.click('#tips-open');
   await page.waitForSelector('#tips-dialog[open]');
   assert.match(await page.locator('#tips-dialog').innerText(), /Legg til på Hjem-skjerm/);
@@ -1047,9 +1031,6 @@ test('Finn rutegrafer: alle rutegrafene, søk på stasjon, åpne og last ned fra
   // På startsiden står verktøykassa bare her, ikke i toppen. Ingen lenke til Bane NORs rutegrafside.
   assert.ok(await page.locator('#toolbox-top').isHidden());
   assert.equal(await page.locator('a[href*="daglige-rutegrafer"]').count(), 0);
-  // Ingen farget strek øverst i de fire kortene.
-  const stripes = await page.$$eval('.welcome-feature', cards => cards.map(card => getComputedStyle(card, '::before').content));
-  assert.ok(stripes.every(content => content === 'none' || content === 'normal'), 'kortene skal ikke ha strek øverst');
 
   assert.ok(await page.locator('#graphs-open').isHidden(), 'Finn rutegrafer ligger i verktøykassa');
   await page.click('#menu-toggle');
@@ -1195,8 +1176,6 @@ test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', 
   const weights = await page.evaluate(() => ['#support-open', '#feedback-link'].map(sel => [...document.querySelectorAll(sel + ' strong, ' + sel + ' small')].map(el => getComputedStyle(el).fontWeight).join('/')));
   assert.equal(weights[0], weights[1], 'teksten i knappene skal ha samme tykkelse');
   assert.equal(await page.getAttribute('#feedback-link', 'href'), 'mailto:johnasthorn@gmail.com?subject=FORSLAG%20TOGOVERSIKT');
-  assert.ok(await page.locator('.intro-phone').isVisible(), 'kort innledning på mobil');
-  assert.ok(!(await page.locator('.intro-wide').isVisible()));
   const lines = await page.evaluate(() => [...document.querySelectorAll('.welcome-actions strong, .welcome-actions small')].map(e => e.getClientRects().length));
   assert.deepEqual(lines, [1, 1, 1, 1], 'tittel og undertekst på én linje hver');
   const obsAfter = await page.evaluate(() => document.querySelector('.welcome-actions').compareDocumentPosition(document.querySelector('.welcome-warning')) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -1208,7 +1187,7 @@ test('Støtt siden og Foreslå endringer ligger like store under tips-knappen', 
   assert.match(supportText, /helt frivillig/);
   assert.equal((supportText.match(/frivillig/gi) || []).length, 1, '«frivillig» bare én gang');
   assert.match(supportText, /Apple Pay/);
-  assert.match(supportText, /1, 5 eller 10 euro, eller skriv inn et valgfritt beløp/);
+  assert.match(supportText, /1, 5 eller 10 euro\. Du kan også skrive inn et valgfritt beløp/);
   assert.match(await page.locator('#feedback-link').innerText(), /Send meg en e.post/);
   assert.equal(await page.getAttribute('#support-kofi', 'href'), 'https://ko-fi.com/johnasthorn');
   assert.equal(await page.getAttribute('#support-kofi', 'target'), '_blank');
