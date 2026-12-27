@@ -6062,3 +6062,28 @@ body {
     margin: 6px 0;
   }
 }
+
+/* Farge på startsiden: hver knapp har sin egen ikonfarge, og feltet har en
+   svak tone av blått og lilla øverst. */
+#menu-toggle { --hue: #2866a9; --tint: rgba(40, 102, 169, 0.13); }
+#tips-open { --hue: #b86f0c; --tint: rgba(184, 111, 12, 0.13); }
+#support-open { --hue: #c23a5c; --tint: rgba(194, 58, 92, 0.13); }
+#feedback-link { --hue: #23804a; --tint: rgba(35, 128, 74, 0.13); }
+:root[data-theme="dark"] #menu-toggle { --hue: #6fa8e0; --tint: rgba(111, 168, 224, 0.16); }
+:root[data-theme="dark"] #tips-open { --hue: #f0b257; --tint: rgba(240, 178, 87, 0.16); }
+:root[data-theme="dark"] #support-open { --hue: #f2849e; --tint: rgba(242, 132, 158, 0.16); }
+:root[data-theme="dark"] #feedback-link { --hue: #5fcf8f; --tint: rgba(95, 207, 143, 0.16); }
+#welcome .tips-entry-icon {
+  background: var(--tint);
+  color: var(--hue);
+}
+#welcome {
+  background-image:
+    radial-gradient(90% 260px at 100% 0, rgba(117, 82, 194, 0.15), transparent 75%),
+    radial-gradient(80% 240px at 0 0, rgba(47, 127, 196, 0.2), transparent 75%);
+}
+:root[data-theme="dark"] #welcome {
+  background-image:
+    radial-gradient(90% 260px at 100% 0, rgba(117, 82, 194, 0.33), transparent 75%),
+    radial-gradient(80% 240px at 0 0, rgba(47, 127, 196, 0.4), transparent 75%);
+}
