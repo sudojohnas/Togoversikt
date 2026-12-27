@@ -152,7 +152,7 @@ test('søk på tognummer foreslår toget og åpner togvisningen, mens tavla og s
   // Tognummeret 11763 er i serien for tomtog: til eller fra tog 1763.
   assert.equal(await page.locator('#detail-content .kicker').innerText(), 'RUTEGRAFTOG · MULIG TOMTOG');
   assert.match(await page.locator('.graph-train-note').innerText(), /^Toget står bare i rutegrafen hos Bane NOR, og vi har ingen sanntidsdata for det\. Alle tider er planlagte/);
-  assert.match(await page.locator('.graph-train-note').innerText(), /Tognummeret er i serien for tog uten passasjerer \(10000–13999\), som regel i forbindelse med tog 1763 eller et verksted\.$/);
+  assert.match(await page.locator('.graph-train-note').innerText(), /Tognummeret er i serien for tog uten passasjerer \(10000–13999\), som regel til eller fra tog 1763 eller et verksted\.$/);
   assert.match((await page.locator('.graph-detail-grid').innerText()).replace(/\s+/g, ' '), /AVGANG Lerkendal 08:26.*ANKOMST Trondheim S 08:35 Kjøretid 9 min/i);
   assert.doesNotMatch(await page.locator('#detail-content').innerText(), /Sist registrert|Hentet fra rutegraf|Planlagt\s+\d/i);
   assert.deepEqual(await page.locator('#route .rt-h').allInnerTexts(), ['', 'STED', 'PLANLAGT']);
@@ -1986,7 +1986,7 @@ test('bunnteksten har ansvarsfraskrivelse, kilder, opphavsrett og kontakt, og ti
   await page.click('#tips-open');
   assert.deepEqual(await active(), ['Slik fungerer siden']);
   // Eksempler på et mulig arbeidstog og OBS-boksen, og bildene finnes.
-  assert.deepEqual(await tips.locator('#tips-graph .tips-sub').allInnerTexts(), ['Mulige arbeidstog', 'Mulig tomtog og mulig skiftetog', 'OBS-boksen']);
+  assert.deepEqual(await tips.locator('#tips-graph .tips-sub').allInnerTexts(), ['Mulig arbeidstog, tomtog og skiftetog', 'OBS-boksen']);
   for (const image of await tips.locator('#tips-graph img').all()) {
     await image.scrollIntoViewIfNeeded();
     await page.waitForFunction(img => img.complete && img.naturalWidth > 0, await image.elementHandle());
