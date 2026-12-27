@@ -992,7 +992,7 @@ test('startsiden forklarer siden i tekst uten kort, med tips-knapp under og OBS 
   assert.ok(order[0] && order[1], 'rekkefølgen skal være teksten, tips-knappen, OBS');
   assert.equal(await page.locator('.welcome-feature').count(), 0, 'de fire kortene skal være borte');
   const intro = await page.locator('.welcome-copy').innerText();
-  for (const part of [/posisjonen din/, /sanntid/, /planlagte tog/, /arkiv/, /Trykk på et tog/, /rutegrafer fra Bane NOR/]) assert.match(intro, part);
+  for (const part of [/Sanntid, ruteplan og togkart fra Bane NOR/, /tolker vi rutegrafene/, /posisjonen din/, /Trykk på et tog/]) assert.match(intro, part);
   await page.click('#tips-open');
   await page.waitForSelector('#tips-dialog[open]');
   assert.match(await page.locator('#tips-dialog').innerText(), /Legg til på Hjem-skjerm/);
