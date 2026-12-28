@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { withSiriForecasts, haltedAt, markArchived, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { withSiriForecasts, haltedAt, silentSince, markArchived, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -2463,4 +2463,43 @@ test('graph points are cancelled where the train is cancelled on both sides', ()
   const graph=[['SKI','10:00'],['A','10:10'],['OSL','10:20'],['B','10:30'],['LYS','10:40'],['C','10:50'],['ASR','11:00'],['D','11:10'],['DRM','11:20']].map(([code,time])=>({code,time}));
   const status=Object.fromEntries(mergeDetailRouteWithGraph(detail,graph).route.map(item=>[item.code,item.status]));
   assert.deepEqual([status.A,status.B,status.C,status.D],['Passert','Innstilt','Innstilt','Passert']);
+});
+
+test('a train not registered since it left a point is late, with where it was last seen', () => {
+  const at=clock=>`2026-12-28T${clock}+01:00`;
+  // 320 on 28 December: gone from Langeland 15:10, the forecast repeated the plan.
+  const call=(code,name,clock,extra={})=>({code,name,aimed_arrival_iso:at(clock),aimed_departure_iso:at(clock),planned_iso:at(clock),expected_arrival_iso:at(clock),expected_departure_iso:at(clock),expected_iso:at(clock),...extra});
+  const seen=clock=>({state:'recorded',actual_arrival_iso:at(clock),actual_departure_iso:at(clock),actual_iso:at(clock)});
+  const journey=()=>({journey_id:'320:2026-12-28',train_no:'320',route:[
+    call('GAR','Oslo lufthavn','15:03:00',seen('15:04:26')),call('LAL','Langeland','15:07:30',{passing:true,...seen('15:10:08')}),
+    call('KLØ','Kløfta','15:09:30',{passing:true}),call('LLS','Lillestrøm','15:15:00'),call('OSL','Oslo S','15:26:00'),call('DRM','Drammen','16:02:00')]});
+  const now=clock=>Date.parse(at(clock));
+  // Due at Lillestrøm 7.5 min after Langeland, 15:17:38: said ten minutes on.
+  assert.equal(silentSince(journey(),now('15:27:00')),null);
+  assert.deepEqual(silentSince(journey(),now('15:28:00')),{name:'Langeland',at:'15:10',next:'Lillestrøm',planned:'15:15'});
+  assert.equal(silentSince({...journey(),archived:true},now('15:28:00')),null);
+  assert.equal(silentSince(journey(),now('19:00:00')),null,'long over');
+  const changed=(index,extra)=>{ const copy=journey(); Object.assign(copy.route[index],extra); return silentSince(copy,now('15:28:00')); };
+  assert.equal(changed(3,{expected_arrival_iso:at('15:30:00')}),null,'a later forecast from Bane NOR counts');
+  assert.equal(changed(3,{status_raw:'cancelled'}),null);
+  assert.equal(changed(3,seen('15:20:00')),null,'seen at Lillestrøm');
+  // Bleiken never has a time: the train counts as missing first at the stop after it.
+  const past=journey(); past.route[3].code='BLE';
+  assert.equal(silentSince(past,now('15:28:00')),null);
+  assert.equal(silentSince(past,now('15:39:00')).next,'Oslo S');
+  // Only the last stop left: Bane NOR drops the train as it arrives.
+  const ending=journey(); ending.route=ending.route.slice(0,4);
+  assert.equal(silentSince(ending,now('15:28:00')),null);
+});
+
+test('the train view says late, not on time, for a train not seen since it left a point', t => {
+  const at=clock=>`2026-12-28T${clock}:00+01:00`;
+  const call=(code,clock,extra={})=>({code,name:code,aimed_arrival_iso:at(clock),aimed_departure_iso:at(clock),planned_iso:at(clock),...extra});
+  const journey={journey_id:'320:2026-12-28',train_no:'320',route:[
+    call('GAR','15:03',{state:'recorded',actual_arrival_iso:at('15:03'),actual_departure_iso:at('15:04'),actual_iso:at('15:04')}),call('LLS','15:15'),call('OSL','15:26'),call('DRM','16:02')]};
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(at('15:39'))});
+  const detail=detailFromJourney(journey,'OSL');
+  assert.match(detail.status,/^Forsinket/);
+  assert.equal(detail.silent.name,'GAR');
+  assert.equal(detailFromJourney(journey,'GAR').status,'Passert');
 });

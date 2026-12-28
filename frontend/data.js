@@ -2159,6 +2159,36 @@ export function haltedAt(journey, now=Date.now()) {
   return {name:last.name || last.code,arrived:isoClock(last.actual_arrival_iso),departure:isoClock(last.aimed_departure_iso),
     minutes:Math.floor(now/60000)-Math.floor(departure/60000)};
 }
+// Stops where Togkart has no time for more than one in twenty of the trains
+// that ran on past them, in the archive for 21–27 December 2026. Most never
+// have one (Bleiken, Bellingmo): no time there says nothing about the train.
+const SELDOM_REGISTERED=new Set(('ASE AUM BER BFS BJE BJO BLA BLE BLH BMO BON BÅS BØN BØY DUN DVT EBE EBG EVE FLA FRL GHA GJÅ GOS GRA HDN HEI HSS HST HÅR ILS JØR '+
+  'KJF KLV KNA KOT KVI LDM LES LJB LLE LND LSV LU MØR NNN NTR OTR RAU REI RGN RIS RNU ROG ROT RØK RØY SAD SBU SEG SGR SIN SLU SNV SOA '+
+  'SPB SPL STA STO SUD SVÅ SØS TOR TPO TRY TVL UPS VAL VRN VTH YGH ÅLN ØFJ ØFL ØKP').split(' '));
+// A train registered as gone from a point and then not seen again, ten minutes
+// after it should have come to its next stop: 320 left Langeland 15:10 on 28
+// December and never came to Lillestrøm 15:15, with a forecast that only
+// repeated the plan. Only a stop where trains are registered counts, and not
+// the last one: Bane NOR drops a train as it arrives there.
+const SILENT_MAX_MS=3*60*60*1000;
+export function silentSince(journey, now=Date.now()) {
+  if(journey?.archived || journey?.cancelled) return null;
+  const route=journey?.route || [];
+  const index=route.findLastIndex(isRegistered), last=route[index];
+  if(!last || last.departure_cancelled) return null;
+  const leftAt=Date.parse(last.actual_departure_iso || (last.passing && last.actual_arrival_iso) || '');
+  const leftPlanned=Date.parse(last.aimed_departure_iso || last.aimed_arrival_iso || '');
+  const nextIndex=route.findIndex((call,at)=>at>index && !call.passing && !noRegistrationStretch(call.code) && !SELDOM_REGISTERED.has(call.code)), next=route[nextIndex];
+  if(nextIndex<0 || nextIndex===route.length-1) return null;
+  if(route.slice(index+1,nextIndex+1).some(call=>String(call.status_raw || '').toLowerCase()==='cancelled' || call.arrival_cancelled)) return null;
+  const planned=next.aimed_arrival_iso || next.aimed_departure_iso, plannedAt=Date.parse(planned || '');
+  if(![leftAt,leftPlanned,plannedAt].every(Number.isFinite)) return null;
+  // As long as planned from where it was seen, or Bane NOR's own later forecast.
+  const forecast=Date.parse(next.expected_arrival_iso || next.expected_departure_iso || '');
+  const due=Math.max(plannedAt,leftAt+Math.max(0,plannedAt-leftPlanned),Number.isFinite(forecast) ? forecast : 0);
+  if(now-due<HALTED_AFTER_MINUTES*60000 || now-due>SILENT_MAX_MS) return null;
+  return {name:last.name || last.code,at:isoClock(last.actual_departure_iso || last.actual_arrival_iso),next:next.name || next.code,planned:isoClock(planned)};
+}
 // An earlier day keeps only what was registered: a forecast Togkart still had
 // for a stop the train never was registered at is no time it came there.
 function archivedRegisteredOnly(journey) {
@@ -2185,7 +2215,7 @@ function detailCallStatus(journey, call, passed, eventType) {
 export function detailFromJourney(journeyIn, locationCode, sourceTime, eventType='auto') {
   if(!journeyIn) return null;
   const registeredJourney=archivedRegisteredOnly(journeyIn);
-  const halted=haltedAt(registeredJourney);
+  const halted=haltedAt(registeredJourney), silent=halted ? null : silentSince(registeredJourney);
   // Bane NOR marks the forecast inaccurate where the train goes next.
   const lastIndex=registeredJourney.route?.findLastIndex(isRegistered) ?? -1;
   const uncertainForecast=!halted && Boolean(registeredJourney.route?.slice(lastIndex+1).find(call=>
@@ -2205,13 +2235,14 @@ export function detailFromJourney(journeyIn, locationCode, sourceTime, eventType
     state:currentIndex>=0 && index<currentIndex?'recorded':current===call?'current':call.state,selected:call.code===locationCode}));
   const selectedIndex=selected ? journey.route.indexOf(selected) : -1;
   const selectedPassed=currentIndex>=0 && selectedIndex<currentIndex;
-  const selectedStatus=selected ? (!selectedPassed && uncertainPointStatus(journey,selected)?.status ||
+  const knownStatus=selected ? (!selectedPassed && uncertainPointStatus(journey,selected)?.status ||
     detailCallStatus(journey,selected,selectedPassed,eventType)) : '–';
+  const selectedStatus=silent && selectedIndex>currentIndex && knownStatus==='I rute' ? 'Forsinket' : knownStatus;
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
     origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
     ...(selected?.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
     ...(selected?.delay_warning && !/Passert|passert|Ankommet|Innstilt|Forsinket \+/.test(selectedStatus)?{delay_warning:selected.delay_warning}:{}),
-    ...(halted?{halted}:{}),...(uncertainForecast?{uncertain_forecast:true}:{}),
+    ...(halted?{halted}:{}),...(silent?{silent}:{}),...(uncertainForecast?{uncertain_forecast:true}:{}),
     current_location:current?.name || 'Ikke registrert ennå',route,source:journey.source,source_time:sourceTime};
 }
 

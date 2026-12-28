@@ -1398,6 +1398,8 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     // inaccurate.
     const haltNote = x.halted
       ? `<p class="rt-cancel-note halt-note">Toget har stoppet på ${esc(x.halted.name)}. Det kom ${esc(x.halted.arrived)} og skulle gått ${esc(x.halted.departure)}, og står der fortsatt. Tidene videre er beregnet ut fra hvor lenge det har stått, og blir senere jo lenger det står.</p>`
+      : x.silent
+      ? `<p class="rt-cancel-note halt-note">Toget er ikke registrert siden ${esc(x.silent.name)} ${esc(x.silent.at)}. Det skulle vært på ${esc(x.silent.next)} ${esc(x.silent.planned)}. Tidene videre er ikke oppdatert og kan være feil.</p>`
       : x.uncertain_forecast ? '<p class="planned-note halt-note">Bane NOR melder at prognosen for toget er usikker.</p>' : '';
     const routeView = (x.route || []).length ? haltNote + stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned, plannedStop}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];

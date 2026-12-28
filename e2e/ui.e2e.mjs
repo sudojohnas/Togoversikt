@@ -1980,6 +1980,26 @@ test('ruta: et tog som står etter avgangstida har stoppet', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('ruta: et tog som ikke er registrert etter at det kjørte videre, er forsinket, og vi sier hvor det sist ble sett', async t => {
+  // Som 320 28. desember: ut fra Lysaker 11:36, skulle vært på Nationaltheatret 11:41, og ikke sett siden.
+  const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
+  const fare = {train_id: `320:${DATE}`, train_no: 320, company: 'VY', line_no: 'RE10', origin: 'LYS', destination: 'EID', stopindex: 0, stops: [
+    {city: 'LYS', std: epoch('11:36'), atd: epoch('11:36')},
+    {city: 'NTH', sta: epoch('11:41'), std: epoch('11:42'), eta: epoch('11:41'), etd: epoch('11:42')},
+    {city: 'OSL', sta: epoch('11:45'), std: epoch('11:48'), eta: epoch('11:45'), etd: epoch('11:48'), track: '2'},
+    {city: 'EID', sta: epoch('13:00'), eta: epoch('13:00')},
+  ]};
+  const {page, errors} = await openBoard(t, {api: {'/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: [fare]})]}});
+  await page.fill('#station-search', '320');
+  await page.locator('.train-suggestion').first().click();
+  await page.waitForSelector('#detail-content .route-table');
+  assert.equal(await page.locator('#detail-content .halt-note').innerText(),
+    'Toget er ikke registrert siden Lysaker 11:36. Det skulle vært på Nationaltheatret 11:41. Tidene videre er ikke oppdatert og kan være feil.');
+  assert.match(await page.locator('#detail-content .detail-grid').innerText(), /Status[^\n]*\s+Forsinket/i);
+  if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/silent.png`});
+  assert.deepEqual(errors, []);
+});
+
 test('et tog før tiden står med minus og planlagt tid, på mobil og i tabellen', async t => {
   const trains = [BASE_TRAINS[0], {no: '4444', origin: 'Asker', destination: 'Lillestrøm', aimed: '12:30', expected: '12:27', started: true}];
   const api = {'/api/sm': () => [200, 'application/xml', smXml(trains)], '/api/et': () => [200, 'application/xml', etXml(trains)]};
