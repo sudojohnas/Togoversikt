@@ -391,7 +391,7 @@ function mobileStatus(x) {
   // Not registered here: gone by the time worked out for this point.
   if (s === 'Trolig passert') return status('Trolig passert', x.time ? `Ikke registrert her · beregnet ${x.time}` : 'Ikke registrert her', true);
   // The train ends here and should have come, but no one registered it.
-  if (s === 'Trolig ankommet') return status('Trolig ankommet', `ca. ${x.time} · ikke registrert`, true);
+  if (s === 'Trolig ankommet') return status('Trolig ankommet', 'Ikke registrert', true);
   // Before its time: as many minutes as the clocks shown differ, with a
   // minus (5782 past Steinkjer 03:32, planned 04:17: −45 min).
   const early = x.early_minutes !== undefined ? x.early_minutes : earlyMinutes(x);

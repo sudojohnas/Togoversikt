@@ -1401,7 +1401,8 @@ test('et tog som ender her uten registrert ankomst, står som «Trolig ankommet�
     await row.waitFor();
     const text = (await row.innerText()).replace(/\s+/g, ' ');
     assert.match(text, /Trolig ankommet/);
-    assert.match(text, /ca\. 11:45 · ikke registrert/);
+    assert.match(text, /11:45/);
+    assert.match(text, /Ikke registrert/);
     assert.doesNotMatch(text, /ikke bekreftet/);
     await row.click();
     const detail = page.locator('#detail');
