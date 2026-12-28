@@ -1944,11 +1944,15 @@ export async function queryTrains(args) {
   const result=await queryTrainsForEvent(args);
   return {...result,items:markDepartedFromOrigin(result.items,args.locationCode,args.location)};
 }
-async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,today,eventType='arrival'}) {
+// Today's board can ask with realtimeOnly first: the trains the live feeds
+// have, without the timetable and the graphs, which take the longest. The
+// whole answer comes from the same question without it.
+const NO_GRAPHS={items:[],operational_notices:[],source_time:null,cancelled_graph_trains:[],graphs_loaded:0,graphs_expected:0,graphs_pending:0};
+async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,today,eventType='arrival',realtimeOnly=false}) {
   if(eventType==='both') {
     const [arrival,departure]=await Promise.all([
-      queryTrains({locationCode,location,date,fromTime,toTime,today,eventType:'arrival'}),
-      queryTrains({locationCode,location,date,fromTime,toTime,today,eventType:'departure'}),
+      queryTrains({locationCode,location,date,fromTime,toTime,today,realtimeOnly,eventType:'arrival'}),
+      queryTrains({locationCode,location,date,fromTime,toTime,today,realtimeOnly,eventType:'departure'}),
     ]);
     const notices=[...new Map([...(arrival.operational_notices || []),...(departure.operational_notices || [])].map(notice=>[notice.id,notice])).values()];
     return {...arrival,items:combineEventItems(arrival.items,departure.items),operational_notices:notices,
@@ -1966,13 +1970,14 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
       realtime_unavailable:false,graphs_loaded:0,graphs_expected:0,graphs_pending:0};
   }
   if(date===today) {
+    const graphs=()=>realtimeOnly ? NO_GRAPHS : getGraphItems(locationCode,date,fromTime,toTime,eventType,today);
     const nowOslo=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
     const strictStart=minutes(fromTime)>minutes(nowOslo);
     const historical=minutes(toTime)<minutes(nowOslo) || minutes(fromTime)<minutes(nowOslo)-30;
     if(historical) {
       const [et,graphResult,liveResult]=await Promise.all([
         (async()=>{ try { return await getLocationEt(locationCode); } catch { return null; } })(),
-        getGraphItems(locationCode,date,fromTime,toTime,eventType,today),
+        graphs(),
         (async()=>{ try {
           const live=await getTogkart(locationCode);
           return {live,items:await enrichTogkartMetadata(queryDataset(live,locationCode,date,fromTime,toTime,false,eventType),locationCode)};
@@ -1999,7 +2004,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
     const span=Math.max(1,minutes(toTime)-smStartMinutes);
     const p=new URLSearchParams({MonitoringRef:locationCode,StartTime:zonedIso(date,smStart),PreviewInterval:`PT${span}M`,MaximumStopVisits:'2000'});
     const [graphResult,smResult,liveResult]=await Promise.all([
-      getGraphItems(locationCode,date,fromTime,toTime,eventType,today),
+      graphs(),
       (async()=>{ try {
         const sm=parseSmRoot(await getSmRootWithRetry(`/api/sm?${p}`),locationCode,date,fromTime,toTime,!strictStart,eventType);
         return sm.unsupported ? {items:[],time:null,failed:true} : {items:await enrichSmItems(sm.items,locationCode,eventType),time:sm.source_time};

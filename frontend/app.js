@@ -341,6 +341,11 @@ function renderGraphSourceNotice(items) {
   renderGraphLiveNotice(items);
   const notice = $('graph-source-notice');
   if (!notice) return;
+  if (boardFilling) {
+    notice.hidden = false;
+    notice.innerHTML = '<span class="spinner" aria-hidden="true"></span><span class="graph-source-text">Viser tog med sanntid. Henter resten fra rutetabellen og rutegrafene …</span>';
+    return;
+  }
   const graphItems = items.filter(isGraphSourced);
   notice.hidden = !graphItems.length;
   if (!graphItems.length) return;
@@ -928,8 +933,29 @@ async function loadRouteGraphs(requestId) {
   }
 }
 
+// Today's board shows the trains with real-time data as soon as they are
+// there, and the timetable's and the graphs' trains when they have come. When
+// the whole board follows at once, it is shown on its own, without a change.
+const PARTIAL_WAIT_MS = 300;
+let boardFilling = false;
+async function showRealtimeFirst(query, requestId, whole) {
+  if (query.date !== query.today) return;
+  let done = false;
+  const finished = whole.then(() => { done = true; }, () => { done = true; });
+  try {
+    const d = await queryTrains({...query, realtimeOnly: true});
+    await Promise.race([finished, new Promise(resolve => setTimeout(resolve, PARTIAL_WAIT_MS))]);
+    if (done || requestId !== loadRequestId || d.realtime_unavailable || !(d.items || []).length) return;
+    boardFilling = true;
+    applyTrainData(d);
+  } catch (_) {
+    // The whole board is on its way.
+  }
+}
+
 async function loadTrains(allowModeFallback=true) {
   const requestId = ++loadRequestId;
+  boardFilling = false;
   if (autoFromNow && $('date').value === localDate(new Date())) {
     $('from').value = localTime(new Date());
     syncPickerButtons();
@@ -946,7 +972,9 @@ async function loadTrains(allowModeFallback=true) {
   $('data-warning').hidden = true;
   loadRouteGraphs(requestId);
   try {
-    let d = await queryTrains(currentTrainQuery());
+    const query = currentTrainQuery(), whole = queryTrains(query);
+    showRealtimeFirst(query, requestId, whole);
+    let d = await whole;
     if (requestId !== loadRequestId) return;
     if (allowModeFallback && boardMode !== 'both' && !boardModeManuallySelected && !(d.items || []).length) {
       const fallbackMode = boardMode === 'arrival' ? 'departure' : 'arrival';
@@ -964,9 +992,20 @@ async function loadTrains(allowModeFallback=true) {
       }
     }
     if (requestId !== loadRequestId) return;
-    applyTrainData(d);
+    if (!boardFilling) { applyTrainData(d); return; }
+    // Trains are on screen already: filled in as an automatic refresh is, so
+    // no train moves away under a tap.
+    pendingBoardData = {d, fromTime: null, requestId};
+    applyWhenStill();
   } catch (e) {
     if (requestId !== loadRequestId) return;
+    if (boardFilling) {
+      // The trains with real-time data stay; the next refresh tries again.
+      boardFilling = false;
+      renderDataWarning({graphs_expected: 1, graphs_loaded: 0});
+      renderTrainRows();
+      return;
+    }
     $('welcome').hidden = true;
     $('results').hidden = false;
     $('results').removeAttribute('aria-busy');
@@ -1875,6 +1914,7 @@ function applyPendingBoardData() {
   pendingBoardData = null;
   if (!pending || pending.requestId !== loadRequestId) return;
   if (pending.fromTime) { $('from').value = pending.fromTime; syncPickerButtons(); }
+  boardFilling = false;
   applyTrainData(pending.d, {silent: true});
 }
 const STILL_MS = 400;

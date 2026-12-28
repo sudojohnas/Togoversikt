@@ -28,7 +28,7 @@ async function startServer(api = {}) {
     let pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (pathname.startsWith('/api/')) {
       const handler = handlers[pathname];
-      const [status, type, body, headers = {}] = handler ? handler(req) : [404, 'application/json', '{}'];
+      const [status, type, body, headers = {}] = handler ? await handler(req) : [404, 'application/json', '{}'];
       res.writeHead(status, {'content-type': type, ...headers});
       return res.end(body);
     }
@@ -1363,10 +1363,34 @@ test('viser «Sanntid utilgjengelig» når sanntidskildene ikke svarer', async t
   assert.match(await page.locator('#data-warning').innerText(), /Sanntid utilgjengelig/);
 });
 
+test('viser tog med sanntid først, og fyller på når rutegrafene kommer', async t => {
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const bundle = {...GRAPH_BUNDLE, possible_work_trains: [{journey_id: 'graph:6:41999', train_no: '41999', line_number: 6, origin_code: 'ALB', destination_code: 'DRM',
+    route: [{code: 'ALB', time: '12:20', minute: 740}, {code: 'OSL', time: '12:30', minute: 750}, {code: 'DRM', time: '13:05', minute: 785}]}]};
+  const {page, errors} = await openBoard(t, {api: {'/api/daily-graphs-bundle': async () => { await waiting; return [200, 'application/json', JSON.stringify(bundle)]; }}});
+  const row = no => page.locator('#rows .train-row', {hasText: no});
+  await row('2150').first().waitFor();
+  assert.equal(await row('41999').count(), 0);
+  assert.match(await page.locator('#graph-source-notice').innerText(), /Henter resten fra rutetabellen og rutegrafene/);
+  assert.ok(await page.locator('#data-warning').isHidden());
+  if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/fyller-paa.png`});
+  // Tavlen byttes først når siden har vært i ro litt etter siste trykk.
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 1000));
+  release();
+  await row('41999').first().waitFor();
+  assert.ok(await row('2150').count());
+  assert.match(await page.locator('#graph-source-notice').innerText(), /Rutegraf-tog er hentet/);
+  assert.deepEqual(errors, []);
+});
+
 test('varsler når noen rutegrafer mangler', async t => {
   const partial = () => [200, 'application/json', JSON.stringify({...GRAPH_BUNDLE, graphs_loaded: 3, missing: [{line: 6, part: 1, parts: 12}]})];
   const failingPart = () => [503, 'application/json', '{}'];
   const {page} = await openBoard(t, {api: {'/api/daily-graphs-bundle': partial, '/api/daily-graphs': failingPart}});
+  // Delen som mangler prøves tre ganger, og togene med sanntid vises imens.
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 1000));
+  await page.locator('#data-warning').waitFor({state: 'visible'});
   assert.match(await page.locator('#data-warning').innerText(), /Noen rutegrafer mangler/);
 });
 
