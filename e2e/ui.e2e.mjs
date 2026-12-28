@@ -1633,6 +1633,31 @@ test('«Min posisjon»: feil står under søkefeltet med råd, uten sprettmeldin
   assert.deepEqual(dialogs, []);
 });
 
+test('avstanden fra «Min posisjon» flytter ikke dato og tid ut av linje med søkefeltet', async t => {
+  const {page} = await openBoard(t, {viewport: {width: 844, height: 390}});
+  const measure = () => page.evaluate(() => {
+    const box = id => document.getElementById(id).getBoundingClientRect();
+    return {search: box('station-search'), date: box('date-display'), from: box('from-display'), note: box('locate-note')};
+  });
+  for (const [width, height, sideBySide] of [[844, 390, true], [1000, 460, true], [1280, 800, false], [768, 1024, false], [390, 844, false]]) {
+    await page.setViewportSize({width, height});
+    await page.evaluate(() => { document.getElementById('locate-note').hidden = true; });
+    const before = await measure();
+    await page.evaluate(() => { const note = document.getElementById('locate-note'); note.textContent = 'Nærmeste sted: Røros, 700 m unna i luftlinje'; note.hidden = false; });
+    const after = await measure();
+    const label = `${width}×${height}`;
+    assert.ok(after.note.top >= after.search.bottom, `${label}: avstanden står under søkefeltet`);
+    const beside = before.date.top < before.search.bottom;
+    if (sideBySide) assert.ok(beside, `${label}: side ved side`);
+    if (beside) {
+      assert.equal(after.date.top - after.search.top, before.date.top - before.search.top, `${label}: dato på linje`);
+      assert.ok(Math.abs(after.date.bottom - after.search.bottom) < 4, `${label}: samme underkant`);
+      assert.ok(after.note.top >= after.from.bottom, `${label}: under begge`);
+    } else assert.ok(after.note.bottom <= after.date.top, `${label}: over dato og tid`);
+    if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/note-${width}.png`});
+  }
+});
+
 test('«Min posisjon» langt fra jernbanen velger nærmeste sted og viser avstanden', async t => {
   const nearest = req => {
     const params = new URL(req.url, 'http://x').searchParams;
