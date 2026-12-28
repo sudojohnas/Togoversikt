@@ -1694,7 +1694,8 @@ async function useMyLocation() {
     const message = err.code === 1 ? 'Du må tillate posisjonstilgang for å bruke denne funksjonen.' : 'Kunne ikke hente posisjonen din.';
     alert(message);
     btn.disabled = false; btn.textContent = 'Min posisjon';
-  }, {enableHighAccuracy: true, timeout: 12000, maximumAge: 60000});
+  // A new position each time: on a train one a minute old is kilometres off.
+  }, {enableHighAccuracy: true, timeout: 12000, maximumAge: 0});
 }
 
 $('locate').addEventListener('click', useMyLocation);

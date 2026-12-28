@@ -1623,6 +1623,23 @@ test('«Min posisjon» langt fra jernbanen velger nærmeste sted og viser avstan
   assert.equal(await page.locator('#locate-note').isVisible(), false);
   await page.locator('.suggestion').first().click();
   assert.equal(await page.locator('#locate-note').isVisible(), false);
+  // Fra en åpen tavle, hvor som helst: avstanden står der hver gang, også når man er på stasjonen.
+  for (const [latitude, longitude, text] of [
+    [59.9111, 10.7528, /^Nærmeste sted: Oslo S, (under 100|\d{3}) m unna i luftlinje$/],
+    [60.3913, 5.3221, /^Nærmeste sted: .+, (\d{3} m|\d,\d km) unna i luftlinje$/], // Bergen
+    [61.6362, 8.3125, /^Nærmeste sted: .+, \d{2} km unna i luftlinje$/], // Galdhøpiggen
+    [78.2232, 15.6267, /^Nærmeste sted: .+, \d{3,4} km unna i luftlinje$/], // Longyearbyen
+  ]) {
+    await context.setGeolocation({latitude, longitude});
+    const before = await page.locator('#locate-note').textContent();
+    await page.click('#locate');
+    await page.waitForFunction(old => document.getElementById('locate-note').textContent !== old, before);
+    await page.locator('#locate:not([disabled])').waitFor();
+    const note = page.locator('#locate-note');
+    assert.ok(await note.isVisible());
+    assert.match(await note.innerText(), text);
+    if (process.env.SHOT_DIR) console.log(await note.innerText());
+  }
 });
 
 test('togvisningen viser samme «Forsinket» som tavla når tiden er passert uten melding', async t => {
