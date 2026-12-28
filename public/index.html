@@ -151,11 +151,13 @@
       <p id="graph-source-notice" class="graph-source-notice" role="note" hidden></p>
       <p id="graph-live-notice" class="graph-live-notice" role="note" hidden></p>
       <p id="data-warning" class="data-warning" role="status" hidden></p>
+      <div id="fill-error" class="data-warning fill-error" role="alert" hidden><span class="data-warning-icon" aria-hidden="true">!</span><span>Kunne ikke hente togene fra rutegrafene. Tavlen viser bare tog med sanntid, så noen tog kan mangle.</span><button id="fill-retry" type="button">Prøv igjen</button></div>
 
 
       <section id="train-loading" class="panel train-loading" aria-live="polite" hidden>
         <span class="spinner train-loading-spinner" aria-hidden="true"></span>
-        <div><strong>Henter tilgjengelige togdata …</strong><span id="train-loading-location">Valgt sted</span><span class="train-loading-hint">Henter tog fra rutegrafene. Det tar litt lengre tid fordi rutegrafene må lastes ned og leses fra Bane NOR.</span></div>
+        <div><strong>Henter tilgjengelige togdata …</strong><span id="train-loading-location">Valgt sted</span><span class="train-loading-hint">Henter tog fra rutegrafene. Det tar litt lengre tid fordi rutegrafene må lastes ned og leses fra Bane NOR.</span>
+          <div id="realtime-first" class="realtime-first" hidden><p>Dette tar lengre tid enn vanlig. Togene med sanntid er klare, og resten kan hentes i bakgrunnen.</p><button id="realtime-first-btn" type="button">Vis tog med sanntid nå</button></div></div>
       </section>
 
       <section id="table-panel" class="panel table-panel">
@@ -166,7 +168,7 @@
       </section>
       <div id="show-more" class="show-more" hidden><button id="show-more-btn" type="button" class="show-more-btn"></button></div>
       <div id="next-day" class="next-day" hidden><button id="prev-day-btn" type="button" class="next-day-btn prev-day-btn"><span>Forrige døgn</span><small id="prev-day-label"></small></button><button id="next-day-btn" type="button" class="next-day-btn"><span>Neste døgn</span><small id="next-day-label"></small></button></div>
-      <p class="note">Kilder: Bane NOR SIRI (sanntid, rutetabell og togsammensetning), Bane NOR Togkart (togenes posisjon og tider) og Bane NORs daglige rutegrafer. Arkivet bruker også faktiske tider fra Entur. Sanntidsdata kan være ufullstendige og skal ikke brukes som sikkerhetskritisk informasjon.</p>
+      <p class="note">Kilder: Bane NOR SIRI (sanntid, rutetabell og togsammensetning), Bane NOR Togkart (togenes posisjon og tider) og Bane NORs daglige rutegrafer. Arkivet bruker også faktiske tider fra Entur, og svarer ikke Bane NOR, hentes sanntiden derfra. Sanntidsdata kan være ufullstendige og skal ikke brukes som sikkerhetskritisk informasjon.</p>
     </div>
     </div>
 

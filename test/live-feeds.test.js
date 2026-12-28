@@ -32,17 +32,18 @@ test('Togkart held ready answers per place or per train', () => {
   assert.deepEqual(filterTogkartPayload(payload,'','2,1,9').Fares.map(fare=>fare.train_no),[1,2]);
 });
 
-function harness() {
+function harness({env={},store=new Map(),fetcher}={}) {
   let clock=Date.parse('2026-12-22T12:00:00Z');
   const calls=[], alarms=[], background=[];
   let etBody=ET, togkartFares=[{train_no:601,origin:'OSL',destination:'BRG',stops:[{city:'OSL'}]}], failing=false;
-  const feeds=new LiveFeeds({storage:{setAlarm:async at=>alarms.push(at)},waitUntil:promise=>background.push(promise)},{},{
-    now:()=>clock,
-    fetcher:async url=>{
+  const feeds=new LiveFeeds({storage:{setAlarm:async at=>alarms.push(at),get:async key=>store.get(key),put:async (key,value)=>{ store.set(key,value); }},
+    waitUntil:promise=>background.push(promise)},env,{
+    now:()=>clock,maxWait:30,
+    fetcher:fetcher || (async url=>{
       calls.push(String(url));
       if(failing) return new Response('nede',{status:503});
       return String(url).includes('getongoing') ? Response.json({Fares:togkartFares}) : new Response(etBody);
-    },
+    }),
   });
   const get=async path=>feeds.fetch(new Request(`https://live.internal${path}`));
   return {feeds,get,calls,alarms,background,
@@ -128,4 +129,49 @@ test('only one fetch at a time, however many ask', async () => {
   assert.ok(answers.every(answer=>answer.status===200));
   assert.equal(h.calls.length,1);
   assert.equal(await answers[2].text(),filterEstimatedTimetableXml(ET,'ÅL'));
+});
+
+test('Togkart is held ready when nobody uses the site, and the whole ET is not fetched', async () => {
+  const store=new Map(), h=harness({env:{KEEP_READY:'1'},store});
+  await h.get('/togkart?location=OSL');
+  h.tick(11*60000);
+  const asked=h.calls.length;
+  await h.feeds.alarm();
+  assert.deepEqual(h.calls.slice(asked).map(url=>url.includes('getongoing')),[true]);
+  assert.equal(h.alarms.at(-1)-h.alarms[0],11*60000+25000,'again in 50 seconds');
+  // Cloudflare has emptied the memory: the stored copy answers, without Bane NOR.
+  const woken=harness({env:{KEEP_READY:'1'},store});
+  woken.tick(11*60000+40000);
+  const answer=await woken.get('/togkart?location=OSL');
+  assert.equal(answer.headers.get('X-Togoversikt-Age'),'40');
+  assert.deepEqual((await answer.json()).Fares.map(fare=>fare.train_no),[601]);
+  await Promise.all(woken.background);
+  assert.ok(woken.calls.every(url=>url.includes('getongoing')));
+});
+
+test('the memory emptied while the site is in use: the next round fetches both feeds', async () => {
+  const store=new Map(), h=harness({store});
+  await h.get('/togkart?location=OSL');
+  const woken=harness({store});
+  woken.tick(25000);
+  await woken.feeds.alarm();
+  assert.equal(woken.calls.length,2);
+});
+
+test('a board does not wait long for Bane NOR: the last answer, or an error at once', async () => {
+  const slow=()=>new Promise(resolve=>setTimeout(()=>resolve(new Response(ET)),200));
+  let hang=false;
+  const h=harness({fetcher:async()=>hang ? slow() : new Response(ET)});
+  await h.get('/et?StopPointRef=OSL');
+  hang=true;
+  h.tick(120000);
+  const kept=await h.get('/et?StopPointRef=OSL');
+  assert.equal(kept.status,200);
+  assert.equal(kept.headers.get('X-Togoversikt-Age'),'120');
+  // The slow answer came in the background, for the next board.
+  await Promise.all(h.background);
+  assert.equal((await h.get('/et?StopPointRef=OSL')).headers.get('X-Togoversikt-Age'),'0');
+  const cold=harness({fetcher:slow});
+  assert.equal((await cold.get('/et?StopPointRef=OSL')).status,502);
+  await Promise.all(cold.background);
 });

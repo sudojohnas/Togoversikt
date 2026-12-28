@@ -343,7 +343,7 @@ function renderGraphSourceNotice(items) {
   if (!notice) return;
   if (boardFilling) {
     notice.hidden = false;
-    notice.innerHTML = '<span class="spinner" aria-hidden="true"></span><span class="graph-source-text">Viser tog med sanntid. Henter resten fra rutetabellen og rutegrafene …</span>';
+    notice.innerHTML = '<span class="spinner" aria-hidden="true"></span><span class="graph-source-text">Viser bare tog med sanntid. Henter resten fra rutetabellen og rutegrafene …</span>';
     return;
   }
   const graphItems = items.filter(isGraphSourced);
@@ -732,9 +732,10 @@ function renderDataWarning(d) {
   else if (d.archive_missing) parts.push('Ingen faktiske tider er lagret for denne datoen. Togene vises slik de var planlagt i rutegrafen.');
   else if (d.archive_partial) parts.push('Arkivet er ufullstendig for denne datoen. Tog uten faktiske tider vises slik de var planlagt i rutegrafen.');
   if (d.realtime_unavailable) parts.push('Sanntid utilgjengelig');
+  else if (d.entur) parts.push('Bane NOR svarer ikke akkurat nå. Sanntiden kommer fra Entur, og godstog og tog som passerer kan mangle.');
   // Bane NOR's timetable server is down: say so, so missing or old details
   // are not taken for the real picture.
-  if (d.plan_unavailable) parts.push('Bane NOR svarer ikke akkurat nå. Togene vises fra rutegrafen og sanntid, men noen tog kan mangle eller ha feil tider.');
+  if (d.plan_unavailable && !d.entur) parts.push('Bane NOR svarer ikke akkurat nå. Togene vises fra rutegrafen og sanntid, men noen tog kan mangle eller ha feil tider.');
   else if (d.plan_stale_since) parts.push(`Bane NOR svarer ikke akkurat nå. Rutetabellen er sist oppdatert kl.\u00a0${localTime(new Date(d.plan_stale_since))}, så endringer etter det vises ikke.`);
   // Bane NOR har publisert nye rutegrafer som serveren ikke har tolket ennå.
   // Det dekker også grafer som mangler av samme grunn.
@@ -935,29 +936,43 @@ async function loadRouteGraphs(requestId) {
   }
 }
 
-// Today's board shows the trains with real-time data as soon as they are
-// there, and the timetable's and the graphs' trains when they have come. When
-// the whole board follows at once, it is shown on its own, without a change.
-const PARTIAL_WAIT_MS = 300;
+// The board is shown when all of it is there. When today's takes more than
+// three seconds, a button offers the trains with real-time data at once, with
+// the timetable's and the graphs' trains fetched on in the background.
+const OFFER_REALTIME_MS = 3000;
 let boardFilling = false;
-async function showRealtimeFirst(query, requestId, whole) {
+async function offerRealtimeFirst(query, requestId, whole) {
   if (query.date !== query.today) return;
   let done = false;
-  const finished = whole.then(() => { done = true; }, () => { done = true; });
+  whole.then(() => { done = true; }, () => { done = true; });
   try {
-    const d = await queryTrains({...query, realtimeOnly: true});
-    await Promise.race([finished, new Promise(resolve => setTimeout(resolve, PARTIAL_WAIT_MS))]);
+    const [d] = await Promise.all([queryTrains({...query, realtimeOnly: true}), new Promise(resolve => setTimeout(resolve, OFFER_REALTIME_MS))]);
     if (done || requestId !== loadRequestId || d.realtime_unavailable || !(d.items || []).length) return;
-    boardFilling = true;
-    applyTrainData(d);
+    $('realtime-first').hidden = false;
+    $('realtime-first-btn').onclick = () => {
+      if (requestId !== loadRequestId || boardFilling) return;
+      $('realtime-first').hidden = true;
+      boardFilling = true;
+      applyTrainData(d);
+    };
   } catch (_) {
     // The whole board is on its way.
   }
 }
+const graphsMissing = d => Boolean(d.graphs_failed || (d.graphs_expected > 0 && !d.graphs_loaded));
+// The trains with real-time data are on screen, but the rest did not come.
+function showFillError() {
+  boardFilling = false;
+  renderTrainRows();
+  $('fill-error').hidden = false;
+}
+$('fill-retry').onclick = () => loadTrains();
 
 async function loadTrains(allowModeFallback=true) {
   const requestId = ++loadRequestId;
   boardFilling = false;
+  $('realtime-first').hidden = true;
+  $('fill-error').hidden = true;
   if (autoFromNow && $('date').value === localDate(new Date())) {
     $('from').value = localTime(new Date());
     syncPickerButtons();
@@ -975,7 +990,7 @@ async function loadTrains(allowModeFallback=true) {
   loadRouteGraphs(requestId);
   try {
     const query = currentTrainQuery(), whole = queryTrains(query);
-    showRealtimeFirst(query, requestId, whole);
+    offerRealtimeFirst(query, requestId, whole);
     let d = await whole;
     if (requestId !== loadRequestId) return;
     if (allowModeFallback && boardMode !== 'both' && !boardModeManuallySelected && !(d.items || []).length) {
@@ -995,6 +1010,7 @@ async function loadTrains(allowModeFallback=true) {
     }
     if (requestId !== loadRequestId) return;
     if (!boardFilling) { applyTrainData(d); return; }
+    if (graphsMissing(d)) { showFillError(); return; }
     // Trains are on screen already: filled in as an automatic refresh is, so
     // no train moves away under a tap.
     pendingBoardData = {d, fromTime: null, requestId};
@@ -1002,10 +1018,7 @@ async function loadTrains(allowModeFallback=true) {
   } catch (e) {
     if (requestId !== loadRequestId) return;
     if (boardFilling) {
-      // The trains with real-time data stay; the next refresh tries again.
-      boardFilling = false;
-      renderDataWarning({graphs_expected: 1, graphs_loaded: 0});
-      renderTrainRows();
+      showFillError();
       return;
     }
     $('welcome').hidden = true;
@@ -1902,6 +1915,8 @@ async function checkForUpdates() {
     // A new search, another mode or date while this was under way wins.
     if (requestId !== loadRequestId || $('station-search').dataset.code !== query.locationCode ||
       boardMode !== query.eventType || $('date').value !== query.date) return;
+    // The rest came after all, with the automatic refresh.
+    if (!graphsMissing(d)) $('fill-error').hidden = true;
     const changedFrom = autoFromNow && $('from').value !== query.fromTime;
     if (!changedFrom && dataSignature(d) === lastDataSignature) return;
     pendingBoardData = {d, fromTime: changedFrom ? query.fromTime : null, requestId};

@@ -343,6 +343,8 @@ function withUncertainPassingsAhead(route, destinationRef='') {
 function parseEt(xml) {
   const root=parser.parse(xml); const service=root?.Siri?.ServiceDelivery || {};
   const delivery=service.EstimatedTimetableDelivery || {};
+  // Bane NOR did not answer, and the server asked Entur (src/entur-live.js).
+  const entur=service.ProducerRef==='Entur';
   const frames=arr(delivery.EstimatedJourneyVersionFrame); const journeys=[];
   for(const frame of frames) for(const elem of arr(frame?.EstimatedVehicleJourney)) {
     const operator=elem?.OperatorRef || '', product=elem?.ProductCategoryRef || '', feature=elem?.ServiceFeatureRef || '';
@@ -355,9 +357,9 @@ function parseEt(xml) {
       origin:placeName(elem?.OriginName) || route[0].name,destination:placeName(elem?.DestinationName) || route.at(-1).name,direction_ref:elem?.DirectionRef || '',
       ...(elem?.DestinationRef?{destination_ref:String(elem.DestinationRef)}:{}),
       product,feature,route,cancelled:String(elem?.Cancellation || '').toLowerCase()==='true' || route.every(call=>call.status_raw==='cancelled'),
-      source:'Bane NOR SIRI ET'});
+      source:entur?'Entur SIRI ET':'Bane NOR SIRI ET'});
   }
-  return {journeys,source_time:delivery.ResponseTimestamp || service.ResponseTimestamp || null};
+  return {journeys,source_time:delivery.ResponseTimestamp || service.ResponseTimestamp || null,...(entur?{entur:true}:{})};
 }
 function parsePt(xml) {
   const root=parser.parse(xml); const service=root?.Siri?.ServiceDelivery || {}; const delivery=service.ProductionTimetableDelivery || {};
@@ -1563,7 +1565,7 @@ async function getGraphItems(locationCode,date,fromTime,toTime,eventType,today) 
     let expected=0;
     try { expected=(await fetchJson(`/api/daily-graph-lines?${new URLSearchParams({location:locationCode})}`)).lines?.length || 0; } catch {}
     return {items:queryDataset(plan,locationCode,date,fromTime,toTime,false,eventType),operational_notices:[],source_time:plan.source_time,
-      cancelled_graph_trains:[],graphs_loaded:0,graphs_expected:expected,...planStatus};
+      cancelled_graph_trains:[],graphs_loaded:0,graphs_expected:expected,graphs_failed:true,...planStatus};
   }
 }
 // Arrival and departure boards request the same Stop Monitoring URL at the same
@@ -1841,7 +1843,8 @@ function sourceStatus(graphResult, realtimeUnavailable=false) {
   return {realtime_unavailable:Boolean(realtimeUnavailable),
     plan_unavailable:Boolean(graphResult?.plan_failed),plan_stale_since:graphResult?.plan_stale_since || null,
     graphs_loaded:Number(graphResult?.graphs_loaded) || 0,graphs_expected:Number(graphResult?.graphs_expected) || 0,
-    graphs_pending:Number(graphResult?.graphs_pending) || 0};
+    graphs_pending:Number(graphResult?.graphs_pending) || 0,
+    ...(graphResult?.graphs_failed?{graphs_failed:true}:{})};
 }
 // Trains the board has from the graphs only: at a block post, or any other
 // point without real-time data, no feed has the train there. Togkart may
@@ -1958,6 +1961,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
     return {...arrival,items:combineEventItems(arrival.items,departure.items),operational_notices:notices,
       source_time:[arrival.source_time,departure.source_time].filter(Boolean).sort().at(-1) || null,
       realtime_unavailable:Boolean(arrival.realtime_unavailable || departure.realtime_unavailable),
+      ...(arrival.entur || departure.entur?{entur:true}:{}),...(arrival.graphs_failed || departure.graphs_failed?{graphs_failed:true}:{}),
       plan_unavailable:Boolean(arrival.plan_unavailable || departure.plan_unavailable),
       plan_stale_since:[arrival.plan_stale_since,departure.plan_stale_since].filter(Boolean).sort()[0] || null,
       graphs_loaded:Math.min(arrival.graphs_loaded,departure.graphs_loaded),
@@ -1995,7 +1999,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
         fromTime,toTime,false,true,
       ).sort(compareItems);
       return {...base,items,operational_notices:graphResult.operational_notices,
-        source_time:et?.source_time || liveResult?.live?.source_time || null,mode:'live',...sourceStatus(graphResult,!et && !liveResult)};
+        source_time:et?.source_time || liveResult?.live?.source_time || null,mode:'live',...sourceStatus(graphResult,!et && !liveResult),...(et?.entur?{entur:true}:{})};
     }
     // On a five-minute step, so the same board asks the same question for
     // five minutes and the server can answer it from its cache.
@@ -2040,12 +2044,12 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
       const knownJourneys=[...(locationEt?.journeys || []),...(liveResult.live?.journeys || []),...dropped.journeys];
       const items=filterLiveItems(markLikelyArrivals(estimateOnStretch(applyDownstreamConfirmations(merged,knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),knownJourneys,locationCode),fromTime,toTime,!strictStart).sort(compareItems);
       return {...base,items,operational_notices:graphResult.operational_notices,source_time:smTime || liveResult.time,mode:'live',
-        ...sourceStatus(graphResult,realtimeUnavailable)};
+        ...sourceStatus(graphResult,realtimeUnavailable),...(smResult.failed && locationEt?.entur?{entur:true}:{})};
     }
     const et=await loadLocationEt();
     const items=et?filterLiveItems(applyGraphCancellations(queryDataset(et,locationCode,date,fromTime,toTime,!strictStart,eventType),graphResult,date,locationCode),fromTime,toTime,!strictStart):[];
     return {...base,items,operational_notices:graphResult.operational_notices,source_time:et?.source_time || null,mode:'live',
-      ...sourceStatus(graphResult,smResult.failed && liveResult.failed && !et)};
+      ...sourceStatus(graphResult,smResult.failed && liveResult.failed && !et),...(et?.entur?{entur:true}:{})};
   }
   // The archive of an earlier date is fetched alongside the graphs.
   const archivePromise=date<today ? getArchivedTogkart(date,locationCode).catch(()=>null) : null;
@@ -2056,7 +2060,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
     const liveItems=et?queryDataset(et,locationCode,date,fromTime,toTime,false,eventType):[];
     return {...base,items:applyGraphCancellations(mergeLiveItems(graphResult.items,liveItems),graphResult,date,locationCode).sort(compareItems),
       operational_notices:graphResult.operational_notices,source_time:et?.source_time || graphResult.source_time || null,mode:et?'live':'planned',
-      ...sourceStatus(graphResult)};
+      ...sourceStatus(graphResult),...(et?.entur?{entur:true}:{})};
   }
   let archive=null;
   try { archive=await (archivePromise || getArchivedTogkart(date,locationCode)); } catch {}

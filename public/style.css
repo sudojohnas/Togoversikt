@@ -2968,6 +2968,36 @@ keep-together {
   font-weight: 700;
   line-height: 1.35;
 }
+.data-warning[hidden] {
+  display: none;
+}
+.fill-error button {
+  flex: none;
+  margin-left: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.train-loading .realtime-first {
+  margin-top: 14px;
+}
+.train-loading .realtime-first[hidden] {
+  display: none;
+}
+.train-loading .realtime-first p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.train-loading .realtime-first button {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
 .data-warning-icon {
   display: grid;
   place-items: center;

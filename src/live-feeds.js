@@ -1,6 +1,7 @@
 // Live data held ready. One Durable Object fetches Bane NOR's whole SIRI ET
 // (about 15 MB) and Togkart every 25 seconds while the site is in use, and
-// answers each board from memory. Before, every board that was not in the
+// answers each board from memory. While nobody uses it, only Togkart (0.16 MB
+// sent) is still fetched, every 50 seconds: the whole ET is 12 MB each time. Before, every board that was not in the
 // cache of its Cloudflare location waited one to three seconds for Bane NOR,
 // and the Worker went through the whole ET file for every station.
 //
@@ -21,9 +22,21 @@ const WAIT_AFTER_MS=60000;
 const MAX_STALE_MS=15*60000;
 // Kept fresh this long after the last request, then left to sleep.
 const ACTIVE_MS=10*60000;
-const ALARM_MS=25000;
+const ALARM_MS=25000, IDLE_ALARM_MS=50000;
+// A board waits this long for Bane NOR, then gets the last answer, or an error
+// so the caller can ask Entur. The fetch goes on for the next one.
+const MAX_WAIT_MS=6000;
+// Written down so it outlives the object's memory, which Cloudflare may empty.
+const TOGKART_KEY='togkart', LAST_USED_KEY='last-used', LAST_USED_STEP_MS=60000;
 const TIMEOUT_MS={et:45000,togkart:15000};
 const TRANSIENT=new Set([429,500,502,503,504]);
+
+async function gzip(text) {
+  return new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+}
+async function gunzip(bytes) {
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
 
 // Each byte is one character, so places in the text are places in the bytes.
 const BYTES_AS_TEXT=new TextDecoder('latin1');
@@ -115,15 +128,18 @@ export class LiveFeeds {
     this.env=env;
     this.fetcher=options.fetcher || ((url,init)=>fetch(url,init));
     this.now=options.now || (()=>Date.now());
+    this.maxWait=options.maxWait ?? MAX_WAIT_MS;
     this.data={};
     this.loading={};
     this.lastUsed=0;
+    this.lastUsedSaved=0;
     this.alarmAt=0;
   }
 
   async fetch(request) {
     const url=new URL(request.url);
     this.lastUsed=this.now();
+    await this.saveLastUsed();
     await this.keepAwake();
     try {
       if(url.pathname==='/et') {
@@ -151,9 +167,10 @@ export class LiveFeeds {
 
   // What we have, fetched again first if it is too old to show.
   async feed(kind) {
+    if(kind==='togkart' && !this.data.togkart) await this.restoreTogkart();
     const current=this.data[kind], age=current ? this.now()-current.fetchedAt : Infinity;
     if(age>WAIT_AFTER_MS) {
-      try { await this.refresh(kind); }
+      try { await this.within(this.refresh(kind)); }
       catch(error) { if(!current || age>MAX_STALE_MS) throw error; }
     } else if(age>LIVE_FRESH_MS[kind]) {
       const background=this.refresh(kind).catch(()=>{});
@@ -175,7 +192,11 @@ export class LiveFeeds {
       if(!response.ok) throw new Error(`${kind==='et'?'SIRI ET':'Togkart'} svarte ${response.status}`);
       const fetchedAt=this.now();
       if(kind==='et') this.data.et={fetchedAt,index:indexEstimatedTimetable(new Uint8Array(await response.arrayBuffer()))};
-      else this.data.togkart={fetchedAt,payload:await response.json()};
+      else {
+        const text=await response.text();
+        this.data.togkart={fetchedAt,payload:JSON.parse(text)};
+        await this.saveTogkart(fetchedAt,text);
+      }
       return this.data[kind];
     })();
     this.loading[kind]=promise;
@@ -183,18 +204,55 @@ export class LiveFeeds {
     return promise;
   }
 
-  async keepAwake() {
+  // Rejects when Bane NOR takes too long; the fetch itself goes on.
+  async within(promise) {
+    this.state?.waitUntil?.(promise.catch(()=>{}));
+    let timer;
+    try {
+      return await Promise.race([promise,new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(new Error('Bane NOR svarer ikke')),this.maxWait);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+
+  // Storage only makes a wake-up quicker: without it, Bane NOR is asked.
+  async saveTogkart(fetchedAt, text) {
+    try { await this.state?.storage?.put?.(TOGKART_KEY,{fetchedAt,body:await gzip(text)}); } catch {}
+  }
+
+  async restoreTogkart() {
+    try {
+      const saved=await this.state?.storage?.get?.(TOGKART_KEY);
+      if(saved && !this.data.togkart) {
+        const payload=JSON.parse(await gunzip(saved.body));
+        if(!this.data.togkart) this.data.togkart={fetchedAt:saved.fetchedAt,payload};
+      }
+    } catch {}
+  }
+
+  async saveLastUsed() {
+    if(this.lastUsed-this.lastUsedSaved<LAST_USED_STEP_MS) return;
+    this.lastUsedSaved=this.lastUsed;
+    try { await this.state?.storage?.put?.(LAST_USED_KEY,this.lastUsed); } catch {}
+  }
+
+  async keepAwake(wait=ALARM_MS) {
     if(this.alarmAt>this.now() || !this.state?.storage?.setAlarm) return;
-    this.alarmAt=this.now()+ALARM_MS;
+    this.alarmAt=this.now()+wait;
     await this.state.storage.setAlarm(this.alarmAt);
   }
 
   // While the site is in use, both feeds are fetched again before anyone
-  // has to wait for them.
+  // has to wait for them. After that only Togkart, and only where KEEP_READY
+  // is set (togoversikt.no, not the previews).
   async alarm() {
     this.alarmAt=0;
-    if(this.now()-this.lastUsed>ACTIVE_MS) return;
-    await Promise.allSettled([this.refresh('et'),this.refresh('togkart')]);
-    await this.keepAwake();
+    if(!this.lastUsed) { try { this.lastUsed=await this.state?.storage?.get?.(LAST_USED_KEY) || 0; } catch {} }
+    const active=this.now()-this.lastUsed<=ACTIVE_MS;
+    if(!active && this.env?.KEEP_READY!=='1') return;
+    // The whole ET takes much of the object's memory, and is too old to use.
+    if(!active) delete this.data.et;
+    await Promise.allSettled(active ? [this.refresh('et'),this.refresh('togkart')] : [this.refresh('togkart')]);
+    await this.keepAwake(active ? ALARM_MS : IDLE_ALARM_MS);
   }
 }

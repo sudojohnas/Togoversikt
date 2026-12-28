@@ -1,3 +1,4 @@
+import { enturTimetable } from './entur-live.js';
 import { DAILY_GRAPH_COUNT, extractDailyGraphData, graphResponseVersion, graphUrl, matchCandidateTrainNumbers } from './daily-graphs.js';
 import STATION_GRAPH_LINES from './station-graph-map.json' with { type: 'json' };
 import { POINT_TRAIN_EDGE_MINUTES, ownPieces, readWorkTrainPieces, untimedWindow, workTrainsPassing } from './point-trains.js';
@@ -143,11 +144,12 @@ async function fetchUpstream(url, options) {
   return response;
 }
 
-async function proxyXml(request, upstreamBase, allowed, ttl) {
+async function proxyXml(request, upstreamBase, allowed, ttl, timeout=15000) {
   const incoming = new URL(request.url);
   const upstream = new URL(upstreamBase);
   copyParams(incoming.searchParams, upstream.searchParams, allowed);
   const response = await fetchUpstream(upstream.toString(), {
+    signal: AbortSignal.timeout(timeout),
     cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, '300-599': 0 } },
     headers: { 'User-Agent': 'Togoversikt.no/1.0' },
   });
@@ -160,13 +162,15 @@ async function proxyXml(request, upstreamBase, allowed, ttl) {
 // station is answered at once from the cache and fetched again in the
 // background (the board asks again every 30 seconds while it is open).
 const SM_FRESH_SECONDS=30, SM_REVALIDATE_SECONDS=90;
+// The board then takes the station's calls from ET instead, or from Entur.
+const SM_TIMEOUT_MS=7000;
 async function proxyStopMonitoring(request, ctx) {
   const cache=typeof caches!=='undefined' ? caches.default : null;
   const key=new Request(new URL(request.url).toString(),{method:'GET'});
   const fetchFresh=async()=>{
     const response=await proxyXml(request,`${SIRI}/sm/stop-monitoring.xml`,[
       'MonitoringRef','StartTime','PreviewInterval','MaximumStopVisits','OperatorRef','DestinationRef',
-    ],SM_FRESH_SECONDS);
+    ],SM_FRESH_SECONDS,SM_TIMEOUT_MS);
     if(!cache || !response.ok) return response;
     const body=await response.arrayBuffer();
     const headers=new Headers(response.headers);
@@ -324,13 +328,14 @@ function fetchProductionTimetable(start, end) {
 
 // Bane NOR's whole ET and Togkart, held ready by the LiveFeeds Durable
 // Object. Null when it is missing or fails: the caller then asks Bane NOR
-// itself, as before.
-async function fromLiveFeeds(env, path) {
+// itself, as before. failure.upstream: it was Bane NOR that did not answer.
+async function fromLiveFeeds(env, path, failure={}) {
   if(!env?.LIVE) return null;
   try {
     const stub=env.LIVE.get(env.LIVE.idFromName('bane-nor'),{locationHint:'weur'});
     const response=await stub.fetch(`https://${LIVE_HOST}${path}`);
     if(response.ok) return response;
+    failure.upstream=true;
     await response.body?.cancel();
     console.warn(JSON.stringify({event:'live_feeds_failed',path,status:response.status}));
   } catch(error) {
@@ -342,6 +347,19 @@ function liveHeaders(response, cacheControl, source) {
   const headers=new Headers({'Content-Type':response.headers.get('Content-Type'),'Cache-Control':cacheControl,'X-Togoversikt-Upstream':source});
   for(const name of ['X-Togoversikt-Fetched','X-Togoversikt-Age']) if(response.headers.get(name)) headers.set(name,response.headers.get(name));
   return headers;
+}
+
+// Null when Entur has no answer either; the caller then says what Bane NOR did.
+async function enturFallback(locationCode, trainNumbers) {
+  try {
+    const xml=await enturTimetable({locationCode,trainNumbers});
+    if(!xml) return null;
+    console.warn(JSON.stringify({event:'entur_fallback',location:locationCode,trains:trainNumbers.length}));
+    return new Response(xml,{headers:{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=20','X-Togoversikt-Upstream':'Entur'}});
+  } catch(error) {
+    console.warn(JSON.stringify({event:'entur_fallback_failed',error:errorMessage(error)}));
+    return null;
+  }
 }
 
 async function proxyEstimatedTimetable(request, ctx, env) {
@@ -356,9 +374,9 @@ async function proxyEstimatedTimetable(request, ctx, env) {
   const cached=cache ? await cache.match(request) : null;
   if(cached) return cached;
   // The whole file, a station or some trains: from the data held ready.
-  const plain=[...incoming.searchParams.keys()].every(key=>key==='StopPointRef' || key==='TrainNumbers');
+  const failure={}, plain=[...incoming.searchParams.keys()].every(key=>key==='StopPointRef' || key==='TrainNumbers');
   const live=plain ? await fromLiveFeeds(env,`/et?${new URLSearchParams({
-    ...(locationCode?{StopPointRef:locationCode}:{}),...(trainNumbers.length?{TrainNumbers:trainNumbers.join(',')}:{})})}`) : null;
+    ...(locationCode?{StopPointRef:locationCode}:{}),...(trainNumbers.length?{TrainNumbers:trainNumbers.join(',')}:{})})}`,failure) : null;
   if(live) {
     const result=new Response(live.body,{status:200,headers:liveHeaders(live,'public, max-age=15','Bane NOR SIRI ET')});
     if(cache) {
@@ -368,15 +386,31 @@ async function proxyEstimatedTimetable(request, ctx, env) {
     }
     return result;
   }
+  // Bane NOR has just been asked in vain: Entur has the passenger trains.
+  if(failure.upstream) {
+    const entur=await enturFallback(locationCode,trainNumbers);
+    if(entur) return entur;
+  }
   const upstream=new URL(`${SIRI}/et/EstimatedTimetable.xml`);
   copyParams(incoming.searchParams,upstream.searchParams,[
     'PreviewInterval','OperatorRef','ServiceFeatureRef',
     'Lines.LineDirection.LineRef','Lines.LineDirection.DirectionRef',
   ]);
-  const response=await fetchUpstream(upstream.toString(),{
-    cf:{cacheEverything:true,cacheTtlByStatus:{'200-299':30,'300-599':0}},headers:{'User-Agent':'Togoversikt.no/1.0'}
-  });
-  const xml=await response.text();
+  let response, xml;
+  try {
+    response=await fetchUpstream(upstream.toString(),{signal:AbortSignal.timeout(9000),
+      cf:{cacheEverything:true,cacheTtlByStatus:{'200-299':30,'300-599':0}},headers:{'User-Agent':'Togoversikt.no/1.0'}
+    });
+    xml=await response.text();
+  } catch(error) {
+    const entur=plain ? await enturFallback(locationCode,trainNumbers) : null;
+    if(entur) return entur;
+    throw error;
+  }
+  if(!response.ok && plain) {
+    const entur=await enturFallback(locationCode,trainNumbers);
+    if(entur) return entur;
+  }
   const filteredXml=!response.ok ? xml : trainNumbers.length ? filterEstimatedTimetableByTrains(xml,trainNumbers) :
     locationCode ? filterEstimatedTimetableXml(xml,locationCode) : xml;
   const result=new Response(filteredXml,{
@@ -405,6 +439,7 @@ async function proxyTogkart(request, env) {
   const bucket = Math.floor(Date.now() / 30000) * 30 + 60;
   upstream.searchParams.set('timestamp', String(bucket));
   const response = await fetchUpstream(upstream.toString(), {
+    signal: AbortSignal.timeout(8000),
     cf: { cacheEverything: true, cacheTtl: 20 },
     headers: { 'User-Agent': 'Togoversikt.no/1.0' },
   });

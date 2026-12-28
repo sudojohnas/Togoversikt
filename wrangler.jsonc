@@ -16,6 +16,9 @@
     "head_sampling_rate": 0.1,
     "issues": { "enabled": true }
   },
+  // Togkart is held ready also while nobody uses the site (src/live-feeds.js).
+  // Not taken over by the previews, which sleep when they are not in use.
+  "vars": { "KEEP_READY": "1" },
   "version_metadata": {
     "binding": "CF_VERSION_METADATA"
   },
