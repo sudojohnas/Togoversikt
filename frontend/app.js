@@ -193,8 +193,14 @@ function selectLocation(location) {
   $('station-search').dataset.kind = location.kind;
   // Only a place found by «Min posisjon» has a distance.
   const far = distanceText(location.distance);
-  $('locate-note').textContent = far ? `Nærmeste sted: ${location.name}, ${far} unna i luftlinje` : '';
-  $('locate-note').hidden = !far;
+  showLocateNote(far ? `Nærmeste sted: ${location.name}, ${far} unna i luftlinje` : '');
+}
+// The line under the search field: how far away the place is, or why the
+// position could not be used.
+function showLocateNote(text, failed = false) {
+  $('locate-note').textContent = text;
+  $('locate-note').classList.toggle('failed', failed);
+  $('locate-note').hidden = !text;
 }
 function distanceText(metres) {
   if (!Number.isFinite(metres)) return '';
@@ -1330,6 +1336,9 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     // When the train was last registered: the time at the stop it was last seen at.
     const lastSeen = (x.route || []).findLast(stop => stop.state === 'current') || (x.route || []).findLast(stop => stop.state === 'recorded');
     const lastSeenAt = lastSeen && lastSeen.name === x.current_location ? (lastSeen.actual_departure || lastSeen.actual_arrival || lastSeen.actual || '') : '';
+    // Registered where it is cancelled (1178 at Stabekk): say so beside it.
+    const seenCancelled = !lastSeenAt ? '' : lastSeen.status === 'Innstilt' ? 'stoppet' :
+      lastSeen.actual_departure ? (lastSeen.departure_cancelled ? 'avgangen' : '') : lastSeen.arrival_cancelled ? 'ankomsten' : '';
     // A train cancelled on its whole route will not be registered anywhere.
     const fullyCancelled = (x.route || []).length > 1 && x.route.every(stop => stop.status === 'Innstilt');
     const blockposts = await blockpostCodes();
@@ -1414,7 +1423,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
         <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(statusText(x))}</strong>${delayWarned(x) ? `<small class="detail-sub">${esc(warningSentence(x.delay_warning))}</small>` : x.delay_source ? `<small class="detail-sub">${esc(delaySourceSentence(x.delay_source))}</small>` : ''}</div>
         ${x.passing ? '<div class="detail-stop"><span>Stopper<span class="detail-long"> ved valgt punkt</span></span><strong>Nei<span class="detail-long"> – passerer uten stopp</span></strong></div>' : ''}
-        ${fullyCancelled ? '' : `<div${lastSeen ? ' class="detail-seen"' : ''}><div><span>Sist registrert</span><strong>${esc(x.current_location)}${lastSeenAt ? ` <span class="detail-at">${esc(lastSeenAt)}</span>` : ''}</strong></div>${lastSeen ? '<button type="button" class="seen-pill" id="seen-pill">Vis i ruten <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>' : ''}</div>`}
+        ${fullyCancelled ? '' : `<div${lastSeen ? ' class="detail-seen"' : ''}><div><span>Sist registrert</span><strong>${esc(x.current_location)}${lastSeenAt ? ` <span class="detail-at">${esc(lastSeenAt)}</span>` : ''}</strong>${seenCancelled ? `<small class="detail-sub">Registrert selv om ${seenCancelled} er innstilt</small>` : ''}</div>${lastSeen ? '<button type="button" class="seen-pill" id="seen-pill">Vis i ruten <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>' : ''}</div>`}
       </div>
       ${x.limited ? '<p class="muted detail-limited">Bane NOR har ikke publisert hele ruten for dette toget. Viser det som er kjent fra valgt sted.</p>' : ''}
       ${sourceLinks}
@@ -1673,10 +1682,11 @@ $('detail').addEventListener('click', e => { if (e.target === $('detail')) $('de
 
 async function useMyLocation() {
   const btn = $('locate');
-  if (!navigator.geolocation) { alert('Posisjon støttes ikke i denne nettleseren.'); return; }
-  if (!window.isSecureContext) { alert('Posisjon krever HTTPS.'); return; }
+  if (!navigator.geolocation) { showLocateNote('Nettleseren støtter ikke posisjon. Søk etter stedet i stedet.', true); return; }
+  if (!window.isSecureContext) { showLocateNote('Posisjon virker bare på en sikker side (https). Søk etter stedet i stedet.', true); return; }
   btn.disabled = true;
   btn.textContent = 'Finner posisjon';
+  showLocateNote('');
   navigator.geolocation.getCurrentPosition(async pos => {
     try {
       const x = await nearestLocation(pos.coords.latitude, pos.coords.longitude);
@@ -1688,11 +1698,12 @@ async function useMyLocation() {
       hideSuggestions();
       btn.textContent = 'Finner tog';
       await loadTrains();
-    } catch (e) { alert(e.message); }
+    } catch { showLocateNote('Fikk ikke hentet nærmeste sted. Sjekk nettforbindelsen og prøv igjen, eller søk etter stedet.', true); }
     finally { btn.disabled = false; btn.textContent = 'Min posisjon'; }
   }, err => {
-    const message = err.code === 1 ? 'Du må tillate posisjonstilgang for å bruke denne funksjonen.' : 'Kunne ikke hente posisjonen din.';
-    alert(message);
+    showLocateNote(err.code === 1 ? 'Siden har ikke tilgang til posisjonen din. Tillat posisjon for nettleseren i innstillingene og prøv igjen, eller søk etter stedet.'
+      : err.code === 3 ? 'Det tok for lang tid å finne posisjonen. Prøv igjen, gjerne med friere sikt mot himmelen, eller søk etter stedet.'
+      : 'Fant ikke posisjonen din. Sjekk at posisjon er slått på og prøv igjen, eller søk etter stedet.', true);
     btn.disabled = false; btn.textContent = 'Min posisjon';
   // A new position each time: on a train one a minute old is kilometres off.
   }, {enableHighAccuracy: true, timeout: 12000, maximumAge: 0});

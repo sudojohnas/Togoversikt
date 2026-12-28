@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { archiveSiri } from '../src/index.js';
+import { parseTogkart } from '../frontend/data.js';
 import { applyEnturActuals, combineArchives, enturActuals, mergeFare, mergeSiriSnapshot, siriEtFares } from '../src/siri-archive.js';
 
 const OSLO=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Oslo'});
@@ -56,6 +57,20 @@ test('reads journeys, actual times and cancellations from SIRI ET', () => {
   assert.ok(second.stops.every(stop=>stop.cancel==='Y'));
   assert.equal(second.stopindex,undefined);
   assert.deepEqual(third.stops.map(stop=>stop.cancel),['Y',undefined]);
+});
+
+test('a stop with only its arrival or its departure cancelled is kept apart from a cancelled stop', async () => {
+  const stop=(code,ArrivalStatus,DepartureStatus)=>call('EstimatedCall',code,{AimedArrivalTime:'2026-10-08T06:19:00+02:00',ArrivalStatus,
+    AimedDepartureTime:'2026-10-08T06:20:00+02:00',DepartureStatus});
+  const [fare]=siriEtFares(etXml([journey({estimated:[stop('KOP','arrived','cancelled'),stop('SNV','cancelled','cancelled'),stop('REN','cancelled','delayed'),stop('HMR','onTime','onTime')]})]));
+  assert.deepEqual(fare.stops.map(item=>item.cancel),['D','Y','A',undefined]);
+  // The page reads the archive back the same way.
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>Response.json([]);
+  let route;
+  try { route=(await parseTogkart({Fares:[fare]})).journeys[0].route; } finally { globalThis.fetch=originalFetch; }
+  assert.deepEqual(route.map(item=>[item.status_raw==='cancelled',Boolean(item.arrival_cancelled),Boolean(item.departure_cancelled)]),
+    [[false,false,true],[true,false,false],[false,true,false],[false,false,false]]);
 });
 
 test('keeps actual times and stops that a later SIRI snapshot no longer lists', () => {

@@ -33,7 +33,12 @@ function parseCall(xml) {
   const stop={city:tag(xml,'StopPointRef')};
   const track=tag(xml,'DeparturePlatformName') || tag(xml,'ArrivalPlatformName');
   if(track) stop.track=track;
-  if(tag(xml,'Cancellation')==='true' || tag(xml,'ArrivalStatus')==='cancelled' || tag(xml,'DepartureStatus')==='cancelled') stop.cancel='Y';
+  // As Togkart marks them, and by the same rule as the live SIRI ET: A when
+  // only the arrival is cancelled, D when only the departure is, Y for both.
+  const arrival=tag(xml,'ArrivalStatus'), departure=tag(xml,'DepartureStatus');
+  if(arrival==='cancelled' && departure && departure!=='cancelled') stop.cancel='A';
+  else if(departure==='cancelled' && arrival && arrival!=='cancelled') stop.cancel='D';
+  else if(tag(xml,'Cancellation')==='true' || arrival==='cancelled' || departure==='cancelled') stop.cancel='Y';
   for(const [field,name] of [['sta','AimedArrivalTime'],['std','AimedDepartureTime'],['eta','ExpectedArrivalTime'],
     ['etd','ExpectedDepartureTime'],['ata','ActualArrivalTime'],['atd','ActualDepartureTime']]) {
     const value=epoch(tag(xml,name));

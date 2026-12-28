@@ -5297,6 +5297,13 @@ body {
   margin: 8px 0 0;
   font-size: 13px;
 }
+.locate-note.failed {
+  color: #9b1c24;
+  font-weight: 600;
+}
+:root[data-theme="dark"] .locate-note.failed {
+  color: #ffb3ba;
+}
 .rt-cancel-note {
   margin: 0 0 10px;
   padding: 6px 10px;

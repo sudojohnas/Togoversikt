@@ -1597,7 +1597,40 @@ test('ruta: innstilt avgang med registrert avgangstid står som innstilt, med re
     'Stoppet er innstilt, men toget er registrert inn på Stabekk 11:42.']);
   assert.match(await page.locator('.detail-grid').innerText(), /Innstilt/);
   assert.doesNotMatch(await page.locator('.detail-grid').innerText(), /Passert/);
+  assert.equal(await page.locator('.detail-seen .detail-sub').innerText(), 'Registrert selv om stoppet er innstilt');
   assert.deepEqual(errors, []);
+});
+
+test('«Min posisjon»: feil står under søkefeltet med råd, uten sprettmelding', async t => {
+  const {server, url} = await startServer({'/api/nearest': () => [502, 'application/json', '{}']});
+  const context = await browser.newContext({viewport: {width: 1280, height: 800}});
+  t.after(async () => { await context.close(); server.close(); });
+  const page = await context.newPage();
+  const dialogs = [];
+  page.on('dialog', dialog => { dialogs.push(dialog.message()); dialog.dismiss(); });
+  await page.goto(url);
+  const note = page.locator('#locate-note.failed');
+  const press = async () => {
+    await page.click('#locate');
+    await note.waitFor();
+    await page.locator('#locate:not([disabled])').waitFor();
+    return note.innerText();
+  };
+  // Tilgangen er avslått.
+  assert.match(await press(), /ikke tilgang til posisjonen din/);
+  if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/denied.png`});
+  // Andre feil fra nettleseren: ikke funnet, og for lang tid.
+  for (const [code, text] of [[2, /Fant ikke posisjonen din/], [3, /for lang tid/]]) {
+    await page.evaluate(value => { navigator.geolocation.getCurrentPosition = (ok, fail) => fail({code: value}); }, code);
+    assert.match(await press(), text);
+  }
+  // Posisjonen er funnet, men serveren svarer ikke.
+  await page.evaluate(() => { navigator.geolocation.getCurrentPosition = ok => ok({coords: {latitude: 60, longitude: 11}}); });
+  assert.match(await press(), /Fikk ikke hentet nærmeste sted/);
+  // Meldingen går bort når man søker selv.
+  await page.fill('#station-search', 'Oslo S');
+  assert.equal(await page.locator('#locate-note').isVisible(), false);
+  assert.deepEqual(dialogs, []);
 });
 
 test('«Min posisjon» langt fra jernbanen velger nærmeste sted og viser avstanden', async t => {
