@@ -390,6 +390,8 @@ function mobileStatus(x) {
   if (s === 'Avgang ikke registrert' || s === 'Ikke registrert') return status(x.status_label || 'Ikke registrert', x.planned_time ? `Planlagt ${x.planned_time}` : '', true);
   // Not registered here: gone by the time worked out for this point.
   if (s === 'Trolig passert') return status('Trolig passert', x.time ? `Ikke registrert her · beregnet ${x.time}` : 'Ikke registrert her', true);
+  // The train ends here and should have come, but no one registered it.
+  if (s === 'Trolig ankommet') return status('Trolig ankommet', `ca. ${x.time} · ikke registrert`, true);
   // Before its time: as many minutes as the clocks shown differ, with a
   // minus (5782 past Steinkjer 03:32, planned 04:17: −45 min).
   const early = x.early_minutes !== undefined ? x.early_minutes : earlyMinutes(x);
@@ -586,7 +588,7 @@ function withoutPastArrivals(items) {
     if (x.event_type !== 'arrival' || x.passing) return true;
     if (!(Number(x.day_offset) < 0 || String(x.time || '') < lastBoardFrom)) return true;
     if (departures.has(visit(x))) return false;
-    return !x.actual_time && Number(x.unconfirmed_remaining_minutes) > 0;
+    return !x.actual_time && (Number(x.unconfirmed_remaining_minutes) > 0 || x.status === 'Trolig ankommet');
   });
 }
 
@@ -665,7 +667,7 @@ const nowMinutes = () => clockMinutes(localTime(new Date()));
 // forsinkelsen i statusfeltet.
 function overdueDisplay(x) {
   if (!x || x.actual_time || x.graph_only || !x.expected_time || !x.planned_time) return x;
-  if (!isTodayBoard() || /Innstilt|Passert|passert|Ankommet/.test(String(x.status || ''))) return x;
+  if (!isTodayBoard() || /Innstilt|Passert|passert|[Aa]nkommet/.test(String(x.status || ''))) return x;
   const planned = clockMinutes(x.planned_time) - (Number(x.day_offset) < 0 ? 1440 : 0);
   const remaining = Number(x.unconfirmed_remaining_minutes);
   if (!(planned < nowMinutes()) && !(Number.isFinite(remaining) && remaining > 0)) return x;
@@ -686,7 +688,7 @@ function delaySourceSentence(source) {
 
 function unconfirmedNote(x) {
   if (!x || x.actual_time || x.graph_only) return '';
-  if (/Innstilt|Passert|passert|Ankommet/.test(String(x.status || ''))) return '';
+  if (/Innstilt|Passert|passert|[Aa]nkommet/.test(String(x.status || ''))) return '';
   const kind = x.passing_row ? 'passering' : x.event_type === 'arrival' ? 'ankomst' : 'avgang';
   const expected = delayMinutes(x) ? x.time : '';
   // Hver del holdes samlet på én linje; skilleprikken forsvinner der teksten brytes.
@@ -1439,6 +1441,8 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
       ? `<p class="rt-cancel-note halt-note">Toget har stoppet på ${esc(x.halted.name)}. Det kom ${esc(x.halted.arrived)} og skulle gått ${esc(x.halted.departure)}, og står der fortsatt. Tidene videre er beregnet ut fra hvor lenge det har stått, og blir senere jo lenger det står.</p>`
       : x.silent
       ? `<p class="rt-cancel-note halt-note">Toget er ikke registrert siden ${esc(x.silent.name)} ${esc(x.silent.at)}. Det skulle vært på ${esc(x.silent.next)} ${esc(x.silent.planned)}. Tidene videre er ikke oppdatert og kan være feil.</p>`
+      : x.likely_arrival
+      ? `<p class="planned-note halt-note">Toget kom trolig til ${esc(x.likely_arrival.name)} ca. ${esc(x.likely_arrival.at)}. Bane NOR har ikke registrert ankomsten, så tiden er den siste prognosen.</p>`
       : x.uncertain_forecast ? '<p class="planned-note halt-note">Bane NOR melder at prognosen for toget er usikker.</p>' : '';
     const routeView = (x.route || []).length ? haltNote + stretchNote + routeTableHtml(x.route, {isPlannedOnly, withoutLiveData: shownPlanned, lastSeen, showPlanned, plannedStop}) : '<div id="route"><p class="muted">Ingen rutepunkter tilgjengelig.</p></div>';
     let graphLinks=[];

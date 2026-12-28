@@ -1384,6 +1384,32 @@ test('viser tog med sanntid først, og fyller på når rutegrafene kommer', asyn
   assert.deepEqual(errors, []);
 });
 
+test('et tog som ender her uten registrert ankomst, står som «Trolig ankommet»', async t => {
+  const at = time => `${DATE}T${time}:00+02:00`;
+  // Gikk fra Lysaker 11:33. Prognosen for Oslo S stoppet på 11:45, og klokken er 12:00.
+  const journey = `<EstimatedVehicleJourney><LineRef>L1</LineRef><DatedVehicleJourneyRef>1656:${DATE}</DatedVehicleJourneyRef><OperatorRef>VY</OperatorRef>
+    <ProductCategoryRef>Lt</ProductCategoryRef><ServiceFeatureRef>passengerTrain</ServiceFeatureRef><OriginName>Asker</OriginName><DestinationName>Oslo S</DestinationName><VehicleRef>1656</VehicleRef>
+    <RecordedCalls><RecordedCall><StopPointRef>LYS</StopPointRef><StopPointName>Lysaker</StopPointName><AimedDepartureTime>${at('11:30')}</AimedDepartureTime><ActualDepartureTime>${at('11:33')}</ActualDepartureTime></RecordedCall></RecordedCalls>
+    <EstimatedCalls><EstimatedCall><StopPointRef>OSL</StopPointRef><StopPointName>Oslo S</StopPointName><AimedArrivalTime>${at('11:40')}</AimedArrivalTime><ExpectedArrivalTime>${at('11:45')}</ExpectedArrivalTime><ArrivalPlatformName>5</ArrivalPlatformName></EstimatedCall></EstimatedCalls></EstimatedVehicleJourney>`;
+  const train = {no: '1656', line: 'L1', origin: 'Asker', destination: 'Oslo S', arrival: '11:40', arrivalExpected: '11:45', platform: '5', arrivalOnly: true};
+  for (const viewport of [{width: 390, height: 844}, {width: 1100, height: 800}]) {
+    const {page, errors} = await openBoard(t, {viewport, api: {
+      '/api/sm': () => [200, 'application/xml', smXml([...BASE_TRAINS, train])],
+      '/api/et': () => [200, 'application/xml', etXml().replace('</EstimatedJourneyVersionFrame>', `${journey}</EstimatedJourneyVersionFrame>`)],
+    }});
+    const row = page.locator('#rows .train-row', {hasText: '1656'}).first();
+    await row.waitFor();
+    const text = (await row.innerText()).replace(/\s+/g, ' ');
+    assert.match(text, /Trolig ankommet/);
+    assert.match(text, /ca\. 11:45 · ikke registrert/);
+    assert.doesNotMatch(text, /ikke bekreftet/);
+    await row.click();
+    const detail = page.locator('#detail');
+    await detail.getByText('Toget kom trolig til Oslo S ca. 11:45.').waitFor();
+    assert.deepEqual(errors, []);
+  }
+});
+
 test('varsler når noen rutegrafer mangler', async t => {
   const partial = () => [200, 'application/json', JSON.stringify({...GRAPH_BUNDLE, graphs_loaded: 3, missing: [{line: 6, part: 1, parts: 12}]})];
   const failingPart = () => [503, 'application/json', '{}'];

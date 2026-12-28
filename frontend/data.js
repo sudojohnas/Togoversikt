@@ -818,7 +818,7 @@ export function filterLiveItems(items, fromTime, toTime, includeEarlier=true, ke
     const status=String(item.status || '').toLowerCase();
     // An actual terminal arrival completes the journey immediately. In
     // particular, do not retain an early arrival until its scheduled time.
-    if(status.includes('ankommet') && !keepCompleted) return false;
+    if(status.includes('ankommet') && !status.includes('trolig') && !keepCompleted) return false;
     if(!beforeFrom(item)) return true;
     // «Trolig passert» stays a while, as a train not confirmed does.
     if(status.includes('trolig')) return includeEarlier && minutes(fromTime)-referenceMinutes(item)<UNCONFIRMED_OVERDUE_MINUTES;
@@ -831,7 +831,7 @@ export function filterLiveItems(items, fromTime, toTime, includeEarlier=true, ke
     return Boolean(item.actual_time) || unconfirmedAge<UNCONFIRMED_OVERDUE_MINUTES;
   }).map(item=>{
     const status=String(item.status || '').toLowerCase();
-    if(status.includes('passert') || status.includes('innstilt')) {
+    if(status.includes('passert') || status.includes('innstilt') || status.includes('trolig')) {
       return {...item,unconfirmed_remaining_minutes:null};
     }
     if(beforeFrom(item) && !item.actual_time) {
@@ -1991,7 +1991,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
       const knownJourneys=[...(et?.journeys || []),...(liveResult?.live?.journeys || []),...dropped.journeys];
       const merged=await liveGraphItems(mergeLiveItems(graphResult.items,etItems,[...(liveResult?.items || []),...dropped.items]),locationCode,location,date,eventType);
       const items=filterLiveItems(
-        estimateOnStretch(applyDownstreamConfirmations(applyGraphCancellations(merged,graphResult,date,locationCode),knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),
+        markLikelyArrivals(estimateOnStretch(applyDownstreamConfirmations(applyGraphCancellations(merged,graphResult,date,locationCode),knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),knownJourneys,locationCode),
         fromTime,toTime,false,true,
       ).sort(compareItems);
       return {...base,items,operational_notices:graphResult.operational_notices,
@@ -2038,7 +2038,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
         !['passert','ankommet','innstilt'].some(value=>String(item.status || '').toLowerCase().includes(value)));
       if(awaitingConfirmation) await loadLocationEt();
       const knownJourneys=[...(locationEt?.journeys || []),...(liveResult.live?.journeys || []),...dropped.journeys];
-      const items=filterLiveItems(estimateOnStretch(applyDownstreamConfirmations(merged,knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),fromTime,toTime,!strictStart).sort(compareItems);
+      const items=filterLiveItems(markLikelyArrivals(estimateOnStretch(applyDownstreamConfirmations(merged,knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),knownJourneys,locationCode),fromTime,toTime,!strictStart).sort(compareItems);
       return {...base,items,operational_notices:graphResult.operational_notices,source_time:smTime || liveResult.time,mode:'live',
         ...sourceStatus(graphResult,realtimeUnavailable)};
     }
@@ -2194,6 +2194,43 @@ export function silentSince(journey, now=Date.now()) {
   if(now-due<HALTED_AFTER_MINUTES*60000 || now-due>SILENT_MAX_MS) return null;
   return {name:last.name || last.code,at:isoClock(last.actual_departure_iso || last.actual_arrival_iso),next:next.name || next.code,planned:isoClock(planned)};
 }
+// A train that ends at a station and has most likely come there, though no one
+// registered it: 416 left Støren 17:25 on 28 December, Bane NOR moved the
+// forecast for Røros on until 19:24, and then left it there. In a sample of 40
+// arrivals the last forecast was within a minute of the arrival. A
+// forecast also stops when a train is lost on the way (320 before Lillestrøm),
+// so there may be no point left where it should have been registered, and
+// Bane NOR must not have marked the forecast as inaccurate.
+export function likelyArrival(journey, now=Date.now()) {
+  if(journey?.archived || journey?.cancelled) return null;
+  const route=journey?.route || [], final=route.at(-1);
+  const index=route.findLastIndex(isRegistered), last=route[index];
+  if(!last || index===route.length-1 || last.departure_cancelled) return null;
+  if(String(final.status_raw || '').toLowerCase()==='cancelled' || final.arrival_cancelled || final.prediction_inaccurate) return null;
+  const leftAt=Date.parse(last.actual_departure_iso || (last.passing && last.actual_arrival_iso) || '');
+  const leftPlanned=Date.parse(last.aimed_departure_iso || last.aimed_arrival_iso || '');
+  const planned=Date.parse(final.aimed_arrival_iso || ''), forecast=Date.parse(final.expected_arrival_iso || '');
+  if(![leftAt,leftPlanned,planned,forecast].every(Number.isFinite)) return null;
+  if(route.slice(index+1,-1).some(call=>!noRegistrationStretch(call.code) && !SELDOM_REGISTERED.has(call.code) && !blockpostSet.has(call.code))) return null;
+  // A forecast that has the train there much sooner than it can run is no forecast.
+  if(forecast-leftAt<(planned-leftPlanned)*0.7) return null;
+  if(now-forecast<HALTED_AFTER_MINUTES*60000 || now-forecast>SILENT_MAX_MS) return null;
+  return {name:final.name || final.code,code:final.code,at:isoClock(final.expected_arrival_iso)};
+}
+const LIKELY_ARRIVED='Trolig ankommet';
+// On the board of the station where the train ends. The source that
+// registered it last decides.
+export function markLikelyArrivals(items=[],journeys=[],locationCode='',now=Date.now()) {
+  return items.map(item=>{
+    if(item.event_type==='departure' || item.actual_time || item.graph_only || /innstilt|passert|ankommet/i.test(String(item.status || ''))) return item;
+    const [journey]=journeys.filter(found=>found.journey_id===item.journey_id && lastRegisteredAt(found)>0)
+      .sort((a,b)=>lastRegisteredAt(b)-lastRegisteredAt(a));
+    const likely=journey && likelyArrival(journey,now);
+    if(!likely || likely.code!==locationCode || item.planned_time!==isoClock(journey.route.at(-1).aimed_arrival_iso)) return item;
+    const {delay_source,delay_warning,...rest}=item;
+    return {...rest,time:likely.at,expected_time:likely.at,status:LIKELY_ARRIVED,forecast_delay_minutes:null,unconfirmed_remaining_minutes:null};
+  });
+}
 // An earlier day keeps only what was registered: a forecast Togkart still had
 // for a stop the train never was registered at is no time it came there.
 function archivedRegisteredOnly(journey) {
@@ -2221,6 +2258,7 @@ export function detailFromJourney(journeyIn, locationCode, sourceTime, eventType
   if(!journeyIn) return null;
   const registeredJourney=archivedRegisteredOnly(journeyIn);
   const halted=haltedAt(registeredJourney), silent=halted ? null : silentSince(registeredJourney);
+  const likely=halted || silent ? null : likelyArrival(registeredJourney);
   // Bane NOR marks the forecast inaccurate where the train goes next.
   const lastIndex=registeredJourney.route?.findLastIndex(isRegistered) ?? -1;
   const uncertainForecast=!halted && Boolean(registeredJourney.route?.slice(lastIndex+1).find(call=>
@@ -2242,12 +2280,12 @@ export function detailFromJourney(journeyIn, locationCode, sourceTime, eventType
   const selectedPassed=currentIndex>=0 && selectedIndex<currentIndex;
   const knownStatus=selected ? (!selectedPassed && uncertainPointStatus(journey,selected)?.status ||
     detailCallStatus(journey,selected,selectedPassed,eventType)) : '–';
-  const selectedStatus=silent && selectedIndex>currentIndex && knownStatus==='I rute' ? 'Forsinket' : knownStatus;
+  const selectedStatus=likely && selectedIndex===journey.route.length-1 ? LIKELY_ARRIVED : silent && selectedIndex>currentIndex && knownStatus==='I rute' ? 'Forsinket' : knownStatus;
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
     origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
-    ...(selected?.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
-    ...(selected?.delay_warning && !/Passert|passert|Ankommet|Innstilt|Forsinket \+/.test(selectedStatus)?{delay_warning:selected.delay_warning}:{}),
-    ...(halted?{halted}:{}),...(silent?{silent}:{}),...(uncertainForecast?{uncertain_forecast:true}:{}),
+    ...(selected?.delay_source && !/Passert|passert|[Aa]nkommet|Innstilt/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
+    ...(selected?.delay_warning && !/Passert|passert|[Aa]nkommet|Innstilt|Forsinket \+/.test(selectedStatus)?{delay_warning:selected.delay_warning}:{}),
+    ...(halted?{halted}:{}),...(silent?{silent}:{}),...(likely?{likely_arrival:likely}:{}),...(uncertainForecast?{uncertain_forecast:true}:{}),
     current_location:current?.name || 'Ikke registrert ennå',route,source:journey.source,source_time:sourceTime};
 }
 

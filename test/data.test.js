@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { withSiriForecasts, haltedAt, silentSince, markArchived, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { withSiriForecasts, haltedAt, silentSince, likelyArrival, markLikelyArrivals, markArchived, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -2502,4 +2502,31 @@ test('the train view says late, not on time, for a train not seen since it left 
   assert.match(detail.status,/^Forsinket/);
   assert.equal(detail.silent.name,'GAR');
   assert.equal(detailFromJourney(journey,'GAR').status,'Passert');
+});
+
+test('a train that ends here and was never registered has most likely arrived', () => {
+  const at=clock=>`2026-12-28T${clock}+01:00`, now=clock=>Date.parse(at(clock));
+  // 416 on 28 December: gone from Støren 17:25, the forecast for Røros stopped at 19:24:33.
+  const call=(code,planned,expected,extra={})=>({code,name:code,aimed_arrival_iso:at(planned),aimed_departure_iso:at(planned),planned_iso:at(planned),expected_arrival_iso:at(expected),expected_iso:at(expected),...extra});
+  const journey=()=>({journey_id:'416:2026-12-28',train_no:'416',route:[
+    call('STØ','17:24:00','17:25:17',{actual_arrival_iso:at('17:22:55'),actual_departure_iso:at('17:25:17'),actual_iso:at('17:25:17')}),
+    call('ÅLN','18:28:50','18:31:46'),call('GOS','18:50:50','18:55:31'),
+    {...call('ROS','19:02:00','19:24:33'),aimed_departure_iso:'',name:'Røros'}]});
+  const changed=(index,extra)=>{ const copy=journey(); Object.assign(copy.route.at(index),extra); return copy; };
+  assert.equal(likelyArrival(journey(),now('19:30:00')),null,'not yet ten minutes');
+  assert.deepEqual(likelyArrival(journey(),now('19:35:00')),{name:'Røros',code:'ROS',at:'19:24'});
+  assert.equal(likelyArrival({...journey(),archived:true},now('19:35:00')),null);
+  assert.equal(likelyArrival(changed(-1,{prediction_inaccurate:true}),now('19:35:00')),null,'Bane NOR is not sure');
+  assert.equal(likelyArrival(changed(-1,{expected_arrival_iso:''}),now('19:35:00')),null,'no forecast');
+  assert.equal(likelyArrival(changed(-1,{actual_arrival_iso:at('19:24:40')}),now('19:35:00')),null,'registered');
+  assert.equal(likelyArrival(changed(0,{actual_departure_iso:''}),now('19:35:00')),null,'still standing');
+  // A station left where trains are registered: lost on the way, as 320 was.
+  assert.equal(likelyArrival(changed(2,{code:'LLS'}),now('19:35:00')),null);
+  const item={journey_id:'416:2026-12-28',train_no:'416',event_type:'arrival',planned_time:'19:02',expected_time:'19:24',time:'19:02',status:'Forsinket',unconfirmed_remaining_minutes:12};
+  const [marked]=markLikelyArrivals([item],[journey()],'ROS',now('19:35:00'));
+  assert.deepEqual([marked.status,marked.time,marked.unconfirmed_remaining_minutes],['Trolig ankommet','19:24',null]);
+  assert.equal(markLikelyArrivals([{...item,event_type:'departure'}],[journey()],'ROS',now('19:35:00'))[0].status,'Forsinket');
+  // Stays on the board half an hour, unlike a train registered as arrived.
+  assert.equal(filterLiveItems([marked],'19:40','23:59')[0].status,'Trolig ankommet');
+  assert.equal(filterLiveItems([marked],'19:55','23:59').length,0);
 });
