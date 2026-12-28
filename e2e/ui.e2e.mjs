@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { BASE_TRAINS, DATE, EMPTY_PT, GRAPH_BUNDLE, GRAPH_LINES, NOW, etXml, smXml } from './fixtures.mjs';
+import { nearestFeatures } from '../src/nearest-locations.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const types = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml'};
@@ -1570,6 +1571,59 @@ for (const viewport of [{width: 390, height: 844}, {width: 1280, height: 800}]) 
     assert.deepEqual(errors, []);
   });
 }
+
+test('ruta: innstilt avgang med registrert avgangstid står som innstilt, med registreringen for seg', async t => {
+  // Som 1178 på Oslo S 26. desember: kom, avgangen innstilt, men registrert ut og fram til Stabekk.
+  const epoch = time => new Date(`${DATE}T${time}:00+02:00`).getTime() / 1000;
+  const fare = {train_id: `1178:${DATE}`, train_no: 1178, company: 'VY', line_no: 'R21', origin: 'MOS', destination: 'STB', stopindex: 3, stops: [
+    {city: 'SKI', std: epoch('10:52'), atd: epoch('10:52'), cancel: 'N', track: '3', activity: 'S'},
+    {city: 'OSL', sta: epoch('11:04'), std: epoch('11:07'), ata: epoch('11:33'), atd: epoch('11:35'), cancel: 'D', track: '8', activity: 'S'},
+    {city: 'LYS', sta: epoch('11:17'), std: epoch('11:18'), cancel: 'Y', track: '1', activity: 'S'},
+    {city: 'STB', sta: epoch('11:19'), ata: epoch('11:42'), cancel: 'Y', track: '1', activity: 'S'},
+  ]};
+  const {page, errors} = await openBoard(t, {api: {'/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: [fare]})]}});
+  await page.fill('#station-search', '1178');
+  await page.locator('.train-suggestion').first().click();
+  await page.waitForSelector('#detail-content .route-table');
+  if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/route.png`});
+  const row = name => page.locator('#route .rt-row', {has: page.locator(`strong:text-is("${name}")`)});
+  const flat = text => text.replace(/\s+/g, ' ').trim();
+  assert.equal(flat(await row('Oslo S').locator('.rt-t').nth(0).innerText()), '11:04 11:33 +29');
+  assert.equal(flat(await row('Oslo S').locator('.rt-t').nth(1).innerText()), '11:07 Innstilt');
+  assert.match(await row('Stabekk').innerText(), /Innstilt/);
+  assert.equal(await page.locator('.rt-cancel-note').innerText(), 'Innstilt fra Oslo S til Stabekk');
+  assert.deepEqual(await page.locator('.rt-movement').allInnerTexts(), [
+    'Avgangen 11:07 er innstilt, men toget er registrert ut fra Oslo S 11:35.',
+    'Stoppet er innstilt, men toget er registrert inn på Stabekk 11:42.']);
+  assert.match(await page.locator('.detail-grid').innerText(), /Innstilt/);
+  assert.doesNotMatch(await page.locator('.detail-grid').innerText(), /Passert/);
+  assert.deepEqual(errors, []);
+});
+
+test('«Min posisjon» langt fra jernbanen velger nærmeste sted og viser avstanden', async t => {
+  const nearest = req => {
+    const params = new URL(req.url, 'http://x').searchParams;
+    return [200, 'application/json', JSON.stringify({features: nearestFeatures(Number(params.get('lat')), Number(params.get('lon')))})];
+  };
+  const {server, url} = await startServer({'/api/nearest': nearest});
+  // Alta.
+  const context = await browser.newContext({viewport: {width: 390, height: 844}, permissions: ['geolocation'], geolocation: {latitude: 69.9689, longitude: 23.2716}});
+  t.after(async () => { await context.close(); server.close(); });
+  const page = await context.newPage();
+  await page.clock.setFixedTime(NOW);
+  await page.goto(url);
+  assert.equal(await page.locator('#locate-note').isVisible(), false);
+  await page.click('#locate');
+  await page.waitForSelector('#table-panel:not([hidden])');
+  if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/alta.png`});
+  const name = await page.inputValue('#station-search');
+  assert.match(await page.locator('#locate-note').innerText(), new RegExp(`^Nærmeste sted: ${name}, \\d{3} km unna i luftlinje$`));
+  // Et sted man søker opp selv, har ingen avstand.
+  await page.fill('#station-search', 'Oslo S');
+  assert.equal(await page.locator('#locate-note').isVisible(), false);
+  await page.locator('.suggestion').first().click();
+  assert.equal(await page.locator('#locate-note').isVisible(), false);
+});
 
 test('togvisningen viser samme «Forsinket» som tavla når tiden er passert uten melding', async t => {
   const {page, errors} = await openBoard(t, {api: overdueApi});

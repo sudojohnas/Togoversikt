@@ -18,7 +18,6 @@ export function nearestFeatures(lat, lon, upstreamFeatures=[]) {
     if(!location || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
       Math.abs(latitude)>90 || Math.abs(longitude)>180) return;
     const distance=distanceMetres(lat,lon,latitude,longitude);
-    if(distance>200000) return;
     // Keep the local railway coordinates when Entur also knows this place.
     if(candidates.has(location.code)) return;
     candidates.set(location.code,{

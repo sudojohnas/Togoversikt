@@ -5270,6 +5270,33 @@ body {
   background: #123554;
   color: #a9d1f2;
 }
+/* Only the arrival or the departure is cancelled, and what was registered there. */
+.rt-t .rt-off {
+  color: #b4232c;
+  font-size: 12px;
+  font-weight: 800;
+}
+:root[data-theme="dark"] .rt-t .rt-off {
+  color: #ff8a94;
+}
+.rt-movement {
+  grid-column: 1 / -1;
+  margin: 4px 0 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fde8ea;
+  color: #9b1c24;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+:root[data-theme="dark"] .rt-movement {
+  background: #3a1418;
+  color: #ffb3ba;
+}
+.locate-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
 .rt-cancel-note {
   margin: 0 0 10px;
   padding: 6px 10px;

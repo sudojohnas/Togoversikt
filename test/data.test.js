@@ -2421,3 +2421,46 @@ test('neither a station nor a blokkpost takes over the time of another point', a
   assert.equal(late[1].expected_arrival_iso || '','');
   assert.equal(late[2].delay_warning,undefined);
 });
+
+// 1178 on 26 December, as Togkart had it: only the departure from Oslo S is
+// cancelled (D), the stops after it wholly (Y), yet it is registered leaving
+// Oslo S and coming to Stabekk.
+const archive1178={archived_at:'2026-12-27T22:59:59.000Z',complete:true,Fares:[{train_no:1178,train_id:'1178:2026-12-25',origin:'MOS',destination:'HVK',line_no:'R21',company:'VY',stopindex:3,stops:[
+  {city:'SKI',sta:epoch('2026-12-25T23:50:00+01:00'),std:epoch('2026-12-25T23:52:00+01:00'),ata:epoch('2026-12-25T23:49:27+01:00'),atd:epoch('2026-12-25T23:52:21+01:00'),cancel:'N',track:3,activity:'S'},
+  {city:'OSL',sta:epoch('2026-12-26T00:04:00+01:00'),std:epoch('2026-12-26T00:07:00+01:00'),ata:epoch('2026-12-26T00:33:47+01:00'),atd:epoch('2026-12-26T00:35:05+01:00'),cancel:'D',track:8,activity:'S'},
+  {city:'LYS',sta:epoch('2026-12-26T00:17:00+01:00'),std:epoch('2026-12-26T00:17:00+01:00'),cancel:'Y',track:1,activity:'P'},
+  {city:'STB',sta:epoch('2026-12-26T00:19:00+01:00'),ata:epoch('2026-12-26T00:42:45+01:00'),atd:epoch('2026-12-26T00:42:45+01:00'),cancel:'Y',track:1,activity:'S'},
+]}]};
+
+test('a cancelled departure stays cancelled in the train view when the train is registered further on', async () => {
+  await withArchiveFetch('2026-12-26',archive1178,async()=>{
+    const open=(event_type,locationCode='OSL')=>trainDetail({journeyId:'1178:2026-12-25',date:'2026-12-26',locationCode,today:'2026-12-28',item:{train_no:'1178',event_type}});
+    const detail=await open('departure');
+    assert.equal(detail.status,'Innstilt','as on the board');
+    assert.deepEqual(detail.route.map(stop=>stop.status),['Passert','Passert','Innstilt','Innstilt']);
+    // It did come to Oslo S: only its departure is cancelled.
+    assert.equal(detail.route[1].departure_cancelled,true);
+    assert.equal(detail.route[1].arrival_cancelled,undefined);
+    assert.equal(detail.route[1].actual_arrival,'00:33');
+    assert.equal((await open('arrival')).status,'Passert');
+    assert.equal((await open(undefined)).status,'Innstilt');
+    assert.equal((await open('arrival','STB')).status,'Innstilt');
+  });
+});
+
+test('a cancelled arrival is cancelled in the train view from the arrival board only', async () => {
+  await withArchiveFetch('2026-12-22',archive2388,async()=>{
+    const journey=(await parseTogkart(archive2388)).journeys[0];
+    journey.route[1].actual_departure_iso='2026-12-22T19:36:00+01:00';
+    assert.equal(detailFromJourney(journey,'REN',null,'arrival').status,'Innstilt');
+    assert.notEqual(detailFromJourney(journey,'REN',null,'departure').status,'Innstilt');
+  });
+});
+
+test('graph points are cancelled where the train is cancelled on both sides', () => {
+  const stop=(code,time,extra={})=>({code,name:code,planned:time,planned_departure:time,status:'Passert',state:'recorded',...extra});
+  const detail={source:'x',route:[stop('SKI','10:00'),stop('OSL','10:20',{departure_cancelled:true}),stop('LYS','10:40',{status:'Innstilt'}),stop('ASR','11:00',{arrival_cancelled:true}),stop('DRM','11:20')]};
+  const graph=[['SKI','10:00'],['A','10:10'],['OSL','10:20'],['B','10:30'],['LYS','10:40'],['C','10:50'],['ASR','11:00'],['D','11:10'],['DRM','11:20']].map(([code,time])=>({code,time}));
+  const status=Object.fromEntries(mergeDetailRouteWithGraph(detail,graph).route.map(item=>[item.code,item.status]));
+  assert.deepEqual([status.A,status.B,status.C,status.D],['Passert','Innstilt','Innstilt','Passert']);
+});

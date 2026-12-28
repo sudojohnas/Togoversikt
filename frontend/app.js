@@ -191,6 +191,17 @@ function selectLocation(location) {
   syncSearchClear();
   $('station-search').dataset.code = location.code;
   $('station-search').dataset.kind = location.kind;
+  // Only a place found by «Min posisjon» has a distance.
+  const far = distanceText(location.distance);
+  $('locate-note').textContent = far ? `Nærmeste sted: ${location.name}, ${far} unna i luftlinje` : '';
+  $('locate-note').hidden = !far;
+}
+function distanceText(metres) {
+  if (!Number.isFinite(metres)) return '';
+  if (metres < 100) return 'under 100 m';
+  if (metres < 950) return `${Math.round(metres / 50) * 50} m`;
+  const km = metres / 1000;
+  return `${(km < 9.95 ? km.toFixed(1) : String(Math.round(km))).replace('.', ',')} km`;
 }
 
 // A train from the search opens in the train view. The board behind it and
@@ -1012,6 +1023,9 @@ function routeTableCell(stop, kind, passed) {
 // How late the train was where it was registered: arrival first, else departure.
 function stopDelay(stop) {
   // A train passing through shows only the time it passed, its departure.
+  // A cancelled arrival or departure is not late, whatever is registered.
+  if (stop.arrival_cancelled) return stop.planned_departure && !stop.departure_cancelled ? lateBy(stop, 'departure', stop.actual_departure || stop.expected_departure) : null;
+  if (stop.departure_cancelled) return stop.planned_arrival ? lateBy(stop, 'arrival', stop.actual_arrival || stop.expected_arrival) : null;
   if (stop.passing && stop.actual_departure) return lateBy(stop, 'departure', stop.actual_departure);
   if (stop.actual_arrival) return lateBy(stop, 'arrival', stop.actual_arrival);
   if (stop.actual_departure) return lateBy(stop, 'departure', stop.actual_departure);
@@ -1020,16 +1034,32 @@ function stopDelay(stop) {
   return minutesLate(stop.planned_arrival || stop.planned_departure || stop.planned,
     stop.actual || stop.expected_arrival || stop.expected_departure || stop.expected);
 }
-// Stretches of the route that are cancelled, by their first and last stop.
+// Stretches of the route that are cancelled, by their first and last stop. A
+// stop where only the departure is cancelled starts one, and a stop where only
+// the arrival is cancelled ends it: 1178 is cancelled from Oslo S.
 function cancelledStretches(route) {
   const out = [];
+  let open = null;
   route.forEach((stop, i) => {
-    if (stop.status !== 'Innstilt') return;
-    const last = out.at(-1);
-    if (last && last.end === i - 1) { last.end = i; last.to = stop.name; }
-    else out.push({start: i, end: i, from: stop.name, to: stop.name});
+    const cancelled = stop.status === 'Innstilt';
+    if (open && (cancelled || stop.arrival_cancelled)) { open.end = i; open.to = stop.name; }
+    if (open && !cancelled) open = null;
+    if (!open && (cancelled || (stop.departure_cancelled && i < route.length - 1))) out.push(open = {start: i, end: i, from: stop.name, to: stop.name});
   });
   return out;
+}
+// Bane NOR can register a train where its arrival or departure is cancelled:
+// the set runs on without being the train in the timetable. The route says
+// «Innstilt» there, and what was registered stands on a line of its own.
+function cancelledMovement(stop) {
+  if (stop.passing) return '';
+  const whole = stop.status === 'Innstilt', name = stop.name;
+  const arrived = (whole || stop.arrival_cancelled) && stop.planned_arrival ? stop.actual_arrival : '';
+  const left = (whole || stop.departure_cancelled) && stop.planned_departure ? stop.actual_departure : '';
+  if (!arrived && !left) return '';
+  const what = whole ? 'Stoppet er innstilt' : left ? `Avgangen ${stop.planned_departure} er innstilt` : `Ankomsten ${stop.planned_arrival} er innstilt`;
+  const seen = [arrived ? `inn på ${name} ${arrived}` : '', left ? `ut fra ${name} ${left}` : ''].filter(Boolean).join(' og ');
+  return `${what}, men toget er registrert ${seen}.`;
 }
 // isPlannedOnly: the points the switch hides. withoutLiveData: every point
 // without real-time data, also the one the train was opened from, which is
@@ -1116,6 +1146,7 @@ function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, 
     ? 'Innstilt på hele strekningen'
     : stretches.map(c => c.from === c.to ? `Innstilt ved ${c.from}` : `Innstilt fra ${c.from} til ${c.to}`).join(' · ');
   const dayLabel = i => routeDayLabel(route, i);
+  const cancelledCell = planned => planned ? `<s>${esc(planned)}</s><span class="rt-now"><span class="rt-off">Innstilt</span></span>` : '';
   const rows = route.map((stop, i) => {
     const planOnly = withoutLiveData(stop), cancelled = stop.status === 'Innstilt';
     const arrivalOnlyEcho = stop.passing && stop.planned_arrival && stop.planned_arrival === stop.planned_departure;
@@ -1131,7 +1162,7 @@ function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, 
     } else if (!split) {
       const t = stop.actual || stop.expected || stop.planned || '';
       times = `<div class="rt-c rt-t"></div><div class="rt-c rt-t">${t ? `<span class="rt-now"><span class="rt-exp">${esc(t)}</span></span>` : ''}</div>`;
-    } else times = `<div class="rt-c rt-t">${arrivalOnlyEcho ? '' : stop.set_arrival ? setArrivalCell(stop) : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${routeTableCell(stop, 'departure', departed(stop))}</div>`;
+    } else times = `<div class="rt-c rt-t">${stop.arrival_cancelled ? cancelledCell(stop.planned_arrival) : arrivalOnlyEcho ? '' : stop.set_arrival ? setArrivalCell(stop) : routeTableCell(stop, 'arrival', done(stop))}</div><div class="rt-c rt-t">${stop.departure_cancelled ? cancelledCell(stop.planned_departure) : routeTableCell(stop, 'departure', departed(stop))}</div>`;
     const cls = ['rt-row', done(stop) ? 'done' : 'ahead', stop.state === 'current' ? 'current' : '', stop.passing ? 'passing' : 'stops',
       isPlannedOnly(stop) ? 'route-planned-only' : '', planOnly ? (plannedStop(stop) ? 'planned-stop' : 'no-live') : '', stop.estimated && !planOnly ? 'estimated' : '', cancelled ? 'cancelled' : '', stop.selected ? 'selected' : '',
       i === 0 ? 'first' : '', i === route.length - 1 ? 'last' : '',
@@ -1142,14 +1173,16 @@ function routeTableHtml(route, {isPlannedOnly, withoutLiveData = isPlannedOnly, 
     const outLive = `outlive-${nextLive < 0 ? 'ahead' : tones[i + 1 + nextLive]}`;
     let html = `<div class="${cls}"><div class="rt-c rt-line ${into} ${out} ${outLive} dot-${tones[i]}"><i></i></div><div class="rt-c rt-name"${stop === lastSeen ? ' id="route-last-seen"' : ''}><strong>${esc(stop.name)}</strong>${dayLabel(i)}</div>${times}<div class="rt-c rt-track">${cancelled ? '' : esc(stop.platform || '')}</div></div>`;
     if (stop === lastSeen && !cancelled) {
-      const departed = Boolean(stop.actual_departure);
-      const d = departed ? lateBy(stop, 'departure', stop.actual_departure) : lateBy(stop, 'arrival', stop.actual_arrival);
+      const departed = Boolean(stop.actual_departure) && !stop.departure_cancelled;
+      const d = departed ? lateBy(stop, 'departure', stop.actual_departure) : stop.arrival_cancelled ? null : lateBy(stop, 'arrival', stop.actual_arrival);
       // «Kjørte fra Lillestrøm 1 min forsinket», «Kom til Oslo lufthavn i rute»,
       // «Kom fram til Steinkjer 3 min før tiden».
       const where = i === route.length - 1 ? 'Kom fram til' : stop.passing ? 'Passerte' : departed ? 'Kjørte fra' : 'Kom til';
       const how = d == null ? '' : d >= 1 ? ` ${d} min forsinket` : d <= -1 ? ` ${-d} min før tiden` : ' i rute';
       html += `<div class="rt-position">${where} ${esc(stop.name)}${how}</div>`;
     }
+    const movement = cancelledMovement(stop);
+    if (movement) html += `<div class="rt-movement">${esc(movement)}</div>`;
     return html;
   }).join('');
   // A long track (D01, 12A) gets a wider track column; otherwise it stays slim.
@@ -1461,6 +1494,7 @@ $('search-clear').addEventListener('click', () => {
 });
 $('station-search').addEventListener('input', () => {
   syncSearchClear();
+  $('locate-note').hidden = true;
   if (!typedOver && selectedLocation && $('station-search').dataset.code) typedOver = {location: selectedLocation, notices: lastOperationalNotices};
   $('station-search').dataset.code = '';
   $('station-search').dataset.kind = '';

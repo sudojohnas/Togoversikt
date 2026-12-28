@@ -150,7 +150,9 @@ export async function nearestLocation(lat, lon) {
   for(const feature of data.features || []) {
     const code=feature?.properties?.code;
     const found=items.find(item=>item.code===code);
-    if(found) return found;
+    // distance: metres as the crow flies, shown beside the place.
+    const distance=feature.properties.distance;
+    if(found) return Number.isFinite(distance) ? {...found,distance} : found;
   }
   throw new Error('Fant ingen nærliggende jernbanesteder');
 }
@@ -2125,12 +2127,12 @@ export function mergeDetailRouteWithGraph(detail, graphRoute=[], locationCode=''
       stop.status='Passert';
     }
   }
-  const siriCancelledIndexes=merged.flatMap((stop,index)=>!stop.graph_passing && stop.status==='Innstilt'?[index]:[]);
-  if(siriCancelledIndexes.length>=2) {
-    const firstCancelled=siriCancelledIndexes[0], lastCancelled=siriCancelledIndexes.at(-1);
-    for(let index=firstCancelled+1;index<lastCancelled;index++) {
-      if(merged[index].graph_passing) merged[index].status='Innstilt';
-    }
+  // A graph point is cancelled when the train is cancelled out of the station
+  // before it and into the station after it.
+  for(let index=0;index<merged.length;index++) {
+    if(!merged[index].graph_passing) continue;
+    const before=merged.slice(0,index).findLast(stop=>!stop.graph_passing), after=merged.slice(index+1).find(stop=>!stop.graph_passing);
+    if((before?.status==='Innstilt' || before?.departure_cancelled) && (after?.status==='Innstilt' || after?.arrival_cancelled)) merged[index].status='Innstilt';
   }
   return {...detail,route:merged,source:detail.source?.includes('rutegraf')?detail.source:`${detail.source} + rutegraf`};
 }
@@ -2165,7 +2167,22 @@ function archivedRegisteredOnly(journey) {
     expected_arrival_iso:call.actual_arrival_iso || '',expected_departure_iso:call.actual_departure_iso || '',
     expected_iso:call.actual_departure_iso || call.actual_arrival_iso || '',expected:isoClock(call.actual_departure_iso || call.actual_arrival_iso || '') || ''}))};
 }
-export function detailFromJourney(journeyIn, locationCode, sourceTime) {
+// The status of a stop in the train view. A cancelled stop stays cancelled
+// also when the train is registered there or further on: 1178 was cancelled
+// from Oslo S on 26 December, yet Togkart had it leave there 00:35 and come to
+// Stabekk, its last stop. eventType: the board the train was opened from. In
+// the route a stop with only one of its events cancelled follows the other.
+function detailCallStatus(journey, call, passed, eventType) {
+  if(journey?.cancelled || String(call?.status_raw || '').toLowerCase()==='cancelled') return 'Innstilt';
+  let event='auto';
+  if(call?.departure_cancelled || call?.arrival_cancelled) {
+    event=['arrival','departure'].includes(eventType) ? eventType :
+      eventType==='route' ? (call.departure_cancelled && callHasArrival(call) ? 'arrival' : 'departure') : 'auto';
+    if(delayStatus(call,event)==='Innstilt') return 'Innstilt';
+  }
+  return passed ? 'Passert' : journeyCallStatus(journey,call,event);
+}
+export function detailFromJourney(journeyIn, locationCode, sourceTime, eventType='auto') {
   if(!journeyIn) return null;
   const registeredJourney=archivedRegisteredOnly(journeyIn);
   const halted=haltedAt(registeredJourney);
@@ -2183,11 +2200,13 @@ export function detailFromJourney(journeyIn, locationCode, sourceTime) {
     ...(call.set_arrival_iso?{set_arrival:isoClock(call.set_arrival_iso),
       // Came in a whole minute or more after it should have left.
       set_arrival_late:Date.parse(call.set_arrival_iso)-Date.parse(call.aimed_departure_iso)>=60000}:{}),
-    platform:call.platform,passing:Boolean(call.passing),status:currentIndex>=0 && index<currentIndex?'Passert':journeyCallStatus(journey,call),
+    platform:call.platform,passing:Boolean(call.passing),status:detailCallStatus(journey,call,currentIndex>=0 && index<currentIndex,'route'),
+    ...(call.arrival_cancelled?{arrival_cancelled:true}:{}),...(call.departure_cancelled?{departure_cancelled:true}:{}),
     state:currentIndex>=0 && index<currentIndex?'recorded':current===call?'current':call.state,selected:call.code===locationCode}));
   const selectedIndex=selected ? journey.route.indexOf(selected) : -1;
-  const selectedStatus=selected ? (currentIndex>=0 && selectedIndex<currentIndex?'Passert':
-    uncertainPointStatus(journey,selected)?.status || journeyCallStatus(journey,selected)) : '–';
+  const selectedPassed=currentIndex>=0 && selectedIndex<currentIndex;
+  const selectedStatus=selected ? (!selectedPassed && uncertainPointStatus(journey,selected)?.status ||
+    detailCallStatus(journey,selected,selectedPassed,eventType)) : '–';
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
     origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
     ...(selected?.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
@@ -2248,7 +2267,7 @@ async function archivedDetail(date,journeyId,item,locationCode,earlierDay=false)
       .filter(({distance})=>distance<=90)
       .sort((a,b)=>a.distance-b.distance)[0]?.x;
   }
-  return journey?detailFromJourney(earlierDay?{...journey,archived:true}:journey,locationCode,archive.source_time):null;
+  return journey?detailFromJourney(earlierDay?{...journey,archived:true}:journey,locationCode,archive.source_time,item?.event_type):null;
 }
 
 // The train-number lookup reads the same full ET file as the station board,
@@ -2459,11 +2478,12 @@ async function liveGraphTrain(item,date,locationCode,force) {
 
 export async function trainDetail({journeyId,date,locationCode,locationName='',today,item,force=false}) {
   const withGraph=detail=>mergeDetailRouteWithGraph(detail,item?.graph_route || [],locationCode);
+  const fromJourney=(journey,sourceTime)=>withGraph(detailFromJourney(journey,locationCode,sourceTime,item?.event_type));
   // A graph train found running on the board (graph_live) or not yet.
   if((item?.graph_only || item?.graph_live) && date===today) {
     const live=await liveGraphTrain(item,date,locationCode,force);
     if(live) {
-      const detail=withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
+      const detail=fromJourney(live.journey,live.source_time);
       // The point is not in the train's real-time route: its status from the
       // point put in at the graph's time, as on the board.
       const call=detail.status==='–' ? graphPointCall(live.journey,item,locationCode,date,locationName) : null;
@@ -2503,7 +2523,7 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
           } catch {}
         }
         const route=preferSiriRoutePlatforms(j,meta,locationCode,item);
-        return withGraph(detailFromJourney(route,locationCode,dataset.source_time));
+        return fromJourney(route,dataset.source_time);
       }
     } catch {}
     const live=item ? await liveEtJourney(journeyId,item,force) : null;
@@ -2516,14 +2536,14 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
         const meta=live?.journey;
         const j=meta?{...withSiriForecasts(enrichJourneyRouteNames(archived,meta),meta),origin:meta.origin || archived.origin,destination:meta.destination || archived.destination,
           operator:meta.operator || archived.operator,category:meta.category || archived.category}:archived;
-        return withGraph(detailFromJourney(preferSiriRoutePlatforms(j,meta,locationCode,item),locationCode,archived.source_time));
+        return fromJourney(preferSiriRoutePlatforms(j,meta,locationCode,item),archived.source_time);
       }
     }
-    if(live) return withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
+    if(live) return fromJourney(live.journey,live.source_time);
     if(!item?.train_no) {
       try { dataset=await getLiveEt(true); } catch { dataset={journeys:[]}; }
       const liveJourney=dataset.journeys.find(x=>x.journey_id===journeyId);
-      if(liveJourney) return withGraph(detailFromJourney(liveJourney,locationCode,dataset.source_time));
+      if(liveJourney) return fromJourney(liveJourney,dataset.source_time);
     }
     // A journey that ended earlier today has left the live feeds, but the
     // archive still has its actual times.
@@ -2542,11 +2562,11 @@ export async function trainDetail({journeyId,date,locationCode,locationName='',t
     // still in the live feeds, which have the stations it has passed.
     if(date>today && item?.train_no) {
       const live=await liveEtJourney(journeyId,item,force);
-      if(live) return withGraph(detailFromJourney(live.journey,locationCode,live.source_time));
+      if(live) return fromJourney(live.journey,live.source_time);
     }
     dataset=await getPlan(date,locationCode,force===true,item?.train_no?[item.train_no]:[],true);
   }
   const journey=dataset?.journeys?.find(x=>x.journey_id===journeyId);
-  if(journey) return withGraph(detailFromJourney(journey,locationCode,dataset.source_time));
+  if(journey) return fromJourney(journey,dataset.source_time);
   return detailFromItem(item,locationCode,locationName);
 }
