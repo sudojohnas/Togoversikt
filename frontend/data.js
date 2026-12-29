@@ -357,6 +357,7 @@ function parseEt(xml) {
       operator_code:operator,operator:OPERATOR_NAMES[operator] || operator || '',category:category(feature,product,operator),
       origin:placeName(elem?.OriginName) || route[0].name,destination:placeName(elem?.DestinationName) || route.at(-1).name,direction_ref:elem?.DirectionRef || '',
       ...(elem?.DestinationRef?{destination_ref:String(elem.DestinationRef)}:{}),
+      ...(String(elem?.PartlyCancelled || '').toLowerCase()==='true'?{partly_cancelled:true}:{}),
       product,feature,route,cancelled:String(elem?.Cancellation || '').toLowerCase()==='true' || route.every(call=>call.status_raw==='cancelled'),
       source:entur?'Entur SIRI ET':'Bane NOR SIRI ET'});
   }
@@ -765,11 +766,22 @@ export function estimateOnStretch(items=[],journeys=[],locationCode='',date='',e
     return item;
   });
 }
+// The train runs, but a stop or a stretch of its route is cancelled: 472 left
+// Bodø on 28 December and went no further than Mosjøen, and on the board it
+// said only «Avgått». As the train view's «Innstilt fra … til …», apart from a
+// single point the train would only have passed.
+export function partlyCancelled(journey) {
+  if(!journey || journey.cancelled) return false;
+  const route=journey.route || [], whole=call=>String(call.status_raw || '').toLowerCase()==='cancelled';
+  if(route.length && route.every(whole)) return false;
+  return Boolean(journey.partly_cancelled) ||
+    route.some((call,index)=>whole(call) ? !call.passing : Boolean(call.departure_cancelled) && index<route.length-1);
+}
 export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTime, includeOverdue=false, eventType='arrival') {
   const items=[];
   const nearMidnight=includeOverdue && minutes(fromTime)<UNCONFIRMED_OVERDUE_MINUTES;
   for(const registeredJourney of dataset.journeys) {
-    const journey=withNearestDelay(registeredJourney);
+    const journey=withNearestDelay(registeredJourney), partly=partlyCancelled(registeredJourney);
     const occurrences=locationOccurrences(journey,locationCode);
     occurrences.forEach((call,occurrence)=>{
       let window=callWindowState(call,selectedDate,fromTime,toTime,includeOverdue,eventType);
@@ -797,6 +809,7 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
         ...(String(baseStatus).includes('Innstilt') && String(journey.source || '').includes('SIRI')?{siri_cancelled:true}:{}),
         unconfirmed_remaining_minutes:unconfirmedRemaining,
         ...(call.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(String(baseStatus))?{delay_source:call.delay_source}:{}),
+        ...(partly?{partly_cancelled:true}:{}),
         ...(uncertain?.standing_at?{standing_at:uncertain.standing_at}:{}),
         ...(call.delay_warning && !terminal && !uncertain?.standing_at?{delay_warning:call.delay_warning}:{}),
         current_location:current?.name || null,current_location_code:current?.code || null,source:journey.source,event_type:eventType});

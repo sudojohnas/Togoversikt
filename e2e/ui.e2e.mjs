@@ -1442,6 +1442,24 @@ test('en feil på siden meldes til serveren uten å si hvem det gjelder', async 
   assert.deepEqual(reports, [{message: 'TypeError: prøvefeil', place: '/app.js:4:2'}]);
 });
 
+test('et tog som bare går deler av strekningen, er merket «Delvis innstilt» på tavlen', async t => {
+  const at = time => Date.parse(`${DATE}T${time}:00+02:00`) / 1000;
+  const fare = (no, last) => ({train_no: no, train_id: `${no}:${DATE}`, origin: 'OSL', destination: 'LHM', company: 'VY', train_type: 'Rt', line_no: 'RE10', stops: [
+    {city: 'OSL', cancel: 'N', std: at('12:15'), etd: at('12:15'), activity: 'S', track: 4},
+    {city: 'HMR', cancel: last === 'Y' ? 'D' : 'N', sta: at('13:30'), std: at('13:32'), activity: 'S'},
+    {city: 'LHM', cancel: last, sta: at('14:20'), activity: 'S'}]});
+  for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}, {width: 1280, height: 800}]) {
+    const {page, errors} = await openBoard(t, {viewport, api: {'/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: [fare(9321, 'Y'), fare(9323, 'N')]})]}});
+    const tag = no => page.locator('#rows .train-row', {hasText: no}).locator('.part-tag:visible');
+    await page.locator('#rows .train-row', {hasText: '9321'}).first().waitFor();
+    assert.equal(await tag('9321').count(), 1);
+    assert.equal(await tag('9321').innerText(), 'Delvis innstilt');
+    assert.equal(await tag('9323').count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'siden blir ikke for bred');
+    assert.deepEqual(errors, []);
+  }
+});
+
 test('sier fra når sanntiden kommer fra Entur', async t => {
   const failing = () => [503, 'text/plain', ''];
   const {page} = await openBoard(t, {api: {'/api/sm': failing, '/api/togkart': failing,

@@ -114,7 +114,7 @@ function formatSourceTime(value) {
 function dataSignature(data) {
   return JSON.stringify((data.items || []).map(x => [
     x.journey_id, x.occurrence, x.time, x.planned_time, x.expected_time, x.actual_time,
-    x.platform, x.status, x.current_location, x.graph_fallback, x.graph_checked_at, x.event_type
+    x.platform, x.status, x.current_location, x.graph_fallback, x.graph_checked_at, x.event_type, x.partly_cancelled
   ]));
 }
 
@@ -521,6 +521,12 @@ function graphTrainGuess(x, {untimed = possibleWorkTrain(x), codes = (x?.graph_w
   return null;
 }
 
+// Beside a status that is right here only: «Avgått» for a train that goes no
+// further than halfway. A row that is cancelled itself says so already.
+function partlyCancelledTag(x) {
+  return x.partly_cancelled && !String(x.status || '').includes('Innstilt') ? '<span class="part-tag">Delvis innstilt</span>' : '';
+}
+
 function tableTrain(x) {
   const line = x.line && x.line !== '-' && !/^graf\b/i.test(String(x.line)) ? ` · ${esc(x.line)}` : '';
   const category = filterCategory(x);
@@ -530,7 +536,7 @@ function tableTrain(x) {
   const type = kind && kind !== mobileOperator(x) ? ` · ${esc(kind)}` : '';
   // On one line in three places: the number first, the route, and the
   // company, line and kind of train to the right, the same on every row.
-  return `<div class="tr-grid"><div class="tr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="tr-meta"><b class="tr-no">${esc(x.train_no)}</b><span class="tr-sep"> · </span><span class="tr-info">${esc(mobileOperator(x))}${line}${type}</span></div></div>${unconfirmedNote(x)}`;
+  return `<div class="tr-grid"><div class="tr-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)} ${partlyCancelledTag(x)}</div><div class="tr-meta"><b class="tr-no">${esc(x.train_no)}</b><span class="tr-sep"> · </span><span class="tr-info">${esc(mobileOperator(x))}${line}${type}</span></div></div>${unconfirmedNote(x)}`;
 }
 
 // I en parrad gjelder statusen avgangen. Har bare ankomsten en prognose (toget
@@ -633,7 +639,7 @@ function mobileCard(x) {
   const platform = String(x.platform || '').trim();
   return `<td class="mcard">
       <div class="mc-time${x.graph_until ? ' graph-window' : ''}"><b>${esc(time)}</b>${event}</div>
-      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${graphTrainGuess(x) ? `<div class="mc-meta mc-work">${esc(graphTrainGuess(x).label)}</div>` : ''}${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
+      <div class="mc-main"><div class="mc-route">${esc(x.origin)} <i>→</i> ${esc(x.destination)}</div><div class="mc-meta"><b>${esc(x.train_no)}</b> · ${esc(mobileOperator(x))}${line}</div>${partlyCancelledTag(x)}${graphTrainGuess(x) ? `<div class="mc-meta mc-work">${esc(graphTrainGuess(x).label)}</div>` : ''}${unconfirmedNote(x).replace('unconfirmed-note','mc-note')}</div>
       <div class="mc-status">${mobileStatus(x)}</div>
       <div class="mc-track"><small>Spor</small><b>${esc(platform || '–')}</b></div>
     </td>`;

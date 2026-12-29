@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { withSiriForecasts, haltedAt, silentSince, likelyArrival, markLikelyArrivals, markArchived, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { partlyCancelled, withSiriForecasts, haltedAt, silentSince, likelyArrival, markLikelyArrivals, markArchived, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -2529,4 +2529,26 @@ test('a train that ends here and was never registered has most likely arrived', 
   // Stays on the board half an hour, unlike a train registered as arrived.
   assert.equal(filterLiveItems([marked],'19:40','23:59')[0].status,'Trolig ankommet');
   assert.equal(filterLiveItems([marked],'19:55','23:59').length,0);
+});
+
+test('a train that goes only part of the way is marked on the boards it does call at', async () => {
+  // 472 on 28 December 2026: from Bodø, no further than Mosjøen.
+  const time=clock=>Date.parse(`2026-12-28T${clock}:00+01:00`)/1000;
+  const fare={train_no:472,train_id:'472:2026-12-28',origin:'BO',destination:'TND',company:'SJN',train_type:'Rt',stops:[
+    {city:'BO',cancel:'N',std:time('12:14'),etd:time('12:14'),atd:time('12:14'),activity:'S'},
+    {city:'MSJ',cancel:'D',sta:time('16:20'),std:time('16:25'),eta:time('16:25'),ata:time('16:25'),activity:'S'},
+    {city:'TND',cancel:'Y',sta:time('21:47'),activity:'S'}]};
+  const board=async (changed,code,eventType)=>queryDataset(await parseTogkart({Fares:[changed]}),code,'2026-12-28','00:00','23:59',false,eventType)[0];
+  const bodo=await board(fare,'BO','departure');
+  assert.equal(bodo.partly_cancelled,true);
+  assert.doesNotMatch(bodo.status,/Innstilt/);
+  assert.equal((await board(fare,'MSJ','arrival')).partly_cancelled,true);
+  assert.equal((await board(fare,'TND','arrival')).status,'Innstilt');
+  const stops=codes=>({...fare,stops:fare.stops.map((stop,index)=>({...stop,cancel:codes[index]}))});
+  assert.equal((await board(stops(['N','N','N']),'BO','departure')).partly_cancelled,undefined);
+  assert.equal((await board(stops(['Y','Y','Y']),'BO','departure')).partly_cancelled,undefined);
+  // «Departure cancelled» at the last stop says nothing: there is none.
+  assert.equal((await board(stops(['N','N','D']),'BO','departure')).partly_cancelled,undefined);
+  assert.equal(partlyCancelled({route:[{status_raw:''},{status_raw:'cancelled',passing:true},{status_raw:''}]}),false);
+  assert.equal(partlyCancelled({partly_cancelled:true,route:[{status_raw:''}]}),true);
 });

@@ -63,3 +63,16 @@ test('compacts estimated timetables to journeys and calls for one location', () 
   assert.match(filtered,/<ActualArrivalTime>2026-10-08T12:00:00\+02:00<\/ActualArrivalTime>/);
   assert.match(filtered,/<OriginName>Bergen<\/OriginName>/);
 });
+
+test('a station\u2019s ET says when the journey is cancelled further on', () => {
+  const call=(code,arrival,departure,extra='')=>`<EstimatedCall><StopPointRef>${code}</StopPointRef>${arrival?`<ArrivalStatus>${arrival}</ArrivalStatus>`:''}${departure?`<DepartureStatus>${departure}</DepartureStatus>`:''}${extra}</EstimatedCall>`;
+  const filter=(...calls)=>filterEstimatedTimetableXml(`<EstimatedJourneyVersionFrame><EstimatedVehicleJourney><VehicleRef>472</VehicleRef><EstimatedCalls>${calls.join('')}</EstimatedCalls></EstimatedVehicleJourney></EstimatedJourneyVersionFrame>`,'BO');
+  const partly=/<PartlyCancelled>true</;
+  const cut=filter(call('BO','','onTime'),call('MSJ','onTime','cancelled'),call('TND','cancelled',''));
+  assert.match(cut,partly);
+  assert.doesNotMatch(cut,/TND/,'the later calls are still left out');
+  assert.equal(filterEstimatedTimetableXml(cut,'BO').match(/PartlyCancelled>true/g).length,1);
+  assert.doesNotMatch(filter(call('BO','','onTime'),call('TND','onTime','')),partly);
+  assert.doesNotMatch(filter(call('BO','','cancelled'),call('TND','cancelled','')),partly,'all of it is cancelled');
+  assert.doesNotMatch(filter(call('BO','','onTime'),call('TVL','cancelled','cancelled','<ArrivalBoardingActivity>passThru</ArrivalBoardingActivity>'),call('TND','onTime','')),partly,'only a point it passes');
+});

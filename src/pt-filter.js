@@ -21,6 +21,22 @@ export function filterProductionTimetableXml(xml, locationCode, trainNumbers=[],
   });
 }
 
+// A stop or a stretch of the journey is cancelled, but not all of it. The
+// same rule as partlyCancelled in frontend/data.js, which sees only the calls
+// a station's timetable keeps.
+function partlyCancelledXml(journey) {
+  if(!/cancelled<|<Cancellation>true/i.test(journey)) return false;
+  const calls=journey.match(/<(RecordedCall|EstimatedCall)>[\s\S]*?<\/\1>/g) || [];
+  const states=calls.map((call,index)=>{
+    const status=name=>call.match(new RegExp(`<${name}Status>([^<]*)`))?.[1].toLowerCase() || '';
+    const known=[status('Arrival'),status('Departure')].filter(Boolean);
+    return {whole:/<Cancellation>true/i.test(call) || (known.length>0 && known.every(value=>value==='cancelled')),
+      ends:status('Departure')==='cancelled' && index<calls.length-1,passing:/passthru/i.test(call)};
+  });
+  return states.some(state=>!state.whole) && states.some(state=>state.whole ? !state.passing : state.ends);
+}
+const PARTLY_CANCELLED='<PartlyCancelled>true</PartlyCancelled>';
+
 export function filterEstimatedTimetableXml(xml, locationCode) {
   const needle=`<StopPointRef>${locationCode}</StopPointRef>`;
   return String(xml).replace(/<EstimatedJourneyVersionFrame>[\s\S]*?<\/EstimatedJourneyVersionFrame>/g,frame=>{
@@ -28,7 +44,9 @@ export function filterEstimatedTimetableXml(xml, locationCode) {
     const filtered=frame.replace(/<EstimatedVehicleJourney>[\s\S]*?<\/EstimatedVehicleJourney>/g,journey=>{
       if(!journey.includes(needle)) return '';
       found=true;
-      return journey
+      const marked=!journey.includes(PARTLY_CANCELLED) && partlyCancelledXml(journey) ?
+        journey.replace('<EstimatedVehicleJourney>',`<EstimatedVehicleJourney>${PARTLY_CANCELLED}`) : journey;
+      return marked
         .replace(/<RecordedCalls>[\s\S]*?<\/RecordedCalls>/g,block=>{
           const calls=block.match(/<RecordedCall>[\s\S]*?<\/RecordedCall>/g) || [];
           // Keep the last recorded call (where the train is now), the

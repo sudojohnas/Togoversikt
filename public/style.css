@@ -2968,6 +2968,27 @@ keep-together {
   font-weight: 700;
   line-height: 1.35;
 }
+.part-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: #b4232c;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  white-space: nowrap;
+}
+.mc-main .part-tag {
+  margin-top: 3px;
+}
+.tr-route .part-tag {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+:root[data-theme="dark"] .part-tag {
+  color: #ff8a94;
+}
 .data-warning[hidden] {
   display: none;
 }
