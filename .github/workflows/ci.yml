@@ -29,3 +29,32 @@ jobs:
         run: git diff --exit-code -- public/app.js
       - run: npm audit --audit-level=high
       - run: npx wrangler deploy --dry-run --outdir /tmp/togoversikt-worker
+
+  # Cloudflare deployer grenen production. Den flyttes hit først når alle
+  # testene over har bestått, så en feil på main ikke når togoversikt.no.
+  release:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+    steps:
+      - name: Move production to the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          if ! gh api "repos/$REPO/git/ref/heads/production" --silent 2>/dev/null; then
+            gh api "repos/$REPO/git/refs" -f ref=refs/heads/production -f sha="$SHA" --silent
+            exit 0
+          fi
+          # En nyere, testet versjon kan allerede være ute: da er alt i orden.
+          case "$(gh api "repos/$REPO/compare/production...$SHA" --jq .status)" in
+            ahead) gh api -X PATCH "repos/$REPO/git/refs/heads/production" -f sha="$SHA" -F force=false --silent ;;
+            identical|behind) echo "production har allerede denne versjonen eller en nyere" ;;
+            *) echo "production har endringer som ikke er på main"; exit 1 ;;
+          esac

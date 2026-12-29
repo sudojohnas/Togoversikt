@@ -1,0 +1,26 @@
+name: Driftssjekk
+
+# Uavhengig av Cloudflare: sier fra med en sak når togoversikt.no er nede eller
+# viser gamle data (scripts/check-site.mjs). GitHub kan være noen minutter sen,
+# og slår av planen hvis det ikke skjer noe i repoet på 60 dager.
+on:
+  schedule:
+    - cron: '3-59/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: driftssjekk
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/check-site.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

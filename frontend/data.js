@@ -1,3 +1,4 @@
+import { SELDOM_REGISTERED } from '../src/seldom-registered.js';
 import { XMLParser } from 'fast-xml-parser';
 
 const OPERATOR_NAMES = {
@@ -978,10 +979,18 @@ export async function getArchiveDays() {
 // A day the archive covers only in part, e.g. the day it was started.
 const PARTIAL_ARCHIVE_JOURNEYS=500;
 function minutes(hhmm) { const [h,m]=hhmm.split(':').map(Number); return h*60+m; }
-function fetchWithTimeout(url, options={}) {
+// The phone's clock may be wrong: how old the data is, is told by the server's.
+// Under a minute and a half it is an answer kept by the browser, not the clock.
+let clockOffset=0;
+export const serverNow=()=>Date.now()+clockOffset;
+async function fetchWithTimeout(url, options={}) {
   const signal=options.signal || (typeof AbortSignal?.timeout==='function'?AbortSignal.timeout(options.timeout || 15000):undefined);
-  return fetch(url,{...options,signal});
+  const response=await fetch(url,{...options,signal});
+  const offset=Date.parse(response.headers?.get?.('Date') || '')-Date.now();
+  if(Number.isFinite(offset)) clockOffset=Math.abs(offset)>90000 ? offset : 0;
+  return response;
 }
+const newestTime=(...values)=>values.filter(value=>Number.isFinite(Date.parse(value || ''))).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1) || null;
 async function fetchText(url, options={}) { const r=await fetchWithTimeout(url,options); const text=await r.text(); if(!r.ok) throw new Error(`Datakilden svarte ${r.status}`); return text; }
 async function fetchJson(url) { const r=await fetchWithTimeout(url); const data=await r.json(); if(!r.ok) throw new Error(`Datakilden svarte ${r.status}`); return data; }
 // Togkart for one place, or, with trainNo and no place, for one train.
@@ -993,7 +1002,11 @@ async function getTogkart(locationCode='',force=false,trainNo='') {
   if(!force && togkartPromises.has(key)) return togkartPromises.get(key);
   const promise=(async()=>{
     const query=train?`?train=${encodeURIComponent(train)}`:code?`?location=${encodeURIComponent(code)}`:'';
-    const data=await parseTogkart(await fetchJson(`/api/togkart${query}`));
+    const response=await fetchWithTimeout(`/api/togkart${query}`), body=await response.json();
+    if(!response.ok) throw new Error(`Datakilden svarte ${response.status}`);
+    // When Bane NOR was asked, not when the page asked us.
+    const data=await parseTogkart(body), fetched=response.headers?.get?.('X-Togoversikt-Fetched');
+    if(fetched) data.source_time=fetched;
     togkartCache.set(key,{ts:Date.now(),data}); return data;
   })();
   if(!force) togkartPromises.set(key,promise);
@@ -1960,6 +1973,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
     const notices=[...new Map([...(arrival.operational_notices || []),...(departure.operational_notices || [])].map(notice=>[notice.id,notice])).values()];
     return {...arrival,items:combineEventItems(arrival.items,departure.items),operational_notices:notices,
       source_time:[arrival.source_time,departure.source_time].filter(Boolean).sort().at(-1) || null,
+      realtime_at:newestTime(arrival.realtime_at,departure.realtime_at),
       realtime_unavailable:Boolean(arrival.realtime_unavailable || departure.realtime_unavailable),
       ...(arrival.entur || departure.entur?{entur:true}:{}),...(arrival.graphs_failed || departure.graphs_failed?{graphs_failed:true}:{}),
       plan_unavailable:Boolean(arrival.plan_unavailable || departure.plan_unavailable),
@@ -1999,7 +2013,7 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
         fromTime,toTime,false,true,
       ).sort(compareItems);
       return {...base,items,operational_notices:graphResult.operational_notices,
-        source_time:et?.source_time || liveResult?.live?.source_time || null,mode:'live',...sourceStatus(graphResult,!et && !liveResult),...(et?.entur?{entur:true}:{})};
+        source_time:et?.source_time || liveResult?.live?.source_time || null,realtime_at:newestTime(et?.source_time,liveResult?.live?.source_time),mode:'live',...sourceStatus(graphResult,!et && !liveResult),...(et?.entur?{entur:true}:{})};
     }
     // On a five-minute step, so the same board asks the same question for
     // five minutes and the server can answer it from its cache.
@@ -2043,12 +2057,12 @@ async function queryTrainsForEvent({locationCode,location,date,fromTime,toTime,t
       if(awaitingConfirmation) await loadLocationEt();
       const knownJourneys=[...(locationEt?.journeys || []),...(liveResult.live?.journeys || []),...dropped.journeys];
       const items=filterLiveItems(markLikelyArrivals(estimateOnStretch(applyDownstreamConfirmations(merged,knownJourneys,locationCode),knownJourneys,locationCode,date,eventType),knownJourneys,locationCode),fromTime,toTime,!strictStart).sort(compareItems);
-      return {...base,items,operational_notices:graphResult.operational_notices,source_time:smTime || liveResult.time,mode:'live',
+      return {...base,items,operational_notices:graphResult.operational_notices,source_time:smTime || liveResult.time,realtime_at:newestTime(smTime,liveResult.time,locationEt?.source_time),mode:'live',
         ...sourceStatus(graphResult,realtimeUnavailable),...(smResult.failed && locationEt?.entur?{entur:true}:{})};
     }
     const et=await loadLocationEt();
     const items=et?filterLiveItems(applyGraphCancellations(queryDataset(et,locationCode,date,fromTime,toTime,!strictStart,eventType),graphResult,date,locationCode),fromTime,toTime,!strictStart):[];
-    return {...base,items,operational_notices:graphResult.operational_notices,source_time:et?.source_time || null,mode:'live',
+    return {...base,items,operational_notices:graphResult.operational_notices,source_time:et?.source_time || null,realtime_at:newestTime(et?.source_time,smTime,liveResult.time),mode:'live',
       ...sourceStatus(graphResult,smResult.failed && liveResult.failed && !et),...(et?.entur?{entur:true}:{})};
   }
   // The archive of an earlier date is fetched alongside the graphs.
@@ -2168,12 +2182,13 @@ export function haltedAt(journey, now=Date.now()) {
   return {name:last.name || last.code,arrived:isoClock(last.actual_arrival_iso),departure:isoClock(last.aimed_departure_iso),
     minutes:Math.floor(now/60000)-Math.floor(departure/60000)};
 }
-// Stops where Togkart has no time for more than one in twenty of the trains
-// that ran on past them, in the archive for 21–27 December 2026. Most never
-// have one (Bleiken, Bellingmo): no time there says nothing about the train.
-const SELDOM_REGISTERED=new Set(('ASE AUM BER BFS BJE BJO BLA BLE BLH BMO BON BÅS BØN BØY DUN DVT EBE EBG EVE FLA FRL GHA GJÅ GOS GRA HDN HEI HSS HST HÅR ILS JØR '+
-  'KJF KLV KNA KOT KVI LDM LES LJB LLE LND LSV LU MØR NNN NTR OTR RAU REI RGN RIS RNU ROG ROT RØK RØY SAD SBU SEG SGR SIN SLU SNV SOA '+
-  'SPB SPL STA STO SUD SVÅ SØS TOR TPO TRY TVL UPS VAL VRN VTH YGH ÅLN ØFJ ØFL ØKP').split(' '));
+// Stops where a missing time says nothing about the train: it is seldom
+// registered there. The server works the list out from the archive.
+let seldomRegistered=new Set(SELDOM_REGISTERED);
+export async function loadSeldomRegistered() {
+  const codes=(await fetchJson('/api/seldom-registered'))?.codes;
+  if(Array.isArray(codes) && codes.length) seldomRegistered=new Set(codes);
+}
 // A train registered as gone from a point and then not seen again, ten minutes
 // after it should have come to its next stop: 320 left Langeland 15:10 on 28
 // December and never came to Lillestrøm 15:15, with a forecast that only
@@ -2187,7 +2202,7 @@ export function silentSince(journey, now=Date.now()) {
   if(!last || last.departure_cancelled) return null;
   const leftAt=Date.parse(last.actual_departure_iso || (last.passing && last.actual_arrival_iso) || '');
   const leftPlanned=Date.parse(last.aimed_departure_iso || last.aimed_arrival_iso || '');
-  const nextIndex=route.findIndex((call,at)=>at>index && !call.passing && !noRegistrationStretch(call.code) && !SELDOM_REGISTERED.has(call.code)), next=route[nextIndex];
+  const nextIndex=route.findIndex((call,at)=>at>index && !call.passing && !noRegistrationStretch(call.code) && !seldomRegistered.has(call.code)), next=route[nextIndex];
   if(nextIndex<0 || nextIndex===route.length-1) return null;
   if(route.slice(index+1,nextIndex+1).some(call=>String(call.status_raw || '').toLowerCase()==='cancelled' || call.arrival_cancelled)) return null;
   const planned=next.aimed_arrival_iso || next.aimed_departure_iso, plannedAt=Date.parse(planned || '');
@@ -2215,7 +2230,7 @@ export function likelyArrival(journey, now=Date.now()) {
   const leftPlanned=Date.parse(last.aimed_departure_iso || last.aimed_arrival_iso || '');
   const planned=Date.parse(final.aimed_arrival_iso || ''), forecast=Date.parse(final.expected_arrival_iso || '');
   if(![leftAt,leftPlanned,planned,forecast].every(Number.isFinite)) return null;
-  if(route.slice(index+1,-1).some(call=>!noRegistrationStretch(call.code) && !SELDOM_REGISTERED.has(call.code) && !blockpostSet.has(call.code))) return null;
+  if(route.slice(index+1,-1).some(call=>!noRegistrationStretch(call.code) && !seldomRegistered.has(call.code) && !blockpostSet.has(call.code))) return null;
   // A forecast that has the train there much sooner than it can run is no forecast.
   if(forecast-leftAt<(planned-leftPlanned)*0.7) return null;
   if(now-forecast<HALTED_AFTER_MINUTES*60000 || now-forecast>SILENT_MAX_MS) return null;

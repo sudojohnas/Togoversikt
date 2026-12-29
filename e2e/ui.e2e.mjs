@@ -25,6 +25,8 @@ async function startServer(api = {}) {
   };
   const handlers = {...defaults, ...api};
   const server = http.createServer(async (req, res) => {
+    // Siden måler alder etter serverens klokke, og testene kjører på en fast.
+    res.sendDate = false;
     let pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (pathname.startsWith('/api/')) {
       const handler = handlers[pathname];
@@ -1387,6 +1389,57 @@ test('sier fra når rutegrafene ikke kan hentes etter at togene med sanntid er v
   await page.locator('#rows .train-row').first().waitFor();
   assert.ok(await page.locator('#fill-error').isHidden());
   assert.deepEqual(errors, []);
+});
+
+test('sier fra hvor gammel sanntiden er når nyere data uteblir', async t => {
+  const {page, errors} = await openBoard(t);
+  const note = page.locator('#stale-note');
+  assert.ok(await note.isHidden());
+  // Fra serverens klokke, ikke telefonens: her går telefonen riktig, og dataene er gamle.
+  const old = new Date(NOW.getTime() - 9 * 60000), clock = new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Oslo', hour: '2-digit', minute: '2-digit'}).format(old);
+  const stamp = xml => xml.replace(/<ResponseTimestamp>[^<]*</g, `<ResponseTimestamp>${old.toISOString()}<`);
+  const late = await openBoard(t, {api: {
+    '/api/sm': () => [200, 'application/xml', stamp(smXml())],
+    '/api/et': () => [200, 'application/xml', stamp(etXml())],
+    '/api/togkart': () => [200, 'application/json', '{"Fares":[]}', {'X-Togoversikt-Fetched': old.toISOString()}],
+  }});
+  await late.page.locator('#stale-note').waitFor({state: 'visible'});
+  assert.match(await late.page.locator('#stale-note').innerText(), new RegExp(`Sanntid fra kl\\.\\s${clock}\\. Nyere data har ikke kommet`));
+  if (process.env.SHOT_DIR) await late.page.screenshot({path: `${process.env.SHOT_DIR}/gammel.png`});
+  assert.deepEqual([...errors, ...late.errors], []);
+});
+
+test('en telefon med feil klokke får ikke beskjed om gammel sanntid', async t => {
+  const right = new Date(NOW.getTime() - 20 * 60000);
+  const headers = {Date: right.toUTCString(), 'X-Togoversikt-Fetched': right.toISOString()};
+  const stamp = xml => xml.replace(/<ResponseTimestamp>[^<]*</g, `<ResponseTimestamp>${right.toISOString()}<`);
+  const {page} = await openBoard(t, {api: {
+    '/api/sm': () => [200, 'application/xml', stamp(smXml()), headers],
+    '/api/et': () => [200, 'application/xml', stamp(etXml()), headers],
+    '/api/togkart': () => [200, 'application/json', '{"Fares":[]}', headers],
+    '/api/pt': () => [200, 'application/xml', EMPTY_PT, headers],
+    '/api/daily-graph-lines': () => [200, 'application/json', JSON.stringify({location: 'OSL', lines: GRAPH_LINES}), headers],
+    '/api/daily-graphs-bundle': () => [200, 'application/json', JSON.stringify(GRAPH_BUNDLE), headers],
+  }});
+  assert.ok(await page.locator('#stale-note').isHidden());
+});
+
+test('en feil på siden meldes til serveren uten å si hvem det gjelder', async t => {
+  const reports = [];
+  const {page} = await openBoard(t, {api: {'/api/client-error': async req => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    reports.push(JSON.parse(body));
+    return [204, 'text/plain', ''];
+  }}});
+  const sent = page.waitForResponse(/client-error/);
+  await page.evaluate(() => {
+    const error = new TypeError('prøvefeil');
+    window.dispatchEvent(new ErrorEvent('error', {error, message: error.message, filename: `${location.origin}/app.js`, lineno: 4, colno: 2}));
+    window.dispatchEvent(new ErrorEvent('error', {message: 'Script error.'}));
+  });
+  await sent;
+  assert.deepEqual(reports, [{message: 'TypeError: prøvefeil', place: '/app.js:4:2'}]);
 });
 
 test('sier fra når sanntiden kommer fra Entur', async t => {

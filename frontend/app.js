@@ -1,6 +1,8 @@
+import { watchErrors } from './error-report.js';
 import { watchKeepTogether } from './keep-together.js';
-import { blockpostCodes, noRegistrationStretch, DAILY_GRAPH_NAMES, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney } from './data.js';
+import { blockpostCodes, noRegistrationStretch, DAILY_GRAPH_NAMES, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney, loadSeldomRegistered, serverNow } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
+watchErrors();
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2, '0');
@@ -745,6 +747,21 @@ function renderDataWarning(d) {
   $('data-warning').innerHTML = parts.length ? `<span class="data-warning-icon" aria-hidden="true">!</span><span>${esc(parts.join(' · '))}</span>` : '';
 }
 
+// How old the board's real-time data is, by when Bane NOR (or Entur) gave it.
+// Checked also between the refreshes: they may be what has stopped.
+const STALE_AFTER_MS = 2 * 60000;
+let boardRealtimeAt = null, pageShownAt = 0;
+function renderFreshness() {
+  const at = Date.parse(boardRealtimeAt || '');
+  const stale = Number.isFinite(at) && $('date').value === localDate(new Date()) && serverNow() - at > STALE_AFTER_MS;
+  // A page just taken up again gets time to fetch before it is called old.
+  if (stale && $('stale-note').hidden && Date.now() - pageShownAt < 10000) return;
+  $('stale-note').hidden = !stale;
+  if (stale) $('stale-note-text').textContent = `Sanntid fra kl.\u00a0${localTime(new Date(at))}. Nyere data har ikke kommet, så tider og spor kan ha endret seg.`;
+}
+setInterval(renderFreshness, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pageShownAt = Date.now(); });
+
 // Store lister vises i porsjoner for å holde siden rask på mobil.
 const ROW_PAGE_SIZE = 150;
 let visibleRowCount = ROW_PAGE_SIZE;
@@ -872,6 +889,8 @@ function applyTrainData(d, {silent=false}={}) {
   renderOperationalNotices();
   $('source').textContent = 'Oppdater';
   $('updated').textContent = formatSourceTime(d.source_time);
+  boardRealtimeAt = d.realtime_at || null;
+  renderFreshness();
   $('welcome').hidden = true;
   $('results').hidden = false;
   $('results').removeAttribute('aria-busy');
@@ -1918,7 +1937,13 @@ async function checkForUpdates() {
     // The rest came after all, with the automatic refresh.
     if (!graphsMissing(d)) $('fill-error').hidden = true;
     const changedFrom = autoFromNow && $('from').value !== query.fromTime;
-    if (!changedFrom && dataSignature(d) === lastDataSignature) return;
+    if (!changedFrom && dataSignature(d) === lastDataSignature) {
+      // The same trains, but newly confirmed.
+      if (d.source_time) $('updated').textContent = formatSourceTime(d.source_time);
+      boardRealtimeAt = d.realtime_at || boardRealtimeAt;
+      renderFreshness();
+      return;
+    }
     pendingBoardData = {d, fromTime: changedFrom ? query.fromTime : null, requestId};
     applyWhenStill();
   } catch (_) {
@@ -2244,6 +2269,7 @@ $('source-card').addEventListener('keydown', e => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); refreshTrains(); }
 });
 
+loadSeldomRegistered().catch(() => {});
 setInterval(checkForUpdates, BOARD_REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdates(); });
 

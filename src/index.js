@@ -1,3 +1,6 @@
+import { clientErrorCount, deleteClientErrorsBefore, storeClientError } from './client-errors.js';
+import { ENTUR_CHECK_KEY, HEARTBEAT_KEY, enturCheck, healthProblems } from './health.js';
+import { REGISTRATION_KEY, updateRegistration } from './registration.js';
 import { enturTimetable } from './entur-live.js';
 import { DAILY_GRAPH_COUNT, extractDailyGraphData, graphResponseVersion, graphUrl, matchCandidateTrainNumbers } from './daily-graphs.js';
 import STATION_GRAPH_LINES from './station-graph-map.json' with { type: 'json' };
@@ -102,7 +105,7 @@ async function notifyNtfy(env, title, message, dedupeKey='generic', dedupeSecond
 async function enforceRateLimit(request, env) {
   if(!env?.EXPENSIVE_RATE_LIMITER) return null;
   const url=new URL(request.url);
-  if(!['/api/daily-graphs','/api/daily-graph-train','/api/daily-graph-trains','/api/daily-graph-find','/api/daily-graph-pdf','/api/pt'].includes(url.pathname)) return null;
+  if(!['/api/daily-graphs','/api/daily-graph-train','/api/daily-graph-trains','/api/daily-graph-find','/api/daily-graph-pdf','/api/pt','/api/client-error'].includes(url.pathname)) return null;
   const actor=request.headers.get('CF-Connecting-IP') || 'anonymous';
   const {success}=await env.EXPENSIVE_RATE_LIMITER.limit({key:`${actor}:${url.pathname}`});
   return success?null:Response.json({detail:'For mange forespørsler. Prøv igjen om litt.'},{status:429,headers:{'Retry-After':'60'}});
@@ -1523,6 +1526,60 @@ async function proxyNearest(request) {
   });
 }
 
+// What the parts of the site last reported (src/health.js).
+async function health(env, now=new Date()) {
+  const store=env.ROUTE_GRAPHS, read=async key=>{ try { return store ? await store.get(key,'json') : null; } catch { return null; } };
+  const live=async()=>{
+    if(!env.LIVE) return null;
+    try {
+      const stub=env.LIVE.get(env.LIVE.idFromName('bane-nor'),{locationHint:'weur'});
+      const response=await stub.fetch(`https://${LIVE_HOST}/status`,{signal:AbortSignal.timeout(8000)});
+      return response.ok ? await response.json() : {error:`svarte ${response.status}`};
+    } catch(error) { return {error:errorMessage(error)}; }
+  };
+  const date=OSLO_DATE.format(now);
+  const [liveStatus,heartbeat,graphs,entur,registration,lastArchive,lastError,clientErrors]=await Promise.all([
+    live(),read(HEARTBEAT_KEY),read(graphCheckKey(date)),read(ENTUR_CHECK_KEY),read(REGISTRATION_KEY),
+    read('cron-status:last-archive'),read('cron-status:last-error'),
+    env.ARCHIVE ? clientErrorCount(env.ARCHIVE,date).catch(()=>null) : null]);
+  const problems=healthProblems({live:liveStatus,heartbeat,graphs,entur},now.getTime());
+  return Response.json({status:problems.length?'degraded':'ok',problems,mode:'Cloudflare Worker proxy',time:now.toISOString(),
+    version:env.CF_VERSION_METADATA?.id || null,notifications:Boolean(env.NTFY_TOPIC_URL),
+    live:liveStatus,heartbeat,graphs,entur_check:entur,client_errors_today:clientErrors,
+    seldom_registered:registration ? {places:registration.codes.length,days:registration.days,through:registration.through} : null,
+    cron:store ? {last_archive:lastArchive,last_error:lastError} : null},
+    {status:problems.length?503:200,headers:{'Cache-Control':'no-store'}});
+}
+
+// The reserve from Entur, tried at ten every morning, and again every hour
+// while it fails.
+async function checkEnturReserve(env, scheduledAt) {
+  const store=env.ROUTE_GRAPHS, previous=await store.get(ENTUR_CHECK_KEY,'json');
+  const hour=Number(scheduledAt.toLocaleString('en-GB',{timeZone:'Europe/Oslo',hour:'2-digit',hourCycle:'h23'}));
+  // At night Oslo S may have too few trains to tell anything.
+  if(hour!==10 && !(previous?.failures && hour>=6 && hour<22)) return null;
+  let status;
+  try { status={ok:true,at:scheduledAt.toISOString(),trains:enturCheck(await enturTimetable({locationCode:'OSL'})),failures:0}; }
+  catch(error) { status={ok:false,at:scheduledAt.toISOString(),error:errorMessage(error),failures:(previous?.failures || 0)+1}; }
+  await store.put(ENTUR_CHECK_KEY,JSON.stringify(status));
+  if(status.failures===2) await notifyNtfy(env,'Togoversikt: reserven virker ikke',
+    `Sanntid fra Entur, som brukes når Bane NOR ikke svarer, virker ikke: ${status.error}`,`entur-check:${OSLO_DATE.format(scheduledAt)}`,20*60*60);
+  return status;
+}
+
+async function clientError(request, env, ctx) {
+  const version=env.CF_VERSION_METADATA?.id || '';
+  const {response,alert}=await storeClientError(request,env.ARCHIVE,version,OSLO_DATE.format(new Date()));
+  if(alert) ctx?.waitUntil?.(notifyNtfy(env,'Togoversikt: feil hos brukerne',
+    `${alert.message} (${alert.total} ganger i dag)\n${alert.place}\n${alert.platforms.join('\n')}`,`client-error:${version}:${alert.message}`,24*60*60));
+  return response;
+}
+
+async function seldomRegisteredPlaces(env) {
+  const stored=env.ROUTE_GRAPHS ? await env.ROUTE_GRAPHS.get(REGISTRATION_KEY,'json').catch(()=>null) : null;
+  return Response.json({codes:stored?.codes || null,through:stored?.through || null},{headers:{'Cache-Control':'public, max-age=3600'}});
+}
+
 export { LiveFeeds };
 
 export default {
@@ -1530,6 +1587,10 @@ export default {
     const url = new URL(request.url);
     try {
       if(request.url.length>4096) return secureResponse(Response.json({detail:'For lang forespørsel'},{status:414}));
+      if(url.pathname==='/api/client-error' && request.method==='POST') {
+        const limited=await enforceRateLimit(request,env);
+        return secureResponse(limited || await clientError(request,env,ctx).catch(()=>new Response(null,{status:204})));
+      }
       if (!['GET','HEAD'].includes(request.method) && url.pathname.startsWith('/api/')) {
         return secureResponse(new Response('Method Not Allowed',{status:405,headers:{Allow:'GET, HEAD'}}));
       }
@@ -1554,19 +1615,9 @@ export default {
       else if (url.pathname === '/api/daily-graph-trains') response=await dailyGraphTrains(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/daily-graph-find') response=await dailyGraphFind(request,env.ROUTE_GRAPHS);
       else if (url.pathname === '/api/nearest') response=await proxyNearest(request);
-      else if (url.pathname === '/health') {
-        let cron=null;
-        if(env.ROUTE_GRAPHS) {
-          try {
-            const [lastArchive,lastError]=await Promise.all([
-              env.ROUTE_GRAPHS.get('cron-status:last-archive','json'),env.ROUTE_GRAPHS.get('cron-status:last-error','json')]);
-            cron={last_archive:lastArchive,last_error:lastError};
-          } catch {}
-        }
-        response=Response.json({status:'ok',mode:'Cloudflare Worker proxy',time:new Date().toISOString(),
-          version:env.CF_VERSION_METADATA?.id || null,notifications:Boolean(env.NTFY_TOPIC_URL),cron},
-          {headers:{'Cache-Control':'no-store'}});
-      } else return env.ASSETS.fetch(request);
+      else if (url.pathname === '/api/seldom-registered') response=await seldomRegisteredPlaces(env);
+      else if (url.pathname === '/health') response=await health(env);
+      else return env.ASSETS.fetch(request);
       return secureResponse(response);
     } catch(error) {
       const message=errorMessage(error);
@@ -1584,6 +1635,8 @@ export default {
   //   minute 8, 23, 38 and 53     Togkart archive (success status saved once an hour)
   //   minute 5                    KV retention (once an hour)
   //   every minute with rest 2    SIRI ET archive (also with the tasks above)
+  //   minute 13                   the reserve from Entur (once a day)
+  //   minute 28                   where trains are seldom registered, one day at a time
   // Bane NOR's HEAD answers are cached for two minutes, so checking more often
   // would not find new graphs sooner. Changed parts are parsed in parallel
   // through the GRAPH_PARSER binding (the Worker itself), one part per
@@ -1606,12 +1659,14 @@ export default {
       const log={event:'scheduled_complete',date,minute};
       const problems=[];
       let alertTitle=null;
+      const heard={};
       // A failed snapshot is only logged: /api/pt then asks Bane NOR directly.
       const ptTask=ptDays==null ? null : storePtSnapshot(env.ROUTE_GRAPHS,addDateDays(date,ptDays),fetchProductionTimetable,scheduledAt)
         .then(result=>{ log.pt_snapshot=result; },error=>{ log.pt_snapshot_error=errorMessage(error); });
       const archiveTask=!archiveTogkartNow ? null : (async()=>{
         try {
           log.archive=await archiveTogkart(scheduledAt,env.ROUTE_GRAPHS,env.ARCHIVE);
+          heard.togkart_at=scheduledAt.toISOString();
           if(!env.ROUTE_GRAPHS) problems.push('Togkart-arkiv: KV mangler');
           await clearTogkartOutage(env.ROUTE_GRAPHS);
         } catch(error) {
@@ -1623,10 +1678,21 @@ export default {
           if(alert.title) alertTitle=alert.title;
         }
       })();
+      const extraTask=!env.ROUTE_GRAPHS ? null : minute===13 ? checkEnturReserve(env,scheduledAt).then(result=>{ if(result) log.entur_check=result; },
+        error=>{ log.entur_check_error=errorMessage(error); }) :
+        minute===28 && env.ARCHIVE ? (async()=>{
+          try {
+            // Trains from the evening before may still be under way at night.
+            const last=addDateDays(OSLO_DATE.format(new Date(scheduledAt.getTime()-8*60*60*1000)),-1);
+            const result=await updateRegistration(env.ROUTE_GRAPHS,async day=>(await archiveStoreFor(env).load('togkart',day)).archive,
+              Array.from({length:7},(_,index)=>addDateDays(last,-index)));
+            if(result) log.registration=result;
+          } catch(error) { log.registration_error=errorMessage(error); problems.push(`Steder uten registrering: ${log.registration_error}`); }
+        })() : null;
       // SIRI ET every third minute, in the minutes without a graph round for
       // today or tomorrow.
       if(minute%3===2) {
-        try { log.siri_archive=await archiveSiri(scheduledAt,env.ROUTE_GRAPHS,env.ARCHIVE); }
+        try { log.siri_archive=await archiveSiri(scheduledAt,env.ROUTE_GRAPHS,env.ARCHIVE); heard.siri_at=scheduledAt.toISOString(); }
         catch(error) {
           log.siri_archive_error=errorMessage(error);
           // Bane NOR answers slowly now and then; the next round three minutes
@@ -1661,9 +1727,16 @@ export default {
         if(env.ARCHIVE) {
           try { log.archive_retention=await archiveStoreFor(env).deleteBefore(addDateDays(OSLO_DATE.format(scheduledAt),-30)); }
           catch(error) { log.archive_retention_error=errorMessage(error); problems.push(`D1-retention: ${log.archive_retention_error}`); }
+          try { await deleteClientErrorsBefore(env.ARCHIVE,addDateDays(date,-30)); } catch {}
         }
       } else if(minute%3!==2 && !ptTask && !archiveTask) return;
-      await Promise.all([ptTask,archiveTask]);
+      await Promise.all([ptTask,archiveTask,extraTask]);
+      if(archiveTogkartNow && env.ROUTE_GRAPHS) {
+        try {
+          const previous=await env.ROUTE_GRAPHS.get(HEARTBEAT_KEY,'json');
+          await env.ROUTE_GRAPHS.put(HEARTBEAT_KEY,JSON.stringify({at:scheduledAt.toISOString(),siri_at:previous?.siri_at,togkart_at:previous?.togkart_at,...heard}));
+        } catch {}
+      }
       console.log(JSON.stringify(log));
       // Siste status lagres så /health kan vise om cron-jobben virker; loggene
       // tar bare vare på et utvalg av kjøringene. Vellykket arkivering lagres

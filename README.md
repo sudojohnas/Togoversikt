@@ -9,7 +9,8 @@ Dette repoet inneholder Cloudflare-versjonen av Togoversikt.no.
 
 - Frontend og statiske filer serveres av Cloudflare Workers Assets.
 - `/api/*` proxier Bane NOR SIRI og Entur.
-- `main` er produksjonsbranch for Cloudflare Builds.
+- `production` er produksjonsbranch for Cloudflare Builds. GitHub Actions
+  flytter den til `main` når alle testene har bestått.
 - Build command: `npm run build`
 - Deploy command: `npx wrangler deploy`
 
@@ -43,12 +44,20 @@ npm run dev
 
 ## Produksjon og rollback
 
-Push til `main` bygges og deployes av Cloudflare Builds. GitHub Actions kjører
-tester, bygg, audit og Wrangler dry-run. Tidligere Worker-versjoner kan finnes med
+Push til `main` testes av GitHub Actions (tester, bygg, nettlesertester, audit
+og Wrangler dry-run). Består alt, flyttes `production` dit, og Cloudflare Builds
+bygger og deployer. Push aldri direkte til `production`. Tidligere Worker-versjoner kan finnes med
 `npx wrangler deployments list` og rulles tilbake fra Cloudflare-dashboardet.
 
-`/health` viser Worker-versjon og om ntfy-varsling er konfigurert. Endepunktet
-bekrefter at Worker kjører; overvåk også et representativt API-kall eksternt.
+`/health` viser Worker-versjon, alder på sanntid, arkiv og rutegrafer, om
+Entur-reserven virket ved siste daglige prøve, og antall feil hos brukerne i dag.
+Er noe galt, svarer det 503 med en liste i `problems` (`src/health.js`).
+
+`.github/workflows/uptime.yml` sjekker forsiden og `/health` omtrent hvert
+femte minutt fra GitHub, og oppretter en sak som lukkes når alt er i orden.
+Ikke overvåk tavlene (`/api/sm`, `/api/et`, `/api/togkart`): det regnes som bruk,
+så SIRI ET (12 MB) ville blitt hentet hele døgnet. GitHub slår av planlagte
+jobber etter 60 dager uten aktivitet i repoet.
 
 ## Lagring
 

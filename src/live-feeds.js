@@ -138,6 +138,7 @@ export class LiveFeeds {
 
   async fetch(request) {
     const url=new URL(request.url);
+    if(url.pathname==='/status') return Response.json(await this.status());
     this.lastUsed=this.now();
     await this.saveLastUsed();
     await this.keepAwake();
@@ -157,6 +158,16 @@ export class LiveFeeds {
     } catch(error) {
       return Response.json({detail:error instanceof Error?error.message:String(error)},{status:502});
     }
+  }
+
+  // For /health. Asking does not count as using the site, so an outside check
+  // does not keep the whole ET coming; it only starts a round that has stopped.
+  async status() {
+    if(!this.data.togkart) await this.restoreTogkart();
+    const keepReady=this.env?.KEEP_READY==='1';
+    if(keepReady && await this.state?.storage?.getAlarm?.()===null) { this.alarmAt=0; await this.keepAwake(); }
+    const at=feed=>feed ? new Date(feed.fetchedAt).toISOString() : null;
+    return {keep_ready:keepReady,togkart_at:at(this.data.togkart),et_at:at(this.data.et)};
   }
 
   answer(body, type, feed) {

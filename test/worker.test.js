@@ -78,8 +78,9 @@ test('the scheduled job checks every graph part of today and tomorrow every thir
     for(const minute of ['02','17','32','47']) assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,['2026-10-10']);
     // Andre minutter med rest 2: SIRI-arkivet (Bane NOR, fire Entur-datasett
     // og to KV-lesinger; ingen skriving når feedene er tomme) og togkart-
-    // arkivet (Togkart, to lesinger og to skrivinger).
-    assert.deepEqual(await run('2026-10-08T02:20:00+02:00'),{heads:0,dates:[],gets:6,storeOps:6,subrequests:12});
+    // arkivet (Togkart, to lesinger og to skrivinger), og livstegnet til
+    // /health (en lesing og en skriving).
+    assert.deepEqual(await run('2026-10-08T02:20:00+02:00'),{heads:0,dates:[],gets:6,storeOps:8,subrequests:14});
     // Minutt 11 og 41: 3–7 dager fram etter tur; 26 og 56: 8–14 dager fram.
     for(const [minute,date] of [['11','2026-10-11'],['41','2026-10-12'],['26','2026-10-16'],['56','2026-10-17']]) {
       assert.deepEqual((await run(`2026-10-08T02:${minute}:00+02:00`)).dates,[date]);
@@ -442,7 +443,9 @@ test('the scheduled job writes one check marker per round and nothing else witho
     assert.equal(writes.filter(write=>write.key==='cron-status:last-archive').length,1);
     // Ellers bare togkart-arkivet: to datoer hvert tredje minutt.
     assert.equal(writes.filter(write=>write.key.startsWith('togkart-archive:')).length,40);
-    assert.equal(writes.length,89);
+    // Og et livstegn til /health i hver av de rundene.
+    assert.equal(writes.filter(write=>write.key==='cron-status:heartbeat').length,20);
+    assert.equal(writes.length,109);
   } finally {
     globalThis.fetch=originalFetch;
   }
@@ -573,7 +576,7 @@ test('the scheduled job does not alert when the graphs for the day after tomorro
     await Promise.all(waits);
     // Rundens markør og feilnøkkel lagres, og togkart-arkivet, men ingen
     // feilstatus eller varsel.
-    assert.deepEqual(writes.sort(),['graph-check-failed:v9:2026-10-10','graph-check:v9:2026-10-10','togkart-archive:v1:2026-10-07','togkart-archive:v1:2026-10-08']);
+    assert.deepEqual(writes.sort(),['cron-status:heartbeat','graph-check-failed:v9:2026-10-10','graph-check:v9:2026-10-10','togkart-archive:v1:2026-10-07','togkart-archive:v1:2026-10-08']);
   } finally {
     globalThis.fetch=originalFetch;
   }

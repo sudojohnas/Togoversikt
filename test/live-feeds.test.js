@@ -36,7 +36,7 @@ function harness({env={},store=new Map(),fetcher}={}) {
   let clock=Date.parse('2026-12-22T12:00:00Z');
   const calls=[], alarms=[], background=[];
   let etBody=ET, togkartFares=[{train_no:601,origin:'OSL',destination:'BRG',stops:[{city:'OSL'}]}], failing=false;
-  const feeds=new LiveFeeds({storage:{setAlarm:async at=>alarms.push(at),get:async key=>store.get(key),put:async (key,value)=>{ store.set(key,value); }},
+  const feeds=new LiveFeeds({storage:{setAlarm:async at=>alarms.push(at),get:async key=>store.get(key),put:async (key,value)=>{ store.set(key,value); },getAlarm:async()=>alarms.at(-1) ?? null},
     waitUntil:promise=>background.push(promise)},env,{
     now:()=>clock,maxWait:30,
     fetcher:fetcher || (async url=>{
@@ -174,4 +174,21 @@ test('a board does not wait long for Bane NOR: the last answer, or an error at o
   const cold=harness({fetcher:slow});
   assert.equal((await cold.get('/et?StopPointRef=OSL')).status,502);
   await Promise.all(cold.background);
+});
+
+test('/status tells how old the data is without counting as use, and starts a stopped round', async () => {
+  const store=new Map(), h=harness({env:{KEEP_READY:'1'},store});
+  await h.get('/togkart?location=OSL');
+  const used=h.feeds.lastUsed, calls=h.calls.length;
+  h.tick(30000);
+  const status=await (await h.get('/status')).json();
+  assert.equal(status.keep_ready,true);
+  assert.ok(status.togkart_at);
+  assert.equal(status.et_at,null);
+  assert.equal(h.feeds.lastUsed,used);
+  assert.equal(h.calls.length,calls);
+  // No alarm set (it has been lost): the question sets one.
+  const stopped=harness({env:{KEEP_READY:'1'},store});
+  await stopped.get('/status');
+  assert.equal(stopped.alarms.length,1);
 });
