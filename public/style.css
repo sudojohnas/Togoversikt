@@ -2968,6 +2968,14 @@ keep-together {
   font-weight: 700;
   line-height: 1.35;
 }
+.train-row td small.st-partly,
+.train-row .mc-status small.st-partly {
+  color: #b4232c;
+}
+:root[data-theme="dark"] .train-row td small.st-partly,
+:root[data-theme="dark"] .train-row .mc-status small.st-partly {
+  color: #ff8a94;
+}
 .data-warning[hidden] {
   display: none;
 }
