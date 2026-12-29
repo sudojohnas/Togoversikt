@@ -1450,7 +1450,7 @@ test('et tog som bare går deler av strekningen, er merket «Delvis innstilt» p
     {city: 'LHM', cancel: last, sta: at('14:20'), activity: 'S'}]});
   for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}, {width: 1280, height: 800}]) {
     const {page, errors} = await openBoard(t, {viewport, api: {'/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: [fare(9321, 'Y'), fare(9323, 'N')]})]}});
-    const tag = no => page.locator('#rows .train-row', {hasText: no}).locator('.part-tag:visible');
+    const tag = no => page.locator('#rows .train-row', {hasText: no}).locator('.st-partly:visible');
     await page.locator('#rows .train-row', {hasText: '9321'}).first().waitFor();
     assert.equal(await tag('9321').count(), 1);
     assert.equal(await tag('9321').innerText(), 'Delvis innstilt');
