@@ -741,7 +741,7 @@ async function togkartArchive(request, env, ctx) {
   // A finished day never changes: its answers are kept in the cache.
   const cache=typeof caches!=='undefined' ? caches.default : null;
   const settled=date<addDateDays(OSLO_DATE.format(new Date()),-1);
-  const cacheKey=new Request(`https://togoversikt.no/__cache/archive/v1/${date}?${trains?`trains=${[...trains].join(',')}`:location?`location=${encodeURIComponent(location)}`:'all'}`);
+  const cacheKey=new Request(`https://togoversikt.no/__cache/archive/v2/${date}?${trains?`trains=${[...trains].join(',')}`:location?`location=${encodeURIComponent(location)}`:'all'}`);
   if(settled && cache) {
     const cached=await cache.match(cacheKey).catch(()=>null);
     if(cached) return cached;

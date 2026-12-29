@@ -271,3 +271,38 @@ test('the browser reads an archived SIRI journey with its own source and categor
     globalThis.fetch=originalFetch;
   }
 });
+
+test('the archives of a day fill in the times only one of them has', () => {
+  const T=clock=>at(`2026-12-28T${clock}+01:00`);
+  // 471 on 28 December 2026: only the SIRI archive had it registered at Bodø.
+  const togkart={train_no:471,train_id:'471:2026-12-28',stops:[
+    {city:'TND',cancel:'N',std:T('07:49:00'),atd:T('07:49:00')},
+    {city:'OTR',cancel:'N',sta:T('17:19:00'),std:T('17:20:00'),ata:T('17:20:00'),atd:T('17:21:00')},
+    {city:'BO',cancel:'N',sta:T('17:42:00'),eta:T('17:45:04')}]};
+  const siri={train_no:'471',train_id:'siri:471:2026-12-28',stops:[
+    {city:'TND',std:T('07:49:00'),atd:T('07:50:00')},{city:'BO',sta:T('17:42:00'),ata:T('17:42:00')}]};
+  const combine=(a,b)=>combineArchives({Fares:[a]},{Fares:[b]},dateOf);
+  const [fare]=combine(togkart,siri);
+  assert.equal(fare.train_id,'471:2026-12-28');
+  assert.equal(fare.stops[2].ata,T('17:42:00'));
+  assert.equal(fare.stopindex,2);
+  assert.equal(fare.stops[0].atd,T('07:49:00'),'a time it has is kept');
+  assert.equal(togkart.stops[2].ata,undefined,'the archive itself is not changed');
+  const last=change=>({...togkart,stops:[...togkart.stops.slice(0,2),{...togkart.stops[2],...change}]});
+  assert.equal(combine(last({cancel:'Y'}),siri)[0].stops[2].ata,undefined,'a cancelled call gets none');
+  assert.equal(combine(last({eta:T('17:55:00')}),siri)[0].stops[2].ata,undefined,'the timetable given as the actual time');
+  assert.equal(combine(last({eta:undefined}),siri)[0].stops[2].ata,undefined);
+});
+
+test('a timetable given as actual times does not win over what was registered', () => {
+  const T=clock=>at(`2026-12-26T${clock}+01:00`);
+  // 2073 on 26 December 2026, 21 minutes late from Nelaug.
+  const togkart={train_no:2073,train_id:'2073:2026-12-26',stops:[{city:'NEL',cancel:'N',std:T('17:00:00'),atd:T('17:21:44')},
+    {city:'FLA',cancel:'N',sta:T('17:03:50'),std:T('17:04:00')},{city:'ADL',cancel:'N',sta:T('17:37:00'),ata:T('17:52:36')}]};
+  const siri={train_no:'2073',train_id:'siri:2073:2026-12-26',stops:[{city:'NEL',std:T('17:00:00'),atd:T('17:21:44')},
+    {city:'FLA',sta:T('17:03:50'),std:T('17:04:00'),ata:T('17:03:50'),atd:T('17:04:00')},{city:'ADL',sta:T('17:37:00'),ata:T('17:52:36')}]};
+  const [fare]=combineArchives({Fares:[togkart]},{Fares:[siri]},dateOf);
+  assert.equal(fare.train_id,'2073:2026-12-26');
+  assert.equal(fare.stops[1].ata,undefined);
+  assert.equal(fare.stops[1].atd,undefined);
+});

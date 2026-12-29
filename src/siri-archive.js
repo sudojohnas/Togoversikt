@@ -142,15 +142,70 @@ function fareIdentity(fare, dateOf) {
   return `${fare?.train_no}:${time!=null ? dateOf(time) : ''}`;
 }
 
+const SAME_CALL_SECONDS=60;
+const cancelledEvent=(stop,field)=>{
+  const code=String(stop.cancel || 'N').toUpperCase();
+  return code!=='N' && (code==='A' ? field==='ata' : code==='D' ? field==='atd' : true);
+};
+
+const sameCall=(stops,stop,planned)=>{
+  const matches=stop[planned]==null ? [] : (stops || []).filter(call=>call.city===stop.city && call[planned]!=null &&
+    Math.abs(call[planned]-stop[planned])<SAME_CALL_SECONDS);
+  return matches.length===1 ? matches[0] : null;
+};
+
+// Entur gives the timetable as the actual time where a train was not registered:
+// 2073 left Nelaug 21 minutes late on 26 December and was still said to pass
+// Flaten and Bøylestad on the second. Such a time counts only when Togkart has
+// the train registered there too, or expected it about then.
+const PLAN_AS_ACTUAL_SECONDS=5*60;
+function withoutPlanAsActual(siri, togkart) {
+  let dropped=false;
+  const stops=(siri.stops || []).map(stop=>{
+    const out={...stop};
+    for(const [planned,actual,expected] of [['sta','ata','eta'],['std','atd','etd']]) {
+      if(stop[actual]==null || stop[actual]!==stop[planned]) continue;
+      const call=sameCall(togkart.stops,stop,planned);
+      if(!call || call[actual]!=null || (call[expected]!=null && Math.abs(call[expected]-stop[actual])<=PLAN_AS_ACTUAL_SECONDS)) continue;
+      delete out[actual];
+      dropped=true;
+    }
+    return out;
+  });
+  return dropped ? withStopIndex({...siri,stops}) : siri;
+}
+
+// The actual times a fare lacks, from the same train in the other archive. A
+// call is matched on place and planned time, and only when exactly one fits; a
+// time the fare has is never changed, and a cancelled call gets none.
+function fillActuals(fare, other) {
+  let filled=false;
+  const stops=(fare.stops || []).map(stop=>{
+    const added={};
+    for(const [planned,actual] of [['sta','ata'],['std','atd']]) {
+      if(stop[actual]!=null || cancelledEvent(stop,actual)) continue;
+      const match=sameCall(other.stops,stop,planned);
+      if(match?.[actual]!=null && !cancelledEvent(match,actual)) added[actual]=match[actual];
+    }
+    if(!Object.keys(added).length) return stop;
+    filled=true;
+    return {...stop,...added};
+  });
+  return filled ? withStopIndex({...fare,stops}) : fare;
+}
+
 // Combines the Togkart and SIRI archives of a date: one fare per train and
 // departure date, the one with the most actual times (Togkart on a tie, since
-// it also covers trains SIRI does not).
+// it also covers trains SIRI does not), with the times only the other has. 471
+// came to Bodø 17:42 on 28 December: only the SIRI archive had that, and
+// Togkart had more times in all.
 export function combineArchives(togkart, siri, dateOf) {
   const fares=new Map();
   for(const fare of togkart?.Fares || []) fares.set(fareIdentity(fare,dateOf),fare);
-  for(const fare of siri?.Fares || []) {
-    const key=fareIdentity(fare,dateOf), existing=fares.get(key);
-    if(!existing || actualCount(fare)>actualCount(existing)) fares.set(key,fare);
+  for(const siriFare of siri?.Fares || []) {
+    const key=fareIdentity(siriFare,dateOf), existing=fares.get(key);
+    const fare=existing ? withoutPlanAsActual(siriFare,existing) : siriFare;
+    fares.set(key,!existing ? fare : actualCount(fare)>actualCount(existing) ? fillActuals(fare,existing) : fillActuals(existing,fare));
   }
   return [...fares.values()];
 }
