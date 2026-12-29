@@ -2281,3 +2281,17 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 
 // Words that belong together are never split over two lines (see keep-together.js).
 watchKeepTogether(document.body);
+
+// The title and «Verktøykassa» fit side by side in our font, but a device with
+// a wider one pushed the button out of the screen. It keeps only its icon then.
+function fitHeader() {
+  const bar = document.querySelector('.topbar');
+  bar.classList.remove('tight');
+  bar.classList.toggle('tight', bar.scrollWidth > bar.clientWidth);
+}
+if (typeof ResizeObserver === 'function') {
+  // In the next frame: changing sizes inside the observer is reported as an error.
+  const headerSize = new ResizeObserver(() => requestAnimationFrame(fitHeader));
+  headerSize.observe(document.querySelector('.topbar'));
+  headerSize.observe($('header-toolbox'));
+}

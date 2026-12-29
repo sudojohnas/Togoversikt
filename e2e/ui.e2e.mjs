@@ -909,7 +909,8 @@ test('Verktøykassa folder ut lenkene på startsiden og lukkes igjen', async t =
 test('Verktøykassa står i toppen når en tavle er åpen, med uskarp bakgrunn', async t => {
   const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 600}});
   assert.ok(await page.locator('#toolbox-top').isVisible());
-  assert.equal(await page.locator('#toolbox-top').innerText(), 'Verktøykassa');
+  // Ordet vises når skrifttypen gir plass til det (egen test lenger ned).
+  assert.equal((await page.locator('#toolbox-top').textContent()).trim(), 'Verktøykassa');
   await page.evaluate(() => scrollTo(0, 120));
   const before = await page.evaluate(() => scrollY);
   await page.evaluate(() => document.getElementById('toolbox-top').click());
@@ -1458,6 +1459,23 @@ test('et tog som bare går deler av strekningen, er merket «Delvis innstilt» p
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'siden blir ikke for bred');
     assert.deepEqual(errors, []);
   }
+});
+
+test('toppen får plass på mobil også med en bredere skrifttype', async t => {
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 844}});
+  const word = page.locator('#toolbox-top > span:last-child');
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  const titleSize = value => page.evaluate(v => { document.querySelector('.topbar h1').style.fontSize = v; }, value);
+  await titleSize('34px');
+  await page.setViewportSize({width: 391, height: 844});
+  await word.waitFor({state: 'hidden'});
+  assert.ok(await fits());
+  assert.equal(await page.locator('#toolbox-top').getAttribute('aria-label'), 'Verktøykassa');
+  await titleSize('18px');
+  await page.setViewportSize({width: 392, height: 844});
+  await word.waitFor({state: 'visible'});
+  assert.ok(await fits());
+  assert.deepEqual(errors, []);
 });
 
 test('sier fra når sanntiden kommer fra Entur', async t => {
