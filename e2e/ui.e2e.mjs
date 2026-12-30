@@ -1461,6 +1461,35 @@ test('et tog som bare går deler av strekningen, er merket «Delvis innstilt» p
   }
 });
 
+test('er bare avgangen eller ankomsten innstilt, sier raden hvilken av dem', async t => {
+  const at = time => Date.parse(`${DATE}T${time}:00+02:00`) / 1000;
+  const fare = (no, codes) => ({train_no: no, train_id: `${no}:${DATE}`, origin: 'EVL', destination: 'DRM', company: 'VY', train_type: 'Rt', line_no: 'RE10', stops: [
+    {city: 'EVL', cancel: codes[0], std: at('11:30'), activity: 'S', ...(codes[0] === 'N' ? {atd: at('11:30')} : {})},
+    {city: 'OSL', cancel: codes[1], sta: at('12:20'), eta: at('12:20'), std: at('12:25'), etd: at('12:25'), activity: 'S', track: 4},
+    {city: 'DRM', cancel: codes[2], sta: at('13:00'), activity: 'S'}]});
+  const fares = [fare(9331, 'NDY'), fare(9333, 'YAN')];
+  const api = {'/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: fares})]};
+  for (const [viewport, paired] of [[{width: 1280, height: 800}, true], [{width: 844, height: 390}, true], [{width: 390, height: 844}, false]]) {
+    const {page, errors} = await openBoard(t, {viewport, api});
+    const notes = async no => {
+      await page.locator('#rows .train-row', {hasText: no}).first().waitFor();
+      return page.locator('#rows .train-row', {hasText: no}).evaluateAll(rows => rows.map(row => {
+        const seen = [...row.querySelectorAll('.st-partly')].find(note => note.offsetParent);
+        return {cancelled: row.classList.contains('cancelled'), note: seen?.textContent || ''};
+      }));
+    };
+    const cutHere = await notes('9331'), startsHere = await notes('9333');
+    if (paired) {
+      assert.deepEqual(cutHere, [{cancelled: false, note: 'Avgang innstilt'}]);
+      assert.deepEqual(startsHere, [{cancelled: false, note: 'Ankomst innstilt'}]);
+    } else {
+      assert.deepEqual(cutHere, [{cancelled: false, note: 'Avgang innstilt'}, {cancelled: true, note: ''}]);
+      assert.deepEqual(startsHere, [{cancelled: true, note: ''}, {cancelled: false, note: 'Ankomst innstilt'}]);
+    }
+    assert.deepEqual(errors, []);
+  }
+});
+
 test('toppen får plass på mobil også med en bredere skrifttype', async t => {
   const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 844}});
   const word = page.locator('#toolbox-top > span:last-child');

@@ -2543,12 +2543,20 @@ test('a train that goes only part of the way is marked on the boards it does cal
   assert.equal(bodo.partly_cancelled,true);
   assert.doesNotMatch(bodo.status,/Innstilt/);
   assert.equal((await board(fare,'MSJ','arrival')).partly_cancelled,true);
+  assert.equal((await board(fare,'MSJ','arrival')).departure_cancelled,true,'which half of the stop is cancelled');
+  assert.equal((await board(fare,'MSJ','departure')).status,'Innstilt');
+  assert.equal(bodo.departure_cancelled,undefined);
   assert.equal((await board(fare,'TND','arrival')).status,'Innstilt');
   const stops=codes=>({...fare,stops:fare.stops.map((stop,index)=>({...stop,cancel:codes[index]}))});
   assert.equal((await board(stops(['N','N','N']),'BO','departure')).partly_cancelled,undefined);
   assert.equal((await board(stops(['Y','Y','Y']),'BO','departure')).partly_cancelled,undefined);
   // «Departure cancelled» at the last stop says nothing: there is none.
   assert.equal((await board(stops(['N','N','D']),'BO','departure')).partly_cancelled,undefined);
+  const ended=stops(['N','N','D']);
+  Object.assign(ended.stops[2],{eta:time('21:47'),ata:time('21:47')});
+  const last=await board(ended,'TND','arrival');
+  assert.equal(last.status,'Ankommet');
+  assert.equal(last.departure_cancelled,undefined);
   assert.equal(partlyCancelled({route:[{status_raw:''},{status_raw:'cancelled',passing:true},{status_raw:''}]}),false);
   assert.equal(partlyCancelled({partly_cancelled:true,route:[{status_raw:''}]}),true);
 });

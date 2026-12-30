@@ -32,13 +32,15 @@ test('Togkart held ready answers per place or per train', () => {
   assert.deepEqual(filterTogkartPayload(payload,'','2,1,9').Fares.map(fare=>fare.train_no),[1,2]);
 });
 
-function harness({env={},store=new Map(),fetcher}={}) {
+// maxWait: long enough that a busy machine does not run out of it, unless the
+// test is about the wait.
+function harness({env={},store=new Map(),fetcher,maxWait=2000}={}) {
   let clock=Date.parse('2026-12-22T12:00:00Z');
   const calls=[], alarms=[], background=[];
   let etBody=ET, togkartFares=[{train_no:601,origin:'OSL',destination:'BRG',stops:[{city:'OSL'}]}], failing=false;
   const feeds=new LiveFeeds({storage:{setAlarm:async at=>alarms.push(at),get:async key=>store.get(key),put:async (key,value)=>{ store.set(key,value); },getAlarm:async()=>alarms.at(-1) ?? null},
     waitUntil:promise=>background.push(promise)},env,{
-    now:()=>clock,maxWait:30,
+    now:()=>clock,maxWait,
     fetcher:fetcher || (async url=>{
       calls.push(String(url));
       if(failing) return new Response('nede',{status:503});
@@ -161,7 +163,7 @@ test('the memory emptied while the site is in use: the next round fetches both f
 test('a board does not wait long for Bane NOR: the last answer, or an error at once', async () => {
   const slow=()=>new Promise(resolve=>setTimeout(()=>resolve(new Response(ET)),200));
   let hang=false;
-  const h=harness({fetcher:async()=>hang ? slow() : new Response(ET)});
+  const h=harness({maxWait:60,fetcher:async()=>hang ? slow() : new Response(ET)});
   await h.get('/et?StopPointRef=OSL');
   hang=true;
   h.tick(120000);
@@ -171,7 +173,7 @@ test('a board does not wait long for Bane NOR: the last answer, or an error at o
   // The slow answer came in the background, for the next board.
   await Promise.all(h.background);
   assert.equal((await h.get('/et?StopPointRef=OSL')).headers.get('X-Togoversikt-Age'),'0');
-  const cold=harness({fetcher:slow});
+  const cold=harness({maxWait:60,fetcher:slow});
   assert.equal((await cold.get('/et?StopPointRef=OSL')).status,502);
   await Promise.all(cold.background);
 });

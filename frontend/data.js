@@ -766,6 +766,13 @@ export function estimateOnStretch(items=[],journeys=[],locationCode='',date='',e
     return item;
   });
 }
+// Only the departure or only the arrival is cancelled here. The first stop has
+// no arrival and the last no departure, whatever the feed says of them.
+function oneEventCancelled(journey, call) {
+  const index=journey.route.indexOf(call);
+  return {...(call?.departure_cancelled && index<journey.route.length-1?{departure_cancelled:true}:{}),
+    ...(call?.arrival_cancelled && index>0?{arrival_cancelled:true}:{})};
+}
 // The train runs, but a stop or a stretch of its route is cancelled: 472 left
 // Bodø on 28 December and went no further than Mosjøen, and on the board it
 // said only «Avgått». As the train view's «Innstilt fra … til …», apart from a
@@ -809,7 +816,7 @@ export function queryDataset(dataset, locationCode, selectedDate, fromTime, toTi
         ...(String(baseStatus).includes('Innstilt') && String(journey.source || '').includes('SIRI')?{siri_cancelled:true}:{}),
         unconfirmed_remaining_minutes:unconfirmedRemaining,
         ...(call.delay_source && !/Passert|passert|Ankommet|Innstilt/.test(String(baseStatus))?{delay_source:call.delay_source}:{}),
-        ...(partly?{partly_cancelled:true}:{}),
+        ...(partly?{partly_cancelled:true}:{}),...oneEventCancelled(journey,call),
         ...(uncertain?.standing_at?{standing_at:uncertain.standing_at}:{}),
         ...(call.delay_warning && !terminal && !uncertain?.standing_at?{delay_warning:call.delay_warning}:{}),
         current_location:current?.name || null,current_location_code:current?.code || null,source:journey.source,event_type:eventType});
@@ -2314,7 +2321,7 @@ export function detailFromJourney(journeyIn, locationCode, sourceTime, eventType
     detailCallStatus(journey,selected,selectedPassed,eventType)) : '–';
   const selectedStatus=likely && selectedIndex===journey.route.length-1 ? LIKELY_ARRIVED : silent && selectedIndex>currentIndex && knownStatus==='I rute' ? 'Forsinket' : knownStatus;
   return {journey_id:journey.journey_id,train_no:journey.train_no,line:journey.line,category:journey.category,operator:journey.operator,
-    origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),selected_time:selected?isoClock(callIso(selected)):null,
+    origin:journey.origin,destination:journey.destination,status:selectedStatus,from_origin:selectedIndex===0 && journey.route.length>1,passing:Boolean(selected?.passing),...(selected?oneEventCancelled(journey,selected):{}),selected_time:selected?isoClock(callIso(selected)):null,
     ...(selected?.delay_source && !/Passert|passert|[Aa]nkommet|Innstilt/.test(selectedStatus)?{delay_source:selected.delay_source}:{}),
     ...(selected?.delay_warning && !/Passert|passert|[Aa]nkommet|Innstilt|Forsinket \+/.test(selectedStatus)?{delay_warning:selected.delay_warning}:{}),
     ...(halted?{halted}:{}),...(silent?{silent}:{}),...(likely?{likely_arrival:likely}:{}),...(uncertainForecast?{uncertain_forecast:true}:{}),

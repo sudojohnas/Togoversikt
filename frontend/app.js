@@ -114,7 +114,8 @@ function formatSourceTime(value) {
 function dataSignature(data) {
   return JSON.stringify((data.items || []).map(x => [
     x.journey_id, x.occurrence, x.time, x.planned_time, x.expected_time, x.actual_time,
-    x.platform, x.status, x.current_location, x.graph_fallback, x.graph_checked_at, x.event_type, x.partly_cancelled
+    x.platform, x.status, x.current_location, x.graph_fallback, x.graph_checked_at, x.event_type, x.partly_cancelled,
+    x.departure_cancelled, x.arrival_cancelled
   ]));
 }
 
@@ -361,19 +362,24 @@ function renderGraphSourceNotice(items) {
     `<span class="graph-source-part nowrap">Disse har ingen sanntidsdata</span></span></span>`;
 }
 
-// «Avgått» from the station the train set off from, «Passert» on the way.
+// «Avgått» from the station the train set off from, «Passert» on the way, and
+// «Ankommet» where it stopped and its departure is cancelled.
 function passedWord(x) {
-  return x.from_origin ? 'Avgått' : 'Passert';
+  return x.from_origin ? 'Avgått' : x.departure_cancelled && !x.passing ? 'Ankommet' : 'Passert';
 }
 function statusText(x) {
   if (delayWarned(x)) return 'Mulig forsinkelse';
   return String(x.status || '') === 'Passert' ? passedWord(x) : x.status;
 }
 // Under a status that is right here only: «Avgått» for a train that goes no
-// further than halfway. A row that is cancelled itself says so already.
+// further than halfway. Is the other half of the stop cancelled, it says which:
+// 472 came to Mosjøen, but its departure from there was cancelled. A row that
+// is cancelled itself says so already.
 function mobileStatus(x) {
-  const partly = x.partly_cancelled && !String(x.status || '').includes('Innstilt');
-  return stopStatus(x) + (partly ? '<small class="st-partly">Delvis innstilt</small>' : '');
+  const note = String(x.status || '').includes('Innstilt') ? ''
+    : x.departure_cancelled ? 'Avgang innstilt' : x.arrival_cancelled ? 'Ankomst innstilt'
+    : x.partly_cancelled ? 'Delvis innstilt' : '';
+  return stopStatus(x) + (note ? `<small class="st-partly">${note}</small>` : '');
 }
 function stopStatus(x) {
   const s = String(x.status || '');
@@ -622,8 +628,16 @@ function eventLabel(x) {
   return x.passing_row ? 'Passerer' : x.event_type === 'arrival' ? 'Ankomst' : x.event_type === 'graph' ? 'Rutegraf' : 'Avgang';
 }
 
+// The row is the train's as long as it comes or goes. Is only one of the two
+// cancelled, the status is that of the other.
+function pairPrimary({arr, dep}) {
+  const cancelled = x => String(x.status || '').includes('Innstilt');
+  if (!arr || !dep || cancelled(arr) === cancelled(dep)) return dep || arr;
+  return cancelled(dep) ? {...arr, departure_cancelled: true} : {...dep, arrival_cancelled: true};
+}
+
 function pairRow(pair) {
-  return tableRow(pair.dep || pair.arr, `<td class="time-cell">${tableTime(pair.arr)}</td><td class="time-cell">${tableTime(pair.dep)}</td>`, pair.dep && pair.arr);
+  return tableRow(pairPrimary(pair), `<td class="time-cell">${tableTime(pair.arr)}</td><td class="time-cell">${tableTime(pair.dep)}</td>`, pair.dep && pair.arr);
 }
 
 function mobileCard(x) {
