@@ -1490,6 +1490,38 @@ test('er bare avgangen eller ankomsten innstilt, sier raden hvilken av dem', asy
   }
 });
 
+test('mangler tavla materiell for toget, hentes det fra stasjonene det skal til', async t => {
+  const at = time => Date.parse(`${DATE}T${time}:00+02:00`) / 1000;
+  const fares = [{train_no: 9341, train_id: `9341:${DATE}`, origin: 'OSL', destination: 'LHM', company: 'SJN', train_type: 'Rt', line_no: 'R75', stops: [
+    {city: 'OSL', cancel: 'N', std: at('12:15'), etd: at('12:15'), activity: 'S', track: 4},
+    {city: 'HMR', cancel: 'N', sta: at('13:30'), std: at('13:32'), activity: 'S'},
+    {city: 'LHM', cancel: 'N', sta: at('14:20'), activity: 'S'}]}];
+  const formation = '<Extensions><tf:TrainFormation xmlns:tf="x" direction="FROM"><tf:Vehicle><tf:TrainPart type="MAIN">'
+    + '<tf:Wagon id="9302" type="BM93" state="OPEN" commercialNumber="1"/><tf:Wagon id="9352" type="BCM93" state="OPEN" commercialNumber="2"/>'
+    + '</tf:TrainPart></tf:Vehicle></tf:TrainFormation></Extensions>';
+  const asked = [];
+  const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 844}, api: {
+    '/api/togkart': () => [200, 'application/json', JSON.stringify({Fares: fares})],
+    '/api/sm': req => {
+      const place = new URL(req.url, 'http://x').searchParams.get('MonitoringRef');
+      asked.push(place);
+      return [200, 'application/xml', place === 'LHM' ? smXml([{no: '9341', origin: 'Oslo S', destination: 'Lillehammer', aimed: '14:20', expected: '14:20', formation}]) : smXml()];
+    }}});
+  await page.locator('#rows .train-row', {hasText: '9341'}).first().click();
+  await page.waitForSelector('#formation-toggle');
+  assert.match(await page.locator('#formation-toggle').innerText(), /Type 93 · 1 sett · 2 vogner/);
+  await page.click('#formation-toggle');
+  assert.equal(await page.locator('.formation-set-label').innerText(), '93-02');
+  assert.ok(asked.includes('HMR') && asked.includes('LHM'));
+  // Et tog uten materiell noe sted får ingen tom knapp.
+  await page.keyboard.press('Escape');
+  await page.locator('#rows .train-row', {hasText: '823'}).first().click();
+  await page.waitForSelector('#detail[open] .detail-head');
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#formation-toggle').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 test('toppen får plass på mobil også med en bredere skrifttype', async t => {
   const {page, errors} = await openBoard(t, {viewport: {width: 390, height: 844}});
   const word = page.locator('#toolbox-top > span:last-child');

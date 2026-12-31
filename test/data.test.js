@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { partlyCancelled, withSiriForecasts, haltedAt, silentSince, likelyArrival, markLikelyArrivals, markArchived, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
+import { trainFormation, partlyCancelled, withSiriForecasts, haltedAt, silentSince, likelyArrival, markLikelyArrivals, markArchived, archiveDayCount, oldestArchiveDate, placeName, formationSummary, parseTrainFormation, applyDownstreamConfirmations, applyGraphCancellations, itemKey, locationOccurrences, queryDataset, buildGraphOperationalNotices, detailFromItem, findTrainsByNumber, forecastDelayMinutes, callDisplayTimes, callWindowState, cancelledTrainNumbersForDate, combineEventItems, dailyGraphName, dailyGraphUrl, detailFromJourney, enrichJourneyRouteNames, filterLiveItems, journeyCallStatus, markDepartedFromOrigin, withNearestDelay, estimateOnStretch, uncertainPointStatus, locationSearchRank, markGraphCancelledDetail, mergeDailyGraphResponses, mergeDetailRouteWithGraph, collapseGraphDwellEchoes, mergeLiveItems, metadataJourneyForTrain, parseTogkart, preferSiriRoutePlatforms, queryTrains, routeGraphsForLocation, searchLocations, shouldApplyGraphCancellationDetail, smFallbackStatus, trainDetail, trainGraphsForJourney } from '../frontend/data.js';
 
 const baseCall = {
   planned_iso: '2026-09-27T08:20:00+02:00',
@@ -1781,6 +1781,34 @@ test('a board row from Stop Monitoring carries the formation at the station', as
   } finally {
     globalThis.fetch=originalFetch;
   }
+});
+
+test('the formation of a train is found at the stops ahead of it', async () => {
+  // 1772 on 31 December 2026: gone from Bodø, and set 93-02 given at Fauske.
+  const wagon=(id,type,no)=>`<tf:Wagon id="${id}" type="${type}" state="OPEN" commercialNumber="${no}"><tf:Passenger/></tf:Wagon>`;
+  const formation=`<Extensions><tf:TrainFormation xmlns:tf="x" direction="FROM"><tf:Vehicle><tf:TrainPart type="MAIN">${wagon(9302,'BM93',1)}${wagon(9352,'BCM93',2)}</tf:TrainPart></tf:Vehicle></tf:TrainFormation></Extensions>`;
+  const visit=smVisit({train:'1772',code:'FAU',aimedArrival:'2026-12-31T13:35:30+01:00',expectedArrival:'2026-12-31T13:35:30+01:00',aimedDeparture:'2026-12-31T13:36:00+01:00',atStop:false})
+    .replace(/<DatedVehicleJourneyRef>[^<]*/,'<DatedVehicleJourneyRef>1772:2026-12-31').replace('</MonitoredCall>',`${formation}</MonitoredCall>`);
+  const originalFetch=globalThis.fetch, asked=[], answer=stubSmBoard('FAU',[visit]);
+  globalThis.fetch=async url=>{ asked.push(new URL(String(url),'https://x').searchParams); return asked.at(-1).get('MonitoringRef')==='FAU' ? answer(url) : new Response('<Siri/>'); };
+  try {
+    const route=[{code:'BO',planned_departure:'12:51',actual_departure:'12:51',state:'current'},{code:'MØR',planned_arrival:'12:59',passing:true},
+      {code:'VAL',planned_arrival:'13:27'},{code:'FAU',planned_arrival:'13:35',planned_departure:'13:36'},{code:'ROG',planned_arrival:'13:59'}];
+    const found=await trainFormation({journey_id:'1772:2026-12-31',category:'Persontog',route},'2026-12-31');
+    assert.deepEqual(found.parts.map(part=>part.set),['93-02']);
+    assert.equal(formationSummary(found),'Type 93 · 1 sett · 2 vogner');
+    assert.deepEqual(asked.map(p=>p.get('MonitoringRef')),['VAL','FAU']);
+    assert.equal(asked[1].get('StartTime'),'2026-12-31T13:25:00+01:00');
+    // After midnight the stops are on the next day. Nothing is asked for a
+    // freight train, or for one that has come all the way.
+    asked.length=0;
+    assert.equal(await trainFormation({journey_id:'605:2026-12-31',route:[{code:'OSL',planned_departure:'23:20',actual_departure:'23:20'},{code:'BRG',planned_arrival:'06:51'}]},'2026-12-31'),null);
+    assert.equal(asked[0].get('StartTime'),'2027-01-01T06:40:00+01:00');
+    asked.length=0;
+    assert.equal(await trainFormation({journey_id:'5790:2026-12-31',category:'Godstog',route},'2026-12-31'),null);
+    assert.equal(await trainFormation({journey_id:'1772:2026-12-31',route:route.map(stop=>({...stop,actual_arrival:'13:00'}))},'2026-12-31'),null);
+    assert.equal(asked.length,0);
+  } finally { globalThis.fetch=originalFetch; }
 });
 
 test('a train reported at the platform of its final stop counts as arrived, not delayed', async t => {

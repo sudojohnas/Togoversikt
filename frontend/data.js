@@ -1618,9 +1618,14 @@ function xmlAttributes(text='') {
   return attributes;
 }
 // A multiple unit's wagons share the unit's number: 75142, 75242 … 75542 are
-// the five wagons of set 75-42.
+// the five wagons of set 75-42. The two of a diesel set are fifty apart: 9302
+// and 9352 are set 93-02.
 function formationSet(cars) {
   const ids=cars.filter(car=>car.kind==='wagon').map(car=>car.id);
+  if(ids.length===2 && cars.length===2 && ids.every(id=>/^\d{4}$/.test(id))) {
+    const [low,high]=ids.map(Number).sort((a,b)=>a-b), type=String(low).slice(0,2);
+    return high-low===50 && low%100<50 ? {type,set:`${type}-${String(low).slice(2)}`} : null;
+  }
   if(ids.length<2 || !ids.every(id=>/^\d{5}$/.test(id))) return null;
   const type=ids[0].slice(0,2), unit=ids[0].slice(3);
   return ids.every(id=>id.slice(0,2)===type && id.slice(3)===unit) ? {type,set:`${type}-${unit}`} : null;
@@ -1699,6 +1704,38 @@ async function getSmRootWithRetry(url) {
     await new Promise(resolve=>setTimeout(resolve,SM_RETRY_DELAY_MS));
     return getSmRoot(url);
   }
+}
+// The formation of a train the board has none for: found by its number, or gone
+// from the place it was opened at. Bane NOR gives it only with the stops ahead,
+// so the next one is asked, then the one after it and the last.
+const FORMATION_STOPS=3;
+export async function trainFormation(detail, date) {
+  const id=String(detail?.journey_id || ''), route=detail?.route || [];
+  if(!id || detail.graph_only || /gods/i.test(String(detail.category || ''))) return null;
+  // The route has clock times only; the date turns where they start over.
+  let day=id.match(/\d{4}-\d{2}-\d{2}/)?.[0] || date, previous=null;
+  const stops=route.map(stop=>{
+    const first=stop.planned_arrival || stop.planned_departure || stop.planned;
+    if(first && previous!==null && minutes(first)<previous-720) day=addDays(day,1);
+    if(first) previous=minutes(first);
+    return {stop,day,first};
+  });
+  const seen=route.findLastIndex(stop=>stop.actual_arrival || stop.actual_departure || stop.actual || stop.state==='current');
+  const ahead=stops.filter(({stop,first},index)=>first && !stop.passing && stop.status!=='Innstilt' &&
+    (index>seen || (index===seen && !stop.actual_departure && index<route.length-1)));
+  const asked=ahead.length>FORMATION_STOPS ? [...ahead.slice(0,FORMATION_STOPS-1),ahead.at(-1)] : ahead;
+  for(const {stop,day:stopDay,first} of asked) {
+    const start=Math.max(0,Math.floor((minutes(first)-10)/5)*5);
+    const p=new URLSearchParams({MonitoringRef:stop.code,StartTime:zonedIso(stopDay,`${String(Math.floor(start/60)).padStart(2,'0')}:${String(start%60).padStart(2,'0')}`),
+      PreviewInterval:'PT60M',MaximumStopVisits:'200'});
+    try {
+      const root=await getSmRoot(`/api/sm?${p}`);
+      const visit=arr(root?.Siri?.ServiceDelivery?.StopMonitoringDelivery?.MonitoredStopVisit).find(found=>found?.train_formation &&
+        found.MonitoredVehicleJourney?.FramedVehicleJourneyRef?.DatedVehicleJourneyRef===id);
+      if(visit) return visit.train_formation;
+    } catch {}
+  }
+  return null;
 }
 function parseSm(xml, locationCode, date, fromTime, toTime, includeOverdue=false, eventType='arrival') {
   return parseSmRoot(attachFormations(parser.parse(xml),xml),locationCode,date,fromTime,toTime,includeOverdue,eventType);

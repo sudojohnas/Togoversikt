@@ -1,6 +1,6 @@
 import { watchErrors } from './error-report.js';
 import { watchKeepTogether } from './keep-together.js';
-import { blockpostCodes, noRegistrationStretch, DAILY_GRAPH_NAMES, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainGraphsForJourney, loadSeldomRegistered, serverNow } from './data.js';
+import { blockpostCodes, noRegistrationStretch, DAILY_GRAPH_NAMES, dailyGraphName, findTrainsByNumber, formationSummary, markGraphCancelledDetail, oldestArchiveDate, searchLocations as searchLocationData, nearestLocation, queryTrains, routeGraphsForLocation, shouldApplyGraphCancellationDetail, trainDetail, trainFormation, trainGraphsForJourney, loadSeldomRegistered, serverNow } from './data.js';
 import { mergeOperationalNotices, operationalNoticesForLocation } from './operational-notices.js';
 watchErrors();
 const $ = id => document.getElementById(id);
@@ -1079,6 +1079,17 @@ const SERVICE_ICONS = {
 };
 const serviceIcon = key => `<svg viewBox="0 0 24 24" aria-hidden="true">${SERVICE_ICONS[key][1]}</svg>`;
 let formationOpenFor = null;
+// Formations looked up for trains the board has none for. A set stays the same
+// for most of the way; a train without one is asked for again after a while.
+const formations = new Map();
+async function loadFormation(itemKey, detail, date) {
+  const id = detail.journey_id, known = formations.get(id);
+  if (known && (known.loading || Date.now() - known.at < (known.found ? 10 : 2) * 60000)) return;
+  formations.set(id, {...known, loading: true});
+  const found = await trainFormation(detail, date).catch(() => null);
+  formations.set(id, {found: found || known?.found || null, at: Date.now()});
+  if (found && $('detail').open && detailKey === itemKey) openDetail(itemKey, false, {silent: true});
+}
 // Route points without real-time data (blokkposter, and points that only the
 // route graph knows): hidden when a train is opened, unless it was opened from
 // such a point. The choice holds through Oppdater but is not remembered.
@@ -1515,7 +1526,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     detailLoadedAt = Date.now();
     let html = `
       <div class="detail-head"><div><div class="kicker">${esc(filterCategory(x))}</div><h2>Tog ${esc(x.train_no)}</h2>${x.origin || x.destination ? `<p>${lineNo ? `<span class="detail-line">${esc(lineNo)}</span>` : ''}${esc(x.origin)} → ${esc(x.destination)}</p>` : ''}</div><button id="detail-refresh" class="detail-refresh" type="button">Oppdater</button></div>
-      ${formationHtml(item?.formation, formationOpenFor === itemKey)}
+      ${formationHtml(item?.formation || formations.get(x.journey_id)?.found, formationOpenFor === itemKey)}
       <div class="detail-grid">
         ${x.operator ? `<div><span>Operatør</span><strong>${esc(x.operator)}</strong></div>` : ''}
         <div><span>Status<span class="detail-long"> ved valgt punkt</span></span><strong>${esc(statusText(x))}</strong>${delayWarned(x) ? `<small class="detail-sub">${esc(warningSentence(x.delay_warning))}</small>` : x.delay_source ? `<small class="detail-sub">${esc(delaySourceSentence(x.delay_source))}</small>` : ''}</div>
@@ -1541,6 +1552,7 @@ async function openDetail(itemKey, force=false, {silent=false}={}) {
     $('detail-content').querySelectorAll('.formation-set[data-cars]').forEach(set => { set.style.flexGrow = set.dataset.cars; });
     const refresh = $('detail-refresh');
     if (refresh) refresh.onclick = () => openDetail(itemKey, true);
+    if (!item?.formation && date >= localDate(new Date())) loadFormation(itemKey, x, date);
     // Sist registrert takes you down to that stop in the route, and lights it up briefly.
     const seenBox = $('detail-content').querySelector('.detail-seen');
     if (seenBox) seenBox.onclick = () => {
